@@ -1,0 +1,251 @@
+# workoutIQ backend: decisions needed from you
+
+Status: **open.** Date: 2026-12-10. Each item has options and a recommendation. "Needed by" is the first build
+phase that can't finish without the answer ([BUILD_PLAN.md](BUILD_PLAN.md)). Items marked **account** need you to
+sign up for or set up something, which Claude can't do.
+
+Already decided (not asked again): stack per spec §2 (FastAPI, PostgreSQL, Redis; no Firebase as the backend);
+sessions are local-first on the phone (2026-12-09); activity data only from Health Connect / HealthKit; Bluetooth
+heart-rate straps and phone-on-arm curl counting stay (2026-12-10); 18+ only; Hindi is live.
+
+## Top 5 (blocking the first phases or with cost/legal weight)
+
+| # | Question | Recommendation | Needed by |
+|---|---|---|---|
+| D-20 | Where does the backend code live (git, GitHub)? | **Decided 2026-12-10: local folder for now** (no git, no GitHub yet; revisit before Phase 11 CI) | Phase 0 |
+| D-21 | Who sets the password of an unverified sign-up? | **Decided 2026-12-10: the code screen (option A, generalised)** | Phase 1 |
+| D-5 | Email provider for sign-up codes and resets | Amazon SES in Mumbai if hosting on AWS, else Resend or Postmark | Phase 1 (staging) |
+| D-1 | Hosting and data region | AWS Mumbai (ap-south-1) | Phase 11 (staging earlier is nicer) |
+| D-2 | AI provider, model and monthly budget for the coach | one provider behind our own interface; a hard monthly cap | Phase 6 |
+| D-4 | Payments | Google Play Billing + App Store in-app purchase only | Phase 8 |
+
+---
+
+## D-1. Hosting and data region — **account**
+
+Why it matters: cost, how much server work you do yourself, and where health-related data sits. India's DPDP Act
+allows transfer abroad except to countries the government blocks, but people will trust "stored in India" more,
+and it keeps latency low for Indian users.
+
+| Option | Notes |
+|---|---|
+| **A. AWS Mumbai — recommended** | ECS Fargate + RDS Postgres 16 + ElastiCache + S3/CloudFront. All managed, backups and point-in-time restore built in. More set-up; set a billing budget alert on day one |
+| B. One VM in an India region + managed Postgres | cheapest and simplest; you patch the VM; harder to scale |
+| C. GCP / Azure / DigitalOcean India regions | similar to A; check every piece is offered in that region first |
+
+## D-2. AI provider, model and limits — **account**
+
+Why: cost per message, answer quality in English and Hindi, and what data leaves the server (only the message and
+a small context, ARCHITECTURE §16).
+
+- Options: any major hosted LLM API (pick by Hindi quality, price, a data-processing agreement that says prompts
+  aren't used for training, and an India or nearby region if offered).
+- Limits to set: messages per Premium user per day (proposal 30), max answer length (proposal 800 tokens), monthly
+  budget cap (your number; at the cap the coach says it's unavailable until next month).
+- **Recommendation:** choose one provider now, keep it behind `app/clients/ai.py` so it can change; start with a
+  low cap on staging; legal review of the coach's safety text in Hindi first (pending.md "Content & copy").
+
+## D-3. Push notifications — **account if B**
+
+Today all six notification types are scheduled on the phone and already work offline (PLAN.md milestone 6).
+
+| Option | Notes |
+|---|---|
+| **A. Keep local notifications; server only stores preferences — recommended for launch** | no new accounts, no tokens, no health-data risk in payloads |
+| B. Add server push via Firebase Cloud Messaging (FCM sends to Android and, with an APNs key, to iOS) | needs a Firebase project + Apple APNs key; only useful for things the phone can't know (e.g. a message from support). FCM is only the delivery pipe, not the backend, so it doesn't break the "no Firebase" rule |
+| C. Direct APNs + FCM without Firebase SDK on iOS | more work, no real gain |
+
+Also open from pending.md: notifications stop if the app isn't opened for 14 days. Server push (B) would fix that;
+otherwise accept it.
+
+## D-4. Payments — **account**
+
+Spec §26: "platform-compliant billing", "do not simulate successful payments".
+
+| Option | Notes |
+|---|---|
+| **A. Google Play Billing + Apple in-app purchase — recommended** | the stores' rules for digital subscriptions inside apps; server verifies with the store APIs and webhooks (phase 8) |
+| B. Razorpay (or another Indian gateway) | not allowed for in-app digital subscriptions on iOS; on Android only under Google's alternative/user-choice billing programme with extra paperwork. Could be used later for a web sign-up only |
+
+Also needed: real prices (today's ₹299 / ₹2,499 are example prices in `subscription.json`), product ids in both
+stores, a Google Play developer account and an Apple Developer Program membership.
+
+## D-5. Email provider (sign-up codes, password reset, "your export is ready") — **account**
+
+| Option | Notes |
+|---|---|
+| **Amazon SES (Mumbai) — recommended if D-1 = AWS** | cheap, same account and region |
+| Resend / Postmark / SendGrid | easy set-up, good deliverability, data mostly outside India |
+
+Phase 1 (2026-12-10) ships a dev-only console client behind `app/clients/email.py`; staging and prod refuse to
+start until this is decided. Any choice needs a sending domain with SPF, DKIM and DMARC records (your DNS). OTP by SMS is **not** proposed
+(the prototype uses email codes); say if you want phone-number sign-in.
+
+## D-6. Password reset: code or link?
+
+The prototype shows a "reset link" (demo.json `reset_link_label`). A link needs a web page or app deep link on a
+domain you own; a 6-digit code reuses the sign-up code screen.
+**Recommendation:** code (same screen and rules as the sign-up code). Switch to links later if you add a website.
+**Default taken in Phase 1 (2026-12-10):** code, with the same rules as the sign-up code (ARCHITECTURE §6.1
+"OTP codes"). Change it if you prefer links.
+
+## D-7. Google and Apple sign-in — **account**
+
+The Welcome screen has both buttons. Needs a Google Cloud OAuth client (Android + iOS ids) and Apple "Sign in with
+Apple" set-up. Apple requires Sign in with Apple in the iOS app if Google sign-in is offered there.
+**Recommendation:** build email sign-in first (phase 1), add Google/Apple as phase 1b as soon as the accounts exist;
+if they aren't ready by launch, hide the buttons instead of showing mocks.
+
+## D-8. Activity data on the server: how much? — needed by phase 4b
+
+Activity spec §10.12: "minimise retention and avoid uploading raw records unless necessary". Also, today
+sync_privacy.json keeps health connections **on the phone only**.
+
+| Option | Notes |
+|---|---|
+| **A. Daily totals + sessions only, and only after an explicit "Save activity to your account" switch (off by default, like heart rate) — recommended** | smallest footprint; enough for the Activity tab on a second phone and for coach context |
+| B. Every record the phone reads | most detail; most sensitive; more storage |
+| C. Nothing on the server (Activity tab phone-only) | simplest; nothing survives a lost phone; the coach can't use activity |
+
+The privacy pages and `sync_privacy.json` storage groups will need a content update for A or B.
+
+## D-9. Retention periods
+
+Proposals (DATA_MODEL.md §16); a lawyer should confirm:
+
+| Item | Proposal |
+|---|---|
+| Database backups (point-in-time) | 14 days; weekly dumps 30 days |
+| Deleted-object versions in storage | 30 days |
+| App/access logs | 30 days searchable; 1 year archived only if the DPDP Rules require it for your size |
+| Audit log (staff actions) | 2 years |
+| Store webhook events | 2 years |
+| Health sync logs | 90 days |
+| Inactive accounts | no auto-delete (alternative: delete after 3 years inactive with an email warning) |
+| How long the **phone** keeps its copy after upload (pending.md open question) | keep it (the phone is the main copy; the app's own history needs it) |
+
+## D-10. Two phones on one account
+
+The sync rule is "last edit on this phone wins" (sync_privacy.json `conflict`). With two phones, the last upload
+wins and the other phone doesn't learn about it until it downloads history.
+**Recommendation:** accept last-write-wins for v1 (people rarely edit one workout on two phones); add a "download my
+history" pull on sign-in (uses `GET /v1/workouts`). Revisit only if users complain.
+
+## D-11. DPDP notice and grievance contact
+
+Needed: the name/email of the person who answers privacy requests (shown in the app), the privacy notice text and
+its version number, and a breach-response contact. The app's privacy policy screen is a placeholder today
+(pending.md #18). **Recommendation:** a dedicated mailbox (e.g. privacy@your-domain); legal text before launch.
+
+## D-12. Local object storage for development
+
+The brief asks for MinIO. As far as I know, MinIO's free community edition moved to a source-only / maintenance
+model in late 2025, so new Docker images may not be published. It's only used on your machine and in CI.
+**Recommendation:** pin the last MinIO image tag that works at setup time; if it isn't available, use SeaweedFS or
+Garage (both S3-compatible) — the app only uses the S3 API, so nothing else changes. Production uses the host's
+storage (D-1).
+
+**Checked 2026-12-10 (Phase 0):** `minio/minio` is gone from Docker Hub ("object not found"); quay.io needs a login.
+`chrislusf/seaweedfs` is current (about 100 MB). Storage is left out of Phase 0 because nothing uses it yet; pick
+the local store in the first phase that stores files (5, photo upload).
+
+**Decided (user, 2026-12-10): no Docker for local dev for now.** The backend uses the Postgres 16 and Redis already
+running natively on this machine (Postgres 5432, databases `workoutiq` / `workoutiq_test`; Redis 6379, DB 1 for dev
+and DB 2 for tests). `make up` / `make down` only print a note; `docker/docker-compose.yml` and `docker/Dockerfile`
+are kept for later (CI, staging, D-1).
+
+## D-13. Error tracker
+
+Options: none (logs only), Sentry (hosted, has a free tier), self-hosted GlitchTip. If used, request bodies,
+headers and user emails are scrubbed before sending (no health data leaves).
+**Recommendation:** Sentry on staging and prod with scrubbing on; decide at phase 11.
+
+## D-14. Upload limits (admin, photos)
+
+Today's admin limits are "prototype choices" (admin_demo.json `upload_limits`): images ≤5 MB, ≥600 px; video ≤100 MB,
+≤60 s; GLB ≤50 MB. The 50 MB GLB size is also flagged as too big for a phone download (pending.md "3D / anatomy").
+**Recommendation:** keep image/video limits; GLB ≤25 MB after compression; progress photos ≤10 MB in, stored
+re-encoded ≤2048 px. Antivirus scanning not needed because every file is re-encoded or parsed (say if you want it).
+
+## D-15. Extra encryption for sensitive fields
+
+The database and storage are encrypted at rest by the host. Extra app-level encryption of fields (workout notes,
+heart rate, measurements, coach chats) protects against a database dump leak but makes search and reporting harder
+and adds key management.
+**Recommendation:** not for v1; rely on host encryption, a private network, least-privilege DB roles and backups
+encrypted with a separate key. Revisit if you store more health data (D-8 option B).
+
+## D-16. "Save heart rate to your account" — final decision
+
+Interim decision 2026-12-08: a per-person switch, off by default (sync_privacy.json `hr_sync`, "final with the
+backend"). **Recommendation:** keep it exactly as is. The server refuses heart-rate uploads while the switch is off
+(API.md C6/C8).
+
+## D-17. Catalogue ids: keep the readable ids from the data files?
+
+Spec §22 asks for UUID ids. The data, the phone, the admin and the 3D mesh names all use readable ids
+(`flat_bench_press`, `biceps_long_head`).
+**Recommendation (DATA_MODEL.md §0):** both — UUID primary keys inside the database (meets §22), and the readable
+id stored as `key` and used in the API (meets the shared-ID rule in AGENTS.md). No app change needed.
+Alternative: expose UUIDs in the API — every client would need a mapping table; not recommended.
+
+## D-18. User reports from the app
+
+The admin has a Reports screen (content errors, bugs, coach answers), but the phone has no "report a problem"
+action yet, so reports would only ever be sample data.
+**Recommendation:** add `POST /v1/reports` (API.md §18) in phase 9 and a small "Report a problem" action on
+exercise detail, food detail and coach answers in the app (ux-designer → flutter-engineer). Or drop the report
+types the app can't create.
+
+## D-19. Free vs Premium on the server
+
+Spec §26 lists Premium features ("advanced anatomy", "AI personal coach", "advanced workout plans", "detailed
+analytics", "personalised nutrition", "additional training programs") and Free ones ("limited workout plans").
+The prototype enforces some of this on the phone (`subscription.json locked_in_prototype`). The server must
+enforce the same lines, so they need to be exact:
+
+| Feature | Proposal |
+|---|---|
+| Coach | Premium only (coach.json `access`) |
+| Programs with `access: premium` | body readable by Premium only; names visible to all |
+| Custom routines | free: up to 3 (proposal); Premium: unlimited |
+| Detailed analytics (`/v1/progress` beyond 4 weeks, strength series) | Premium |
+| Meal plans | sample days free; personalised plans Premium (not built yet) |
+| Advanced anatomy | phone-side only today; nothing for the server to enforce |
+
+## D-20. Where the code lives, and GitHub — **account**
+
+**Decided (user, 2026-12-10): local folder `workoutiq-backend/` for now, no git or GitHub yet.** Phase 0 skips `pre-commit install` (needs git) and writes the CI workflow file without running it. Revisit before Phase 11.
+
+This folder (`workout/`) is not a git repo; `fitzone-design/` has its own. The backend needs a repo for CI
+(GitHub Actions), and CI needs the seed data from `fitzone-design/data`.
+
+| Option | Notes |
+|---|---|
+| **A. `workoutiq-backend` as its own private GitHub repo; CI checks out `fitzone-design` at a pinned commit — recommended** | clean history; data stays in one place (not forked) |
+| B. One monorepo for mobile, admin, backend, design | simplest cross-checks; a bigger change to how you work today |
+| C. Git submodule of `fitzone-design` inside the backend repo | pins data exactly; submodules are fiddly |
+
+Also: AGENTS.md says `backend/`; the plan uses `workoutiq-backend/` to match the other apps. Update AGENTS.md
+(and the backend-engineer agent's write paths) when you approve.
+
+## D-21. A sign-up squatted on someone else's email
+
+**Decided (user, 2026-12-10): option A, generalised — the password is set on the code screen.** Register only
+checks the password; `verify-email` takes `{email, code, password}` and sets it. An unverified account has no
+password, so login answers like a wrong password and sends nothing. Reviewers had reproduced three takeover
+paths with the earlier "password tied to code" design (login resend after expiry, burning the owner's code then
+signing up again, and a squat kept alive by signing in); none works when the inbox holder types the password.
+Phone change: the code screen sends the password (flutter brief, phase 1 report).
+
+---
+
+## Smaller points (answer any time)
+
+- **Demo email:** `demo@workoutiq.app` may be a real domain (pending.md). The dev seed uses `demo@example.com`.
+- **`sync_privacy.json` wording:** `idempotency.server_id` says edits are "PATCHed"; the engine and the server use
+  PUT. Content-curator should update the text.
+- **Account deletion with an active store subscription:** we can't cancel it for the person; the app must tell them
+  to cancel in Google Play / App Store (store policy). OK?
+- **Popular exercises** (spec §10): computed from everyone's logged workouts (counts only, no personal data). OK to
+  use aggregated workout counts this way? The privacy notice should say so.

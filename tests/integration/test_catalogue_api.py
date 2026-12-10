@@ -1,0 +1,335 @@
+"""Public catalogue reads (API.md §6, §7, §10): mapping tests (spec §30), filters, search, pagination, Hindi,
+ETag, drafts and premium bodies."""
+
+from collections import defaultdict
+from typing import Any
+
+import pytest
+from sqlalchemy import func, select, update
+
+from app.models.catalogue import Exercise
+from app.seed.load import load_catalogue
+from app.seed.read import SeedData
+from tests.conftest import Api
+from tests.helpers import bearer, error_code, sign_up
+
+pytestmark = pytest.mark.integration
+
+HINDI = {"Accept-Language": "hi-IN,hi;q=0.9,en;q=0.8"}
+
+
+async def get(api: Api, path: str, **params: Any) -> Any:
+    response = await api.client.get(path, params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+async def ids(api: Api, path: str, **params: Any) -> list[str]:
+    body = await get(api, path, limit=500, **params)
+    return [item["id"] for item in body["items"]]
+
+
+# --- mapping tests (spec §30) ---
+
+
+async def test_every_muscle_lists_exactly_its_mapped_exercises(catalog_api: Api, seed_data: SeedData) -> None:
+    expected: defaultdict[str, dict[str, str]] = defaultdict(dict)
+    for mapping in seed_data.exercise_muscles:
+        expected[mapping.muscle_id][mapping.exercise_id] = mapping.role
+
+    for muscle in seed_data.muscles:
+        body = await get(catalog_api, f"/api/v1/muscles/{muscle.id}/exercises", limit=500)
+        assert {item["id"]: item["role"] for item in body["items"]} == expected[muscle.id], muscle.id
+        assert body["total"] == len(expected[muscle.id])
+
+
+async def test_every_exercise_has_a_primary_muscle(catalog_api: Api) -> None:
+    body = await get(catalog_api, "/api/v1/exercises", limit=500)
+
+    assert body["items"]
+    assert all(item["primary_muscles"] for item in body["items"])
+
+
+async def test_every_mesh_maps_to_a_real_muscle_once(catalog_api: Api, seed_data: SeedData) -> None:
+    muscles = {muscle.id for muscle in seed_data.muscles}
+    for model in seed_data.anatomy_models:
+        structures = await get(catalog_api, f"/api/v1/anatomy/models/{model.model_id}/structures")
+        names = [row["mesh_name"] for row in structures]
+        assert len(names) == len(set(names)) == len(model.structures)
+        assert {row["muscle_id"] for row in structures} <= muscles
+
+
+# --- muscles, anatomy, small lists ---
+
+
+async def test_muscle_detail_has_related_ids_and_meshes(catalog_api: Api) -> None:
+    body = await get(catalog_api, "/api/v1/muscles/biceps_long_head")
+
+    assert body["group"] == "arms"
+    assert body["related"]
+    assert set(body["meshes"]) == {"male", "female"}
+    assert "biceps_long_head__l" in body["meshes"]["male"]
+
+
+async def test_muscle_filters(catalog_api: Api) -> None:
+    chest = await ids(catalog_api, "/api/v1/muscles", group="chest")
+    back_view = await ids(catalog_api, "/api/v1/muscles", view="back")
+    found = await ids(catalog_api, "/api/v1/muscles", q="upper chest")
+
+    assert "pectoralis_major_clavicular" in chest
+    assert "pectoralis_major_clavicular" not in back_view
+    assert found[0] == "pectoralis_major_clavicular"
+
+
+async def test_anatomy_models_are_labelled_placeholders(catalog_api: Api) -> None:
+    models = await get(catalog_api, "/api/v1/anatomy/models")
+
+    assert {model["body"] for model in models} == {"male", "female"}
+    for model in models:
+        assert model["placeholder"] is True
+        assert model["glb_url"] is None
+        assert model["structure_count"] == 88
+
+
+async def test_small_lists(catalog_api: Api, seed_data: SeedData) -> None:
+    groups = await get(catalog_api, "/api/v1/muscle-groups")
+    equipment = await get(catalog_api, "/api/v1/equipment")
+    categories = await get(catalog_api, "/api/v1/workout-categories")
+
+    assert [group["id"] for group in groups] == [
+        group.id for group in sorted(seed_data.groups, key=lambda g: g.order)
+    ]
+    assert len(equipment) == len(seed_data.equipment)
+    assert len(categories) == len(seed_data.categories)
+
+
+# --- exercises ---
+
+
+@pytest.mark.parametrize(
+    ("params", "member", "outsider"),
+    [
+        ({"muscle": "biceps_long_head"}, "barbell_curl", "flat_bench_press"),
+        ({"group": "chest"}, "flat_bench_press", "barbell_curl"),
+        ({"equipment": "pull_up_bar"}, "pull_up", "flat_bench_press"),
+        ({"difficulty": "beginner"}, "barbell_curl", "flat_bench_press"),
+        ({"category": "chest"}, "flat_bench_press", "barbell_curl"),
+        ({"type": "isolation"}, "barbell_curl", "flat_bench_press"),
+    ],
+)
+async def test_exercise_filters(catalog_api: Api, params: dict[str, str], member: str, outsider: str) -> None:
+    found = await ids(catalog_api, "/api/v1/exercises", **params)
+
+    assert member in found
+    assert outsider not in found
+
+
+@pytest.mark.parametrize("q", ["bench", "Bench Press", "bensh press", "bech"])
+async def test_search_finds_bench_press_even_with_a_typo(catalog_api: Api, q: str) -> None:
+    assert "flat_bench_press" in await ids(catalog_api, "/api/v1/exercises/search", q=q)
+    assert "flat_bench_press" in await ids(catalog_api, "/api/v1/exercises", q=q)
+
+
+async def test_search_in_hindi(catalog_api: Api) -> None:
+    assert "flat_bench_press" in await ids(catalog_api, "/api/v1/exercises", q="बेंच")
+
+
+async def test_pages_are_stable_and_complete(catalog_api: Api) -> None:
+    everything = await ids(catalog_api, "/api/v1/exercises")
+    walked: list[str] = []
+    cursor = None
+    while True:
+        params: dict[str, Any] = {"limit": 10} | ({"cursor": cursor} if cursor else {})
+        body = await get(catalog_api, "/api/v1/exercises", **params)
+        assert body["total"] == len(everything)
+        walked += [item["id"] for item in body["items"]]
+        cursor = body["next_cursor"]
+        if cursor is None:
+            break
+
+    assert walked == everything
+
+
+async def test_a_bad_cursor_or_limit_is_a_field_error(catalog_api: Api) -> None:
+    bad_cursor = await catalog_api.client.get("/api/v1/exercises", params={"cursor": "nope!"})
+    too_many = await catalog_api.client.get("/api/v1/exercises", params={"limit": 501})
+
+    assert bad_cursor.status_code == too_many.status_code == 422
+    assert bad_cursor.json()["error"]["fields"] == {"cursor": {"key": "errors.field_invalid", "params": {}}}
+    assert too_many.json()["error"]["fields"] == {
+        "limit": {"key": "errors.too_large", "params": {"max": 500}}
+    }
+
+
+async def test_exercise_detail(catalog_api: Api) -> None:
+    body = await get(catalog_api, "/api/v1/exercises/flat_bench_press")
+
+    assert body["equipment_ids"] == ["barbell", "bench"]
+    assert {"id": "pectoralis_major_sternal", "role": "primary"} in body["muscles"]
+    # No invented media: both slots pending, no URLs.
+    assert body["media"] == {
+        "image": {"status": "pending", "url": None},
+        "video": {"status": "pending", "url": None},
+    }
+    assert body["thumbnail_url"] is None
+    assert "decline_bench_press" in body["similar"]
+    assert "flat_bench_press" not in body["similar"]
+
+
+async def test_unknown_ids_are_404(catalog_api: Api) -> None:
+    for path in (
+        "/api/v1/exercises/no_such",
+        "/api/v1/muscles/no_such",
+        "/api/v1/muscles/no_such/exercises",
+        "/api/v1/anatomy/models/no_such",
+        "/api/v1/programs/no_such",
+        "/api/v1/nutrition/foods/no_such",
+    ):
+        response = await catalog_api.client.get(path)
+        assert (response.status_code, error_code(response)) == (404, "not_found"), path
+
+
+async def test_drafts_and_archived_exercises_are_never_returned(catalog_api: Api) -> None:
+    async with catalog_api.db() as db:
+        await db.execute(update(Exercise).where(Exercise.key == "barbell_curl").values(status="draft"))
+        await db.execute(update(Exercise).where(Exercise.key == "hammer_curl").values(archived_at=func.now()))
+        await db.commit()
+
+    listed = await ids(catalog_api, "/api/v1/exercises")
+    for_muscle = await ids(catalog_api, "/api/v1/muscles/biceps_long_head/exercises")
+    detail = await catalog_api.client.get("/api/v1/exercises/barbell_curl")
+
+    assert "barbell_curl" not in listed
+    assert "hammer_curl" not in listed
+    assert "barbell_curl" not in for_muscle
+    assert detail.status_code == 404
+
+
+# --- Hindi ---
+
+
+async def test_hindi_with_english_fallback_per_field(catalog_api: Api) -> None:
+    async with catalog_api.db() as db:
+        exercise = await db.scalar(select(Exercise).where(Exercise.key == "flat_bench_press"))
+        assert exercise is not None
+        english_description = exercise.description
+        hindi = {k: v for k, v in exercise.i18n["hi"].items() if k != "description"}
+        exercise.i18n = {"hi": hindi}
+        await db.commit()
+
+    english = await get(catalog_api, "/api/v1/exercises/flat_bench_press")
+    response = await catalog_api.client.get("/api/v1/exercises/flat_bench_press", headers=HINDI)
+    body = response.json()
+
+    assert body["name"] == hindi["name"] != english["name"]
+    assert body["description"] == english_description  # missing in the overlay → English
+    assert body["recommended_sets"] == english["recommended_sets"]
+    assert body["difficulty"] == "intermediate"  # enum values stay ids; the apps label them
+
+
+async def test_hindi_reaches_nested_text(catalog_api: Api) -> None:
+    program = (await catalog_api.client.get("/api/v1/programs/full_body_3day", headers=HINDI)).json()
+    food = (await catalog_api.client.get("/api/v1/nutrition/foods/paneer", headers=HINDI)).json()
+
+    assert program["routines"][0]["focus"] != "Full body"
+    assert program["routines"][0]["name"] == "Full body A"  # names stay English (i18n README)
+    assert food["display_name"] == "Paneer"
+    assert food["portions"][-1]["label"] == "ग्राम"
+
+
+# --- caching ---
+
+
+async def test_etag_gives_304_until_the_catalogue_changes(catalog_api: Api, seed_data: SeedData) -> None:
+    first = await catalog_api.client.get("/api/v1/exercises")
+    etag = first.headers["ETag"]
+    again = await catalog_api.client.get("/api/v1/exercises", headers={"If-None-Match": etag})
+    hindi = await catalog_api.client.get("/api/v1/exercises", headers={**HINDI, "If-None-Match": etag})
+
+    assert first.headers["Cache-Control"] == "public, max-age=300"
+    assert "Accept-Language" in first.headers["Vary"]
+    assert (again.status_code, again.content) == (304, b"")
+    assert again.headers["ETag"] == etag
+    assert hindi.status_code == 200  # another language is another ETag
+
+    async with catalog_api.db() as db:
+        await db.execute(update(Exercise).where(Exercise.key == "plank").values(name="Changed"))
+        await db.commit()
+    async with catalog_api.app.state.engine.begin() as conn:
+        await load_catalogue(conn, seed_data)  # puts the name back and bumps the version
+
+    after = await catalog_api.client.get("/api/v1/exercises", headers={"If-None-Match": etag})
+    assert after.status_code == 200
+    assert after.headers["ETag"] != etag
+
+
+async def test_catalog_meta(catalog_api: Api) -> None:
+    body = await get(catalog_api, "/api/v1/meta/catalog")
+
+    assert body["catalog_version"] >= 1
+    assert body["i18n_reviewed"] is False
+
+
+# --- programs ---
+
+
+async def test_programs_list_premium_ones_marked(catalog_api: Api, seed_data: SeedData) -> None:
+    body = await get(catalog_api, "/api/v1/programs", limit=500)
+    premium = await ids(catalog_api, "/api/v1/programs", access="premium")
+
+    assert body["total"] == len(seed_data.programs)
+    assert set(premium) == {program.id for program in seed_data.programs if program.access == "premium"}
+
+
+async def test_a_free_program_body_is_public(catalog_api: Api) -> None:
+    body = await get(catalog_api, "/api/v1/programs/full_body_3day")
+
+    assert [day["day"] for day in body["schedule"]] == ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+    assert body["schedule"][0]["routine_id"] == "fb_a"
+    assert body["routines"][0]["exercises"][0]["exercise_id"] == "barbell_squat"
+
+
+async def test_a_premium_program_body_needs_premium(catalog_api: Api) -> None:
+    anonymous = await catalog_api.client.get("/api/v1/programs/ppl_6day")
+    tokens = (await sign_up(catalog_api, "asha@example.com"))["tokens"]
+    free_member = await catalog_api.client.get("/api/v1/programs/ppl_6day", headers=bearer(tokens))
+
+    assert (anonymous.status_code, error_code(anonymous)) == (401, "unauthenticated")
+    assert (free_member.status_code, error_code(free_member)) == (403, "premium_required")
+
+
+async def test_a_premium_body_is_never_shared_cached(
+    catalog_api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.services.catalogue.plan_of", lambda user: "premium")
+    tokens = (await sign_up(catalog_api, "asha@example.com"))["tokens"]
+
+    response = await catalog_api.client.get("/api/v1/programs/ppl_6day", headers=bearer(tokens))
+
+    assert response.status_code == 200
+    assert response.headers["Cache-Control"] == "private, max-age=300"
+
+
+# --- nutrition ---
+
+
+async def test_food_search_and_filters(catalog_api: Api, seed_data: SeedData) -> None:
+    vegan = await ids(catalog_api, "/api/v1/nutrition/foods", diet="vegan")
+    found = await ids(catalog_api, "/api/v1/nutrition/foods", q="panir")
+    paneer = await get(catalog_api, "/api/v1/nutrition/foods/paneer")
+
+    assert set(vegan) == {food.id for food in seed_data.foods if "vegan" in food.diet_tags}
+    assert found[0] == "paneer"
+    assert paneer["estimate"] is True
+    assert paneer["per_100g"]["kcal"] == 325
+    assert [portion["id"] for portion in paneer["portions"]] == ["cube", "katori", "g"]
+
+
+async def test_meal_plans_are_labelled_samples(catalog_api: Api, seed_data: SeedData) -> None:
+    plans = await get(catalog_api, "/api/v1/nutrition/meal-plans")
+
+    assert len(plans) == len(seed_data.meal_plans)
+    assert all(plan["sample"] for plan in plans)
+    veg_day = next(plan for plan in plans if plan["id"] == "veg_day")
+    assert list(veg_day["meals"]) == ["breakfast", "lunch", "snack", "dinner"]
+    assert veg_day["meals"]["breakfast"][0] == {"food_id": "oats_dry", "portion_id": "g", "quantity": 50}

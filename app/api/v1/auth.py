@@ -1,0 +1,139 @@
+from fastapi import APIRouter, Depends, Request, Response
+
+from app.api.deps import (
+    ACCESS_COOKIE,
+    CSRF_COOKIE,
+    REFRESH_COOKIE,
+    AppSettings,
+    AuthServiceDep,
+    ClientIp,
+    CurrentUser,
+    SessionToken,
+    check_csrf,
+    current_user,
+    rate_limit,
+)
+from app.core.config import Settings
+from app.core.errors import AppError
+from app.core.messages import ErrorCode
+from app.core.security import new_csrf_token
+from app.schemas.auth import (
+    AdminSession,
+    ChangePasswordRequest,
+    EmailRequest,
+    LoginRequest,
+    RefreshRequest,
+    RegisterRequest,
+    ResetPasswordRequest,
+    SignedIn,
+    Tokens,
+    VerificationSent,
+    VerifyEmailRequest,
+)
+
+router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+# The refresh cookie only travels to the auth endpoints.
+REFRESH_COOKIE_PATH = router.prefix
+
+
+@router.post("/register", status_code=202)
+async def register(body: RegisterRequest, auth: AuthServiceDep, ip: ClientIp) -> VerificationSent:
+    await auth.register(body, ip)
+    return VerificationSent()
+
+
+@router.post("/verify-email")
+async def verify_email(body: VerifyEmailRequest, auth: AuthServiceDep, ip: ClientIp) -> SignedIn:
+    return await auth.verify_email(body, ip)
+
+
+@router.post("/verify-email/resend", status_code=202)
+async def resend_verification(body: EmailRequest, auth: AuthServiceDep, ip: ClientIp) -> VerificationSent:
+    await auth.resend_verification(body.email, ip)
+    return VerificationSent()
+
+
+@router.post("/login")
+async def login(body: LoginRequest, auth: AuthServiceDep, ip: ClientIp) -> SignedIn:
+    return await auth.login(body.email, body.password, ip)
+
+
+@router.post("/admin/login")
+async def admin_login(
+    body: LoginRequest, auth: AuthServiceDep, ip: ClientIp, response: Response, settings: AppSettings
+) -> AdminSession:
+    session, tokens = await auth.admin_login(body.email, body.password, ip)
+    set_session_cookies(response, tokens, settings)
+    return session
+
+
+@router.post("/refresh", response_model=Tokens, responses={204: {"description": "Admin: new cookies"}})
+async def refresh(
+    request: Request, auth: AuthServiceDep, settings: AppSettings, body: RefreshRequest | None = None
+) -> Tokens | Response:
+    """Phone: refresh token in the body → new pair in the body. Admin: `wiq_rt` cookie → new cookies, 204."""
+    if body and body.refresh_token:
+        return await auth.refresh(body.refresh_token)
+    cookie = request.cookies.get(REFRESH_COOKIE)
+    if not cookie:
+        raise AppError(ErrorCode.UNAUTHENTICATED)
+    check_csrf(request)
+    response = Response(status_code=204)
+    set_session_cookies(response, await auth.refresh(cookie), settings)
+    return response
+
+
+@router.post("/logout", status_code=204)
+async def logout(token: SessionToken, auth: AuthServiceDep, response: Response) -> None:
+    """Ends this sign-in (the access token's `fam`), even when the access token has expired."""
+    await auth.logout(token)
+    for name, path in ((ACCESS_COOKIE, "/"), (REFRESH_COOKIE, REFRESH_COOKIE_PATH), (CSRF_COOKIE, "/")):
+        response.delete_cookie(name, path=path, secure=True, httponly=name != CSRF_COOKIE, samesite="strict")
+
+
+@router.post("/password/forgot", status_code=202)
+async def forgot_password(body: EmailRequest, auth: AuthServiceDep, ip: ClientIp) -> None:
+    await auth.forgot_password(body.email, ip)
+
+
+@router.post("/password/reset", status_code=204)
+async def reset_password(body: ResetPasswordRequest, auth: AuthServiceDep, ip: ClientIp) -> None:
+    await auth.reset_password(body.email, body.code, body.new_password, ip)
+
+
+@router.post(
+    "/password/change",
+    status_code=204,
+    # current_user first, so the limit is per person: 5 a minute.
+    dependencies=[Depends(current_user), Depends(rate_limit("password_change", 5, 60))],
+)
+async def change_password(
+    body: ChangePasswordRequest, caller: CurrentUser, auth: AuthServiceDep, ip: ClientIp
+) -> None:
+    await auth.change_password(caller, body.current_password, body.new_password, ip)
+
+
+def set_session_cookies(response: Response, tokens: Tokens, settings: Settings) -> None:
+    """httpOnly session cookies plus a readable CSRF cookie the admin echoes in `X-CSRF-Token`."""
+    refresh_max_age = settings.refresh_token_ttl_days * 86400
+    response.set_cookie(
+        ACCESS_COOKIE,
+        tokens.access_token,
+        max_age=tokens.access_expires_in,
+        path="/",
+        secure=True,
+        httponly=True,
+        samesite="strict",
+    )
+    response.set_cookie(
+        REFRESH_COOKIE,
+        tokens.refresh_token,
+        max_age=refresh_max_age,
+        path=REFRESH_COOKIE_PATH,
+        secure=True,
+        httponly=True,
+        samesite="strict",
+    )
+    response.set_cookie(
+        CSRF_COOKIE, new_csrf_token(), max_age=refresh_max_age, path="/", secure=True, samesite="strict"
+    )

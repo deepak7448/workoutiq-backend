@@ -1,0 +1,25 @@
+# Not used for now: local dev runs on the native Postgres and Redis (user decision 2026-12-10).
+# When it is: docker compose --env-file .env -f docker/docker-compose.yml up -d --wait,
+# and point DATABASE_URL / REDIS_URL in .env at ports 5433 / 6380.
+# Object storage is left out until the first phase that stores files (DECISIONS D-12).
+name: workoutiq
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: workoutiq
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: workoutiq
+    ports: ["127.0.0.1:5433:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U workoutiq"], interval: 5s, retries: 10 }
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "no", "--save", ""]
+    ports: ["127.0.0.1:6380:6379"]
+    healthcheck: { test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 10 }
+
+volumes: { pgdata: {} }

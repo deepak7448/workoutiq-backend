@@ -1,0 +1,95 @@
+"""Every error code and field key the API can send, with its status and master English wording.
+
+The API body carries only the code (`message_key` = `errors.<code>`); the apps show their own copy. The text
+here is the source content-curator copies into `fitzone-design/data/copy_*.json`, and `make messages`
+writes it to docs/messages.md. `{name}` placeholders are filled from the error's `params`.
+tests/unit/test_messages.py fails on a member nothing uses, a code written as a plain string, or a
+mismatch with API.md §2.
+"""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+
+class ErrorCode(StrEnum):
+    BAD_REQUEST = "bad_request"
+    UNAUTHENTICATED = "unauthenticated"
+    TOKEN_EXPIRED = "token_expired"
+    TOKEN_REUSED = "token_reused"
+    INVALID_CREDENTIALS = "invalid_credentials"
+    FORBIDDEN = "forbidden"
+    ACCOUNT_SUSPENDED = "account_suspended"
+    CSRF_FAILED = "csrf_failed"
+    PREMIUM_REQUIRED = "premium_required"
+    NOT_FOUND = "not_found"
+    METHOD_NOT_ALLOWED = "method_not_allowed"
+    CONFLICT = "conflict"
+    PAYLOAD_TOO_LARGE = "payload_too_large"
+    UNSUPPORTED_MEDIA_TYPE = "unsupported_media_type"
+    VALIDATION_FAILED = "validation_failed"
+    CODE_INVALID = "code_invalid"
+    NOT_STAFF = "not_staff"
+    RATE_LIMITED = "rate_limited"
+    SERVER_ERROR = "server_error"
+
+
+@dataclass(frozen=True)
+class ErrorInfo:
+    status: int
+    text: str
+
+
+ERRORS: dict[ErrorCode, ErrorInfo] = {
+    ErrorCode.BAD_REQUEST: ErrorInfo(400, "The request couldn't be read."),
+    ErrorCode.UNAUTHENTICATED: ErrorInfo(401, "Please sign in."),
+    ErrorCode.TOKEN_EXPIRED: ErrorInfo(401, "Your session has expired. Please sign in again."),
+    ErrorCode.TOKEN_REUSED: ErrorInfo(401, "For your security you've been signed out. Please sign in again."),
+    ErrorCode.INVALID_CREDENTIALS: ErrorInfo(401, "Wrong email or password."),
+    ErrorCode.FORBIDDEN: ErrorInfo(403, "You don't have permission to do this."),
+    ErrorCode.ACCOUNT_SUSPENDED: ErrorInfo(403, "This account is suspended. Contact support."),
+    ErrorCode.CSRF_FAILED: ErrorInfo(403, "Your session check failed. Reload the page and try again."),
+    ErrorCode.PREMIUM_REQUIRED: ErrorInfo(403, "This is part of Premium."),
+    ErrorCode.NOT_FOUND: ErrorInfo(404, "Not found."),
+    ErrorCode.METHOD_NOT_ALLOWED: ErrorInfo(405, "This action isn't allowed here."),
+    ErrorCode.CONFLICT: ErrorInfo(409, "This can't be done right now."),
+    ErrorCode.PAYLOAD_TOO_LARGE: ErrorInfo(413, "That's too much to send at once."),
+    ErrorCode.UNSUPPORTED_MEDIA_TYPE: ErrorInfo(415, "The request must be sent as JSON."),
+    ErrorCode.VALIDATION_FAILED: ErrorInfo(422, "Some fields need fixing."),
+    ErrorCode.CODE_INVALID: ErrorInfo(422, "That code is wrong or has expired. Request a new one."),
+    ErrorCode.NOT_STAFF: ErrorInfo(422, "This account doesn't have admin access."),
+    ErrorCode.RATE_LIMITED: ErrorInfo(429, "Too many tries. Wait {retry_after_s} seconds and try again."),
+    ErrorCode.SERVER_ERROR: ErrorInfo(500, "Something went wrong on our side. Please try again."),
+}
+
+
+class FieldError(StrEnum):
+    """`fields[path].key` = `errors.<value>`."""
+
+    FIELD_REQUIRED = "field_required"
+    FIELD_INVALID = "field_invalid"
+    TOO_SHORT = "too_short"
+    TOO_LONG = "too_long"
+    TOO_SMALL = "too_small"
+    TOO_LARGE = "too_large"
+    EMAIL_INVALID = "email_invalid"
+    PASSWORD_TOO_SHORT = "password_too_short"
+    PASSWORD_TOO_LONG = "password_too_long"
+    PASSWORD_COMMON = "password_common"
+    PASSWORD_WRONG = "password_wrong"
+    AGE_UNDER_18 = "age_under_18"
+
+
+FIELD_TEXT: dict[FieldError, str] = {
+    FieldError.FIELD_REQUIRED: "Required.",
+    FieldError.FIELD_INVALID: "This value isn't valid.",
+    FieldError.TOO_SHORT: "Use at least {min} characters.",
+    FieldError.TOO_LONG: "Use at most {max} characters.",
+    FieldError.TOO_SMALL: "Must be at least {min}.",
+    FieldError.TOO_LARGE: "Must be at most {max}.",
+    FieldError.EMAIL_INVALID: "Enter a valid email address.",
+    FieldError.PASSWORD_TOO_SHORT: "Use at least {min} characters.",
+    FieldError.PASSWORD_TOO_LONG: "Use at most {max} characters.",
+    FieldError.PASSWORD_COMMON: "This password is too common. Choose another one.",
+    FieldError.PASSWORD_WRONG: "That's not your current password.",
+    FieldError.AGE_UNDER_18: "You must be {min} or older to use workoutIQ.",
+}

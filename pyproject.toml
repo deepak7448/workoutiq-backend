@@ -1,0 +1,74 @@
+[project]
+name = "workoutiq-backend"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+# Minimum versions; uv.lock pins the exact ones.
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.32",
+  "pydantic>=2.10",
+  "pydantic-settings>=2.7",
+  "email-validator>=2.2",
+  "sqlalchemy[asyncio]>=2.0.36",
+  "asyncpg>=0.30",
+  "alembic>=1.14",
+  "redis>=5.2",
+  "arq>=0.26",
+  "argon2-cffi>=23.1",
+  "pyjwt[crypto]>=2.10",
+  "structlog>=24.4",
+  "orjson>=3.10",
+  "httpx>=0.28",              # outbound calls (stores, AI, Google certs)
+  "aioboto3>=13.2",           # S3-compatible storage
+  "python-multipart>=0.0.20",
+  "prometheus-client>=0.21",
+]
+
+[project.optional-dependencies]
+media = ["pillow>=11.0"]                     # phase 5/9 (worker image only)
+auth-social = ["google-auth>=2.36"]          # phase 1b
+coach = ["sse-starlette>=2.1"]               # phase 6
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-asyncio>=0.24",
+  "pytest-cov>=6.0",
+  "asgi-lifespan>=2.1",
+  "time-machine>=2.16",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "pre-commit>=4.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC", "RUF", "PT", "SIM"]
+[tool.ruff.lint.isort]
+# The local alembic/ migrations folder would otherwise make ruff treat the package as first-party.
+known-third-party = ["alembic"]
+[tool.ruff.lint.per-file-ignores]
+# Tests use made-up passwords and keys.
+"tests/**" = ["S101", "S105", "S106"]
+# Names like PASSWORD_WRONG are message keys, not passwords.
+"app/core/messages.py" = ["S105"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+markers = ["unit", "integration", "contract", "timing: keeps the real no-hint response floor"]
+addopts = "-ra --strict-markers"
+
+[tool.coverage.run]
+# SQLAlchemy's async layer runs DB code in greenlets; without this, lines after a query look uncovered.
+concurrency = ["greenlet", "thread"]

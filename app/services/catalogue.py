@@ -1,0 +1,350 @@
+"""The public catalogue: muscles, exercises, 3D models, programs and foods, in English or Hindi.
+
+Responses are cached in Redis as JSON per (URL, language, catalogue version), and the same three make the
+ETag, so a new seed or admin publish (which bumps the version) changes both at once (ARCHITECTURE §19).
+"""
+
+import hashlib
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+from pydantic import BaseModel
+from pydantic_core import to_json
+from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.core.i18n import Language, localized
+from app.core.messages import ErrorCode
+from app.core.pagination import PageRequest
+from app.models.catalogue import AnatomicalMuscle, AnatomyModel, Exercise
+from app.models.nutrition import MEALS, NutritionFood
+from app.models.programs import WEEKDAYS, WorkoutPlan
+from app.repositories import catalogue as repo
+from app.schemas import catalogue as out
+from app.services.auth import Caller
+from app.services.users import plan_of
+
+# Versions change the key, so old entries are never read again; the TTL only frees the memory.
+CACHE_TTL_S = 3600
+Body = BaseModel | list[Any]
+
+
+class CatalogueService:
+    def __init__(self, session: AsyncSession, redis: Redis) -> None:
+        self.session = session
+        self.redis = redis
+
+    # --- caching ---
+
+    async def etag(self, lang: Language, url: str) -> str:
+        version, _ = await repo.catalog_version(self.session)
+        digest = hashlib.sha256(f"{version}|{lang}|{url}".encode()).hexdigest()[:32]
+        return f'"{digest}"'
+
+    async def cached_json(self, etag: str, build: Callable[[], Awaitable[Body]]) -> bytes:
+        key = f"catalog:{etag}"
+        body: bytes | None = await self.redis.get(key)
+        if body is None:
+            body = to_json(await build())
+            await self.redis.set(key, body, ex=CACHE_TTL_S)
+        return body
+
+    async def meta(self) -> out.CatalogMeta:
+        version, updated_at = await repo.catalog_version(self.session)
+        return out.CatalogMeta(catalog_version=version, i18n_reviewed=False, updated_at=updated_at)
+
+    # --- muscles ---
+
+    async def muscle_groups(self, lang: Language) -> list[out.MuscleGroup]:
+        return [
+            out.MuscleGroup(
+                id=group.key, order=group.sort_order, **localized(group, lang, "display_name", "group_word")
+            )
+            for group in await repo.muscle_groups(self.session)
+        ]
+
+    async def muscles(
+        self, filters: out.MuscleFilters, request: PageRequest, lang: Language
+    ) -> out.Page[out.Muscle]:
+        rows, total = await repo.muscles(self.session, filters, request)
+        return out.Page(
+            items=[muscle_body(row, lang) for row in rows],
+            next_cursor=request.next_cursor(total),
+            total=total,
+        )
+
+    async def muscle(self, key: str, lang: Language) -> out.MuscleDetail:
+        row = await self.find(repo.muscle(self.session, key))
+        meshes: dict[str, list[str]] = {}
+        for body, mesh_name in await repo.muscle_meshes(self.session, row.id):
+            meshes.setdefault(body, []).append(mesh_name)
+        return out.MuscleDetail(**muscle_body(row, lang).model_dump(), meshes=meshes)
+
+    async def muscle_exercises(
+        self, key: str, role: str | None, request: PageRequest, lang: Language
+    ) -> out.Page[out.MuscleExercise]:
+        muscle = await self.find(repo.muscle(self.session, key))
+        rows, total = await repo.muscle_exercises(self.session, muscle.id, role, request)
+        return out.Page(
+            items=[out.MuscleExercise(**card(row, lang), role=role) for row, role in rows],
+            next_cursor=request.next_cursor(total),
+            total=total,
+        )
+
+    # --- exercises, equipment ---
+
+    async def exercises(
+        self, filters: out.ExerciseFilters, request: PageRequest, lang: Language
+    ) -> out.Page[out.ExerciseCard]:
+        rows, total = await repo.exercises(self.session, filters, request)
+        return out.Page(
+            items=[out.ExerciseCard(**card(row, lang)) for row in rows],
+            next_cursor=request.next_cursor(total),
+            total=total,
+        )
+
+    async def exercise(self, key: str, lang: Language) -> out.Exercise:
+        row = await self.find(repo.exercise(self.session, key))
+        slots = {slot.kind: out.MediaSlot(status=slot.status, url=None) for slot in row.media}
+        pending = out.MediaSlot(status="pending", url=None)
+        texts = localized(
+            row,
+            lang,
+            "description",
+            "starting_position",
+            "movement_steps",
+            "breathing",
+            "common_mistakes",
+            "safety",
+            "recommended_reps",
+            "recommended_rest",
+            "unlisted_equipment",
+        )
+        return out.Exercise(
+            **card(row, lang),
+            **texts,
+            recommended_sets=row.recommended_sets,
+            equipment_match=row.equipment_match,
+            muscles=[
+                out.ExerciseMuscleRole(id=m.muscle.key, role=m.role)
+                for m in sorted(row.muscles, key=lambda m: (m.role, m.muscle.key))
+            ],
+            media=out.ExerciseMedia(image=slots.get("image", pending), video=slots.get("video", pending)),
+            similar=list(await repo.similar_exercises(self.session, row.id)),
+        )
+
+    async def equipment(self, lang: Language) -> list[out.Equipment]:
+        return [
+            out.Equipment(id=row.key, **localized(row, lang, "display_name"))
+            for row in await repo.equipment(self.session)
+        ]
+
+    async def workout_categories(self, lang: Language) -> list[out.WorkoutCategory]:
+        return [
+            out.WorkoutCategory(
+                id=row.key,
+                level=row.level,
+                days_per_week=row.days_per_week,
+                **localized(row, lang, "name", "description", "equipment_note"),
+            )
+            for row in await repo.workout_categories(self.session)
+        ]
+
+    # --- anatomy ---
+
+    async def anatomy_models(self) -> list[out.AnatomyModel]:
+        return [
+            anatomy_body(model, count) for model, count in await repo.current_anatomy_models(self.session)
+        ]
+
+    async def anatomy_model(self, key: str) -> out.AnatomyModel:
+        model, count = await self.find(repo.anatomy_model(self.session, key))
+        return anatomy_body(model, count)
+
+    async def anatomy_structures(self, key: str) -> list[out.AnatomyStructure]:
+        model, _ = await self.find(repo.anatomy_model(self.session, key))
+        return [
+            out.AnatomyStructure(
+                mesh_name=row.mesh.mesh_name,
+                muscle_id=row.muscle.key,
+                side=row.mesh.side,
+                layer=row.mesh.layer,
+            )
+            for row in await repo.anatomy_structures(self.session, model.id)
+        ]
+
+    # --- programs ---
+
+    async def programs(
+        self, filters: out.ProgramFilters, request: PageRequest, lang: Language
+    ) -> out.Page[out.ProgramCard]:
+        rows, total = await repo.programs(self.session, filters, request)
+        return out.Page(
+            items=[out.ProgramCard(**program_card(row, lang)) for row in rows],
+            next_cursor=request.next_cursor(total),
+            total=total,
+        )
+
+    async def check_program_access(self, key: str, caller: Caller | None) -> bool:
+        """Premium programs are listed for everyone, but only Premium members read the body (spec §26,
+        DECISIONS D-19). Returns True for a premium program, whose body must not sit in shared caches."""
+        access = await repo.program_access(self.session, key)
+        if access is None:
+            raise AppError(ErrorCode.NOT_FOUND)
+        if access == "free":
+            return False
+        if caller is None:
+            raise AppError(ErrorCode.UNAUTHENTICATED)
+        if plan_of(caller.user) != "premium":
+            raise AppError(ErrorCode.PREMIUM_REQUIRED)
+        return True
+
+    async def program(self, key: str, lang: Language) -> out.Program:
+        row = await self.find(repo.program(self.session, key))
+        days = sorted(row.schedule, key=lambda day: WEEKDAYS.index(day.weekday))
+        return out.Program(
+            **program_card(row, lang),
+            schedule=[
+                out.ScheduleDay(day=day.weekday, routine_id=day.routine.key if day.routine else None)
+                for day in days
+            ],
+            routines=[
+                out.Routine(
+                    id=routine.key or "",
+                    name=routine.name,
+                    estimated_minutes=routine.estimated_minutes,
+                    **localized(routine, lang, "focus"),
+                    exercises=[
+                        out.RoutineExercise(
+                            exercise_id=item.exercise.key,
+                            sets=item.sets,
+                            reps=item.reps,
+                            rest_s=item.rest_s,
+                            **localized(item, lang, "notes"),
+                        )
+                        for item in routine.exercises
+                    ],
+                )
+                for routine in row.routines
+            ],
+        )
+
+    # --- nutrition ---
+
+    async def foods(
+        self, filters: out.FoodFilters, request: PageRequest, lang: Language
+    ) -> out.Page[out.Food]:
+        rows, total = await repo.foods(self.session, filters, request)
+        return out.Page(
+            items=[food_body(row, lang) for row in rows], next_cursor=request.next_cursor(total), total=total
+        )
+
+    async def food(self, key: str, lang: Language) -> out.Food:
+        return food_body(await self.find(repo.food(self.session, key)), lang)
+
+    async def meal_plans(self, lang: Language) -> list[out.MealPlan]:
+        plans = []
+        for plan in await repo.meal_plans(self.session):
+            meals: dict[str, list[out.MealItem]] = {meal: [] for meal in MEALS}
+            for item in plan.items:
+                meals[item.meal].append(
+                    out.MealItem(
+                        food_id=item.food.key, portion_id=item.portion.key, quantity=float(item.quantity)
+                    )
+                )
+            plans.append(
+                out.MealPlan(
+                    id=plan.key,
+                    diet_type=plan.diet_type,
+                    modifiers=plan.modifiers,
+                    sample=plan.sample,
+                    meals=meals,
+                    **localized(plan, lang, "name"),
+                )
+            )
+        return plans
+
+    async def find[T](self, lookup: Awaitable[T | None]) -> T:
+        row = await lookup
+        if row is None:
+            raise AppError(ErrorCode.NOT_FOUND)
+        return row
+
+
+def muscle_body(row: AnatomicalMuscle, lang: Language) -> out.Muscle:
+    return out.Muscle(
+        id=row.key,
+        group=row.group.key,
+        related=[muscle.key for muscle in row.related],
+        layer=row.layer,
+        views=row.views,
+        **localized(
+            row, lang, "display_name", "common_name", "location", "primary_function", "secondary_function"
+        ),
+    )
+
+
+def card(row: Exercise, lang: Language) -> dict[str, Any]:
+    """The ExerciseCard fields, shared by lists, a muscle's exercises and the detail."""
+    ready = any(slot.status == "ready" for slot in row.media)
+    return {
+        "id": row.key,
+        "category": row.category,
+        "difficulty": row.difficulty,
+        "exercise_type": row.exercise_type,
+        "equipment_ids": [item.key for item in row.equipment],
+        "primary_muscles": sorted(m.muscle.key for m in row.muscles if m.role == "primary"),
+        "thumbnail_url": None,
+        "media_status": "ready" if ready else "pending",
+        **localized(row, lang, "name"),
+    }
+
+
+def anatomy_body(model: AnatomyModel, structure_count: int) -> out.AnatomyModel:
+    return out.AnatomyModel(
+        id=model.key,
+        body=model.body,
+        version=model.version,
+        placeholder=model.placeholder,
+        # Real GLB files arrive with the admin's model uploads (phase 9); the placeholder has none.
+        glb_url=None,
+        structure_count=structure_count,
+        published_at=model.published_at,
+    )
+
+
+def program_card(row: WorkoutPlan, lang: Language) -> dict[str, Any]:
+    return {
+        "id": row.key,
+        "name": row.name,
+        "category_id": row.category.key if row.category else None,
+        "level": row.level,
+        "weeks": row.weeks,
+        "days_per_week": row.days_per_week,
+        "access": row.access,
+        **localized(row, lang, "description"),
+    }
+
+
+def food_body(row: NutritionFood, lang: Language) -> out.Food:
+    return out.Food(
+        id=row.key,
+        display_name=row.display_name,
+        hindi_name=row.hindi_name,
+        diet_tags=row.diet_tags,
+        category=row.category,
+        state=row.state,
+        per_100g=out.Per100g(
+            kcal=float(row.kcal_100g),
+            protein_g=float(row.protein_g_100g),
+            carbs_g=float(row.carbs_g_100g),
+            fat_g=float(row.fat_g_100g),
+        ),
+        portions=[
+            out.Portion(id=p.key, grams=float(p.grams), approx=p.approx, **localized(p, lang, "label"))
+            for p in row.portions
+        ],
+        estimate=row.estimate,
+        source=row.source,
+    )

@@ -1,0 +1,576 @@
+# workoutIQ backend: API
+
+Status: **§3 (except Google/Apple, phase 1b), §5 `/v1/me`, `/profile`, `/settings`, `/consents` and §17
+`/v1/meta/app-config` are built (phase 1); §6, §7 `GET /v1/programs*`, §10 `GET /v1/nutrition/foods*` and
+`/meal-plans`, and `/v1/meta/catalog` are built (phase 2); the rest is plan.** Date: 2026-12-10. Tables are in [DATA_MODEL.md](DATA_MODEL.md); design reasons in
+[ARCHITECTURE.md](ARCHITECTURE.md).
+
+---
+
+## 1. Conventions
+
+**Prefix.** Every path starts with `/api` (spec §23 "API prefix: `/api/v1`"). The tables below write paths from
+`/v1`, the same way the Flutter contract does (PLAN.md backend contract; `sync_api.dart`). The phone's base URL is
+`https://<host>/api`. Health checks `/healthz`, `/readyz` and `/metrics` sit outside `/api`.
+
+**Auth column.**
+
+| Mark | Meaning |
+|---|---|
+| P | public, no sign-in |
+| U | signed-in person (phone: `Authorization: Bearer <access>`; admin: cookie). Private data is the caller's own only; another person's id → 404 |
+| U★ | signed in **and** Premium (spec §26), else 403 `premium_required` |
+| S `area.action` | staff, checked against `admin_demo.json roles.matrix` (`admin`, `content_editor`, `support`), else 403 `forbidden`. Cookie + `X-CSRF-Token` on writes |
+| W | store webhook, verified by signature, no user |
+
+**Headers.**
+
+| Header | Direction | Use |
+|---|---|---|
+| `Idempotency-Key` | request | Required on POSTs marked **IK**. Accepted on every PUT/DELETE (the phone sends it on every write). See ARCHITECTURE §8 |
+| `Accept-Language` | request | `hi`/`hi-IN` → Hindi catalogue text, else English |
+| `X-App-Version` | request | phone/admin version, for logs and `min_app_version` |
+| `X-Request-ID` | both | echoed; also in every error body |
+| `ETag` / `If-None-Match` | both | catalogue reads → 304 |
+| `Retry-After` | response | with 429 and 503 |
+
+**Pagination** (marked **Pg**): `?limit=` (default 50; max 200, admin max 500) and `?cursor=` (opaque). Response:
+`{ "items": [...], "next_cursor": "..." | null }`; admin and catalogue lists also return `"total"`.
+
+**Shorthand in the tables.** `Workout`, `Exercise`, … are the response objects in §20. `→ 200 X` means the response
+status and body. `→ 204` means no body. Errors list only the endpoint's own cases; 401, 429 and 5xx can happen
+everywhere.
+
+---
+
+## 2. Errors
+
+One format for every error (ARCHITECTURE §12):
+
+```json
+{ "error": { "code": "validation_failed", "message_key": "errors.validation_failed", "params": {},
+             "fields": { "exercises[0].sets[2].reps": { "key": "errors.reps_range", "params": { "min": 0, "max": 3600 } } },
+             "details": {}, "request_id": "…" } }
+```
+
+One row per code; the list, statuses and English wording live in `app/core/messages.py` (`ErrorCode`,
+generated to [messages.md](messages.md) by `make messages`), and `tests/unit/test_messages.py` fails if this
+table and the enum differ.
+
+| HTTP | `code` | When | Phone sync maps to |
+|---|---|---|---|
+| 400 | `bad_request` | body is not JSON | invalid |
+| 401 | `unauthenticated` | no or bad token | signedOut |
+| 401 | `token_expired` | access or refresh token expired | signedOut |
+| 401 | `token_reused` | a used refresh token came back; its sign-in is revoked | signedOut |
+| 401 | `invalid_credentials` | wrong email or password (also unknown email and unfinished sign-up) | — (sign-in screen) |
+| 403 | `forbidden` | role can't do it | — (admin only) |
+| 403 | `account_suspended` | suspended account | **signedOut (new, §4.6)** |
+| 403 | `csrf_failed` | admin write without the CSRF header | — |
+| 403 | `premium_required` | a Premium-only part, e.g. a premium program's body, read on the free plan | — |
+| 404 | `not_found` | missing, or another person's record | — (sync endpoints don't return 404, §4.4) |
+| 405 | `method_not_allowed` | the path exists, not with this method | invalid |
+| 409 | `conflict` | a business rule blocks it; `details` says why (e.g. `{"programs": ["full_body_3day"]}`) | — (admin only) |
+| 413 | `payload_too_large` | body over the limit (1 MB; sync batch 5 MB) | **invalid (new, §4.6)** |
+| 415 | `unsupported_media_type` | a body sent with a `Content-Type` other than `application/json` | invalid |
+| 422 | `validation_failed` | field errors in `fields` | invalid |
+| 422 | `code_invalid` | any failed email code: wrong, expired, used, replaced, out of tries, unknown email | — (code screen) |
+| 422 | `not_staff` | admin sign-in by a non-staff account | — (admin only) |
+| 429 | `rate_limited` | too many requests; `params.retry_after_s` and `Retry-After` | server (retry) |
+| 500 | `server_error` | bug | server (retry) |
+
+Planned, added to `ErrorCode` by the phase that first sends them: `idempotency_key_reused` (422, phase 3),
+`unavailable`, `coach_disabled`, `coach_quota_reached` (503).
+
+`message_key` is always `errors.<code>`. One `code_invalid` for every code failure, so the answer tells a
+guesser nothing.
+
+Field keys (`fields[path].key` = `errors.<key>`, `FieldError` in `app/core/messages.py`):
+
+| Key | Params |
+|---|---|
+| `errors.field_required` | |
+| `errors.field_invalid` | |
+| `errors.too_short` | `{min}` |
+| `errors.too_long` | `{max}` |
+| `errors.too_small` | `{min}` |
+| `errors.too_large` | `{max}` |
+| `errors.email_invalid` | |
+| `errors.password_too_short` | `{min}` |
+| `errors.password_too_long` | `{max}` |
+| `errors.password_common` | |
+| `errors.password_wrong` | |
+| `errors.age_under_18` | `{min}` |
+
+Field paths use the admin's form: `exercises[0].sets[2].reps`; an error about the whole body has the path
+`body`. Limit params are always `{min}` / `{max}`.
+
+`message_key` / `fields[].key` values are copy keys. The full list goes to content-curator in phase 1 to add to
+`copy_states.json` (phone) and `copy_admin.json` (admin).
+
+---
+
+## 3. Auth (`app/api/v1/auth.py`)
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| POST | `/v1/auth/register` | P | `{email, password, full_name?, date_of_birth?, adult_confirmed: true, accepted: {terms: "v1", privacy_notice: "v1"}}` → **202** `{verification: "sent"}` | spec §23 example. 422 `validation_failed` with field keys `errors.password_too_short`, `errors.password_common`, `errors.age_under_18` (on `date_of_birth` or `adult_confirmed`). Same 202 for an email that already has an account (see note). 429 inside the 60 s code cool-down |
+| POST | `/v1/auth/verify-email` | P | `{email, code, password, full_name?, date_of_birth?, adult_confirmed: true, accepted: {terms, privacy_notice}}` → 200 `{user: Me, tokens: Tokens}` | the first sign-in after register: the register body plus `code`, same rules and field keys. **Stores the sign-up**: profile, consents (timestamped now), password, verified (ARCHITECTURE §6.1, D-21). Register only checks the body; the app sends what the register screen collected, or asks again if the code is opened later. A finished sign-up → 422 `code_invalid`. Any failure → 422 `code_invalid` (§2). 20/h per IP, 10/h + 30/day per email |
+| POST | `/v1/auth/verify-email/resend` | P | `{email}` → 202 `{verification: "sent"}` | always 202; a fresh code only for an unverified account. 60 s cool-down (was 30 s; demo.json `resend_cooldown_s` should follow), 5 / hour per email |
+| POST | `/v1/auth/login` | P | `{email, password}` → 200 `{user: Me, tokens: Tokens}` | spec §23 example. 401 `invalid_credentials` (same for an unknown email and for an unfinished sign-up, which has no password yet; nothing is sent — the app can offer "finish sign-up", which registers again or resends the code), 403 `account_suspended` |
+| POST | `/v1/auth/refresh` | P (refresh token) | `{refresh_token}` → 200 `Tokens`. Admin: no body, `wiq_rt` cookie + `X-CSRF-Token` → **204** with new cookies | spec §23 example. Rotation. Two refreshes sent at once with the same token both get 200 with their own pair (15 s grace after its first use), so the phone needn't serialise refreshes. A used token after the 15 s → 401 `token_reused` and the family is revoked. Signed out (even within 15 s) → 401; expired JWT → 401 `token_expired` |
+| POST | `/v1/auth/logout` | U | → 204 | revokes the family of the access token (`fam` claim) and blocks its access tokens at once; an expired access token is accepted here. A `refresh_token` in the body is ignored. Admin: clears cookies |
+| POST | `/v1/auth/password/forgot` | P | `{email}` → 202 | always 202 (no account-exists hint); a code is sent only to a verified account (an unfinished sign-up has no password) |
+| POST | `/v1/auth/password/reset` | P | `{email, code, new_password}` → 204 | revokes all sessions at once. Code (D-6 default, phase 1); same 422 `code_invalid` and limits as verify-email |
+| POST | `/v1/auth/password/change` | U | `{current_password, new_password}` → 204 | revokes other sessions at once. Wrong current password → 422, field `current_password` key `errors.password_wrong` (counts toward the sign-in pause). 5 / min per user |
+| POST | `/v1/auth/google` | P | `{id_token}` → 200 `{user, tokens, created: bool}` | D-7 |
+| POST | `/v1/auth/apple` | P | `{id_token, nonce, full_name?}` → 200 `{user, tokens, created}` | D-7 |
+| POST | `/v1/auth/admin/login` | P | `{email, password}` → 200 `Session` `{user_id, email, name, role}` + cookies `__Host-wiq_at`, `wiq_rt`, `__Host-wiq_csrf` | staff only; non-staff → 422 `not_staff` (admin `sign_in` copy). Wrong password → 401 `invalid_credentials` |
+
+`Tokens` = `{access_token, access_expires_in: 900, refresh_token, token_type: "Bearer"}`.
+Note on existing emails: register answers 202 for an email that already has an account too, and emails the owner
+instead ("someone tried to sign up with your address; sign in or reset your password"), so the endpoint can't be
+used to test which emails have accounts (OWASP). **Decided.** The app's register → code step (PLAN.md v0.4) stays
+the same; tokens come from the verify step.
+
+---
+
+## 4. Workouts sync — the Flutter contract (`workouts.py`, `heart_rate.py`, `privacy.py`)
+
+### 4.1 Contract rows (PLAN.md backend contract; `sync_api.dart`)
+
+| # | Flutter call | Method + path | Auth | Request → Response | Idempotency |
+|---|---|---|---|---|---|
+| C1 | `uploadWorkout` | PUT `/v1/workouts/{client_uuid}` | U | `WorkoutUpload` (§4.2) → **201** `Workout` when new, **200** `Workout` when it existed (same or replaced). Body has `id` (server UUID) → the phone keeps it as `serverId` | `Idempotency-Key: <client_uuid>`; path client_uuid must equal body `client_uuid` (else 422 `client_uuid_mismatch`) |
+| C2 | `uploadSets` | PUT `/v1/workouts/{client_uuid}/sets` | U | `[SetUpload + exercise_id]` (flat list, every set of the workout) → 200 `{workout_id, sets: [{client_uuid, id}]}` | Sets reconciled by set `client_uuid`: update, insert, delete missing. Workout missing → 422 `workout_not_synced` (the phone always sends C1 first) |
+| C3 | `delete(kind: workout)` | DELETE `/v1/workouts/{client_uuid}` | U | → **204**, also when already gone | `Idempotency-Key: <SyncDeletion.id>` |
+| C4 | `delete(kind: auto_reps)` | DELETE `/v1/me/auto-reps` | U | → 204 | Sets `auto_reps = NULL` on all the person's sets; keeps kg, reps, method, confidence, corrected (sync_privacy.json `deletion_scopes`) |
+| C5 | `delete(kind: imported_workouts)` | DELETE `/v1/me/imported-workouts` | U | → 204 | Deletes imports, notes, merge choices, and the heart-rate summaries merged from them |
+| C6 | `uploadHeartRate` | PUT `/v1/heart-rate/{kind}/{id}` | U | `{average_bpm, max_bpm, device?}` → 200 `HeartRateSummary` | `kind` ∈ `workout` (id = workout client_uuid) · `imported` (id = health record id). 422 `hr_sync_off` if the person's switch is off on the server (see C8) |
+| C7 | `delete(kind: heart_rate)` | DELETE `/v1/me/heart-rate` | U | → 204 | All summaries, own and imported |
+| C8 | (switch, new) | PUT `/v1/me/settings` with `{hr_to_account: true|false}` | U | → 200 `Settings` | Turning it off also runs C7 on the server. The phone already calls C7 when the switch goes off; C8 just records the choice |
+| C9 | (to be designed in the contract) imported-workout upload | PUT `/v1/imported-workouts/{platform}/{source_record_id}` | U | `ImportedUpload` (§4.2) → 201/200 `ImportedWorkout` | Identity is the path; `Idempotency-Key` optional. **New endpoint; fills the contract's open item** |
+
+Responses map to the phone's `SyncOutcome` exactly as the contract says: 2xx ok · no connection offline · 5xx/429
+retry · 401 signed out · 422 invalid. Additions in §4.6.
+
+### 4.2 Request bodies (from `sync_service.dart payload()` and the Freezed models, snake_case)
+
+```text
+WorkoutUpload {
+  id:          string ≤64            // phone's local id, optional
+  client_uuid: uuid                  // required, = path
+  routine_id:  string ≤64 | null     // program routine key or custom routine id; not checked against the catalogue
+  name:        string 1–80
+  started_at:  ISO 8601 with offset  // required; not more than 24 h in the future
+  duration_s:  int 1–86400           // "end after start"
+  notes:       string ≤2000 | null
+  exercises:   [ { exercise_id: catalogue key (must exist, published or archived),
+                   sets: [SetUpload] ≤100 } ] ≤60
+}
+SetUpload {
+  client_uuid: uuid                  // required
+  kg:          number 0–1000         // per dumbbell; bodyweight 0
+  reps:        int 0–3600 | null     // seconds for timed exercises; null only when done = false
+  done:        bool
+  method:      manual | camera | imu | watch | fused   (unknown → 422; the phone maps unknown to manual before sending)
+  confidence:  number 0–1 | null
+  corrected:   bool
+  auto_reps:   int 0–3600 | null
+}
+ImportedUpload {
+  type:             strength_training | walking | other
+  started_at:       ISO 8601 with offset
+  duration_s:       int 1–86400
+  recorded_by:      string ≤120 | null
+  note:             string ≤500 | null
+  duplicate_choice: merge | keep_both | null
+  overlaps_workout_client_uuid: uuid | null     // the logged workout it overlaps, if any
+}
+```
+
+Unknown fields are ignored (so a newer phone can add fields). Body limit 5 MB.
+
+### 4.3 Validation bounds (gym guide §10 "Validation rules"; PLAN.md "Backend (when backend/ exists)")
+
+| Field | Rule | Why this number |
+|---|---|---|
+| `reps`, `auto_reps` | 0–3600 | the app puts seconds in `reps` for timed sets ("20–45 s"); an hour is a safe ceiling |
+| `kg` | 0–1000 | above any real lift; the app has no upper bound today (Flutter change in BUILD_PLAN phase 3) |
+| `confidence` | 0–1 | gym guide §10 |
+| `duration_s` | 1–86 400 | end after start; one day max |
+| `started_at` | ≤ now + 24 h | clock-skew allowance |
+| exercises / sets | ≤ 60 / ≤ 100 per exercise | resource bound |
+| `done=false` | `reps` must be null | the phone's skipped-set rule |
+
+The phone checks kg/reps before Save, so the server "should never reject a saved workout" (sync_privacy.json
+failure note). The server bounds are therefore wider than any value the app can produce; a contract test feeds
+every saved-workout fixture from the Flutter tests through the validator.
+
+### 4.4 Server behaviour per status
+
+- **C1 twice with the same body** → 200 with the same `Workout` (no copy).
+- **C1 with the same client_uuid, new body** (an edit) → 200, replaced. Last write received wins (ARCHITECTURE §7).
+- **C3 on a workout that isn't there** → 204 (never 404), so a retried deletion succeeds.
+- **C6 for a workout not yet on the server** → 200; the summary is stored by reference and linked when the workout
+  arrives.
+- Sync endpoints never return 404 or 409.
+
+### 4.5 History reads (phone uses these after a reinstall or on a second phone)
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/workouts` | U | `?from=&to=&cursor=&limit=` → 200 Pg `[WorkoutSummary]` | spec §23 example "GET /workouts". Includes imported workouts shown in History (`source: app|imported`) — the `workout_history` view |
+| GET | `/v1/workouts/{client_uuid}` | U | → 200 `Workout` (with exercises, sets, heart rate if stored) | 404 if not the caller's |
+| GET | `/v1/imported-workouts` | U | Pg → `[ImportedWorkout]` | incl. ones waiting for a duplicate choice |
+
+Spec §23 / gym guide examples **not built**, with reasons: `POST /v1/workouts` and
+`POST /v1/workouts/{id}/complete` (server-started workouts; the app is local-first and uploads finished workouts
+with PUT, decision 2026-12-09); `PATCH /v1/workouts/{id}`, `POST/PATCH/DELETE /v1/workouts/{id}/sets/{set_id}`
+(gym guide §10; replaced by C1/C2 create-or-replace with client UUIDs, which the Flutter engine already uses).
+
+### 4.6 Contract changes (the only ones)
+
+1. **New status the phone must map:** `403 account_suspended` → `signedOut` (stop, no retry). Today a 403 isn't in
+   the mapping. Without this, a suspended person's phone would treat 403 as… nothing defined.
+2. **New status the phone must map:** `413 payload_too_large` → `invalid`.
+3. **C9 is new** (the contract said "an imported-workout upload endpoint is still to be designed").
+4. **C8 is new**: the server needs to know the switch state to refuse heart-rate uploads while it's off. The phone
+   keeps calling C7 as today.
+5. `sync_privacy.json idempotency.server_id` says later edits "are PATCHed"; the engine actually PUTs to the same
+   client_uuid. **The server follows the engine (PUT).** The JSON wording should be updated by content-curator.
+
+Nothing else changes: same paths (under the `/api` base URL), same Idempotency-Key values, same payloads, same
+status semantics.
+
+---
+
+## 5. Me, profile, settings (`users.py`)
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/me` | U | → 200 `Me` `{id, email, email_verified, role, plan, status, profile, goals, settings}` | also the admin's `auth.verify()` (FEATURES.md) |
+| PATCH | `/v1/me/profile` | U | partial `Profile` → 200 `Profile` | name, dob (18+), height (50–272 cm), sex_for_formulas, anatomical_model, units (`kg`/`lb`). Unknown fields → 422 |
+| PUT | `/v1/me/goals` | U | `Goals` (onboarding answers) → 200 `Goals` | equipment keys checked |
+| PUT | `/v1/me/settings` | U | partial `{theme, language, hr_to_account}` → 200 `Settings` | C8 |
+| PUT | `/v1/me/active-program` | U | `{program_id: key | null}` → 200 | premium program while free → 403 `premium_required` |
+| POST | `/v1/me/avatar/uploads` | U | `{file_name, content_type, size}` → 201 `Upload` (presigned PUT) | image limits; then `POST /v1/uploads/{id}/complete` |
+| DELETE | `/v1/me/avatar` | U | → 204 | |
+| GET | `/v1/me/consents` / POST `/v1/me/consents` | U | GET → 200 `{items: [Consent]}`; POST `{kind, version}` → 201 `Consent` `{kind, version, accepted_at, withdrawn_at}` | DPDP notice versions |
+
+---
+
+## 6. Catalogue, read only (`muscles.py`, `anatomy.py`, `exercises.py`, `equipment.py`)
+
+All: auth P (catalogue is public content; premium content is marked, not hidden), `Accept-Language`, `ETag`, cached.
+Drafts and archived rows are never returned.
+
+Built in phase 2. Every read answers with `ETag` and `Cache-Control: public, max-age=300` (`Vary: Accept-Language`);
+`If-None-Match` with the same tag → **304** with no body. The tag is derived from the catalogue version, the
+language and the URL, so a new seed or admin publish changes every tag at once. Responses are cached in Redis by
+the same key. Rate limit: 300 / min per IP (ARCHITECTURE §9 "other reads"). Pg lists here take `limit` up to 500
+(ARCHITECTURE §14) and return `total`; `cursor` is opaque. An unknown id → 404 `not_found`.
+
+Filters: `muscle` = any role; `group` = a **primary** muscle in that muscle group; `category` = the exercise's own
+category (`chest`, `biceps`, …); `type` = `compound|isolation`; `q` = substring of the name (English or Hindi) or
+close to a word in it (pg_trgm `word_similarity` ≥ 0.4, so "bensh press" finds bench press), best match first.
+Muscles: `q` over display name, common name and Hindi name; `view` = muscles visible from that side. Lists
+without `q` are sorted by name (muscles by group order). **Not built yet:** `popular=` (needs logged workouts and
+the cron job; phase 3 or later).
+
+| Method | Path | Request → Response | Notes |
+|---|---|---|---|
+| GET | `/v1/muscle-groups` | → 200 `[MuscleGroup]` | |
+| GET | `/v1/muscles` | `?group=&q=&view=` → 200 Pg `[Muscle]` | spec §23 |
+| GET | `/v1/muscles/{muscle_id}` | → 200 `Muscle` (with related ids, mesh names in the current model) | spec §23 |
+| GET | `/v1/muscles/{muscle_id}/exercises` | `?role=primary|secondary` → 200 Pg `[ExerciseCard + role]` | spec §23, §10 |
+| GET | `/v1/anatomy/models` | → 200 `[AnatomyModel]` (current version per body, GLB URL or `placeholder: true`) | spec §23 |
+| GET | `/v1/anatomy/models/{model_id}` | → 200 `AnatomyModel` | |
+| GET | `/v1/anatomy/models/{model_id}/structures` | → 200 `[{mesh_name, muscle_id, side, layer}]` | spec §23; the manifest |
+| GET | `/v1/exercises` | `?q=&muscle=&group=&equipment=&difficulty=&category=&type=&popular=` → 200 Pg `[ExerciseCard]` | spec §23, §10 filters |
+| GET | `/v1/exercises/search` | `?q=` → 200 Pg `[ExerciseCard]` | spec §23 (same engine as `?q=`) |
+| GET | `/v1/exercises/{exercise_id}` | → 200 `Exercise` (instructions, muscles by role, equipment, media slots, similar ids) | spec §11 |
+| GET | `/v1/equipment` | → 200 `[Equipment]` | |
+| GET | `/v1/workout-categories` | → 200 `[WorkoutCategory]` | spec §12 |
+| GET | `/v1/meta/catalog` | → 200 `{catalog_version, i18n_reviewed, updated_at}` | phone checks this before refreshing its bundled copy; `i18n_reviewed` is false until a native speaker reviews the Hindi; `Cache-Control: public, max-age=60` |
+
+`popular` = most-logged exercises across all users in the last 30 days (spec §10 "Popular exercises"), computed by
+cron; until there is enough data it returns the curated order.
+
+---
+
+## 7. Programs, routines, favourites (`programs.py`, `exercises.py`)
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/programs` | P | `?category=&level=&access=` → 200 Pg `[ProgramCard]` | premium programs listed with `access: premium` |
+| GET | `/v1/programs/{program_id}` | P / U★ | → 200 `Program` (routines, schedule) | premium program body needs U★ (spec §26 "limited plans"): no token → 401 `unauthenticated`, free plan → 403 `premium_required`; a premium body is sent `Cache-Control: private` (D-19 proposal, default taken in phase 2) |
+| GET | `/v1/me/routines` | U | → 200 `[Routine]` | custom routines (export `routines`) |
+| PUT | `/v1/me/routines/{client_id}` | U | `RoutineUpload {name, focus, estimated_minutes, scheduled_day?, exercises:[{exercise_id, sets, reps, rest_s, notes?, kg?}]}` → 201/200 `Routine` | create-or-replace (same pattern as C1). Free-plan limits: D-19 |
+| DELETE | `/v1/me/routines/{client_id}` | U | → 204 (also when gone) | |
+| GET | `/v1/me/favorites` | U | → 200 `[exercise_id]` | |
+| PUT | `/v1/me/favorites/{exercise_id}` | U | → 204 | idempotent |
+| DELETE | `/v1/me/favorites/{exercise_id}` | U | → 204 | |
+
+---
+
+## 8. Imports and heart rate
+
+C5, C6, C7, C9 above, plus:
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/me/heart-rate` | U | Pg → `[HeartRateSummary]` | |
+
+---
+
+## 9. Activity and health connections (activity spec §7, exact paths; `activity.py`)
+
+Only after the person turns on activity sync (D-8). Built in phase 4b, after the phone's Activity tab exists.
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/activity/records` | U | `?metric=&from=&to=` Pg → `[ActivityRecord]` | |
+| GET | `/v1/activity/sessions` | U | `?type=&from=&to=` Pg → `[ActivitySession]` | |
+| GET | `/v1/activity/daily-summary` | U | `?date=` → 200 `DailySummary` (fields NULL when no data — never 0) | |
+| GET | `/v1/activity/weekly-summary` | U | `?week_start=` → 200 `{days: [DailySummary], totals}` | |
+| GET | `/v1/activity/goals` | U | → 200 `[ActivityGoal]` | |
+| POST | `/v1/activity/goals` | U | `{metric, target, period}` → 201 `ActivityGoal` | IK |
+| PATCH | `/v1/activity/goals/{goal_id}` | U | `{target?, active?}` → 200 | |
+| POST | `/v1/activity/sync` | U | `{platform, started_at, records: [≤1000 ActivityRecordIn], sessions: [≤200], cursors: [{data_type, cursor, last_record_time}]}` → 200 `{accepted, duplicates, rejected: [{index, code}]}` | IK; dedupe on (platform, source_record_id, metric); writes `health_sync_logs`; daily totals by the worker |
+| GET | `/v1/activity/sync/status` | U | → 200 `{platforms: [{platform, last_sync_at, status, granted_types}]}` | |
+| GET | `/v1/health-connections` | U | → 200 `[ConnectedHealthSource]` | |
+| PUT | `/v1/health-connections/{platform}` | U | `{granted_types: [...]}` → 200 | records what the person allowed (new; the spec lists GET/DELETE only, but the server needs to know what was granted to validate uploads) |
+| DELETE | `/v1/health-connections/{source_id}` | U | `?delete_data=true|false` → 204 | activity spec §10.6 |
+| DELETE | `/v1/activity/imported-data` | U | → 204 | activity spec §10.7; keeps goals |
+
+---
+
+## 10. Nutrition (`nutrition.py`)
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/nutrition/foods` | P | `?q=&diet=&category=` Pg → `[Food]` (per 100 g, portions, `estimate: true`) | spec §23. `diet` = one diet tag (`veg`, `vegan`, `egg`, `non_veg`); `q` over the name and `hindi_name` (typos allowed) |
+| GET | `/v1/nutrition/foods/{food_id}` | P | → 200 `Food` | |
+| GET | `/v1/nutrition/meal-plans` | P / U★ | → 200 `[MealPlan]` (sample days, labelled) | "Personalized nutrition" is Premium (spec §26); which parts are free: D-19. Phase 2: the sample days are public (D-19 proposal); personalised plans aren't built |
+| GET | `/v1/nutrition/meals` | U | `?date=` or `?from=&to=` → 200 `[Meal]` + `day_totals` | |
+| POST | `/v1/nutrition/meals` | U | `{client_id, eaten_on, meal, food_id, portion_id, quantity, logged_at?}` → 201 `Meal` | spec §23 example. IK (= client_id is enough; header still required). Repeat → 200 same |
+| PUT | `/v1/nutrition/meals/{client_id}` | U | same body → 200 `Meal` | edit quantity / portion |
+| DELETE | `/v1/nutrition/meals/{client_id}` | U | → 204 | |
+| GET | `/v1/nutrition/water` | U | `?from=&to=` → 200 `[WaterDay]` | |
+| PUT | `/v1/nutrition/water/{date}` | U | `{glass_ml, glasses}` → 200 `WaterDay` | |
+| GET | `/v1/nutrition/summary` | U | `?date=` → 200 `{kcal, protein_g, carbs_g, fat_g, water_ml, estimate: true}` | spec §16 daily summary |
+
+---
+
+## 11. Progress, measurements, photos (`measurements.py`, `progress.py`)
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/progress` | U | `?range=week|month|year` → 200 `{volume, frequency, consistency, weight_trend, strength: [{exercise_id, e1rm_series}], prs}` | spec §23 example; spec §18 charts. "Detailed analytics" Premium split: D-19 |
+| GET | `/v1/progress/records` | U | → 200 `[PersonalRecord]` | |
+| GET | `/v1/measurements` | U | `?from=&to=` Pg → `[BodyMeasurement]` | |
+| POST | `/v1/measurements` | U | `{measured_on, weight_kg?, chest_cm?, waist_cm?, arm_cm?, thigh_cm?, hip_cm?}` → 201/200 `BodyMeasurement` | spec §23 example. Upsert by date. IK |
+| DELETE | `/v1/measurements/{measured_on}` | U | → 204 | |
+| POST | `/v1/progress-photos/uploads` | U | `{taken_on, file_name, content_type, size}` → 201 `Upload` | private; spec §18 |
+| GET | `/v1/progress-photos` | U | Pg → `[{id, taken_on, thumb_url, url}]` | URLs are 5-minute presigned, owner only |
+| DELETE | `/v1/progress-photos/{id}` | U | → 204 | deletes the objects too |
+| POST | `/v1/uploads/{upload_id}/complete` | U | → 202 `Upload` (status `checking`) | shared by avatar and photos |
+| GET | `/v1/uploads/{upload_id}` | U | → 200 `Upload` | poll until `ready` / `failed` |
+
+---
+
+## 12. Recovery (`recovery.py`)
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/recovery` | U | → 200 `{estimate: true, as_of, muscles: [{muscle_id, status: no_data|ready|recovering|fatigued, last_trained_at, hours_since, load_72h}], suggestions: [group_id]}` | progress.json recovery rules; spec §19 "label as an estimate" |
+
+---
+
+## 13. AI coach (`ai_coach.py`)
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| POST | `/v1/ai-coach/chat` | U★ | `{conversation_id?, message ≤1000 | prompt_id}` → 200 `text/event-stream`: `event: meta {conversation_id, message_id}` · `event: delta {text}` · `event: done {kind, tokens}` · `event: error {code}` | spec §23 example. IK. Red-flag / safety replies come back as one `delta` with `kind: red_flag|safety`. 503 `coach_disabled`, `coach_quota_reached` |
+| GET | `/v1/ai-coach/conversations` | U★ | Pg → `[Conversation]` | |
+| GET | `/v1/ai-coach/conversations/{id}/messages` | U★ | Pg → `[CoachMessage]` | |
+| DELETE | `/v1/ai-coach/conversations/{id}` | U | → 204 | allowed for free users too (their old chats after Premium ends) |
+| GET | `/v1/ai-coach/usage` | U★ | → 200 `{today_messages, daily_limit}` | |
+
+---
+
+## 14. Notifications (`notifications.py`)
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/notifications/preferences` | U | → 200 `NotificationPrefs` | |
+| PUT | `/v1/notifications/preferences` | U | `NotificationPrefs` → 200 | spec §25 "allow users to disable" |
+| PUT | `/v1/notifications/devices/{token}` | U | `{platform, app_version, locale}` → 204 | only if D-3 = server push |
+| DELETE | `/v1/notifications/devices/{token}` | U | → 204 | on sign-out |
+| GET | `/v1/notifications` | U | Pg → `[Notification]` | only if D-3 = server push |
+| POST | `/v1/notifications/{id}/read` | U | → 204 | |
+
+---
+
+## 15. Subscriptions (`subscriptions.py`) — spec §26, "do not simulate successful payments"
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/subscriptions/plans` | P | → 200 `[{id, name, products: [{key, period, play_product_id, app_store_product_id}]}]` | prices are shown from the store, not from us |
+| GET | `/v1/subscriptions/me` | U | → 200 `{plan, status, store, renews_on, access_until}` | |
+| POST | `/v1/subscriptions/verify` | U | `{store, product_key, purchase_token | signed_transaction}` → 200 `Subscription` | IK. Verified with the store server API; never trusts the phone. 422 `purchase_invalid` |
+| POST | `/v1/subscriptions/restore` | U | `{store, purchase_tokens: [...] | signed_transactions: [...]}` → 200 `Subscription | null` | "Restore purchases" |
+| POST | `/v1/webhooks/google-play` | W | Pub/Sub push (RTDN) → 204 | OIDC token checked; dedupe by message id |
+| POST | `/v1/webhooks/app-store` | W | App Store Server Notifications V2 (signed JWS) → 200 | signature chain checked; dedupe by `notificationUUID` |
+
+---
+
+## 16. Data export and deletion (`privacy.py`) — spec §20, §27; DPDP
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| POST | `/v1/me/export` | U | → 202 `DataExport` | IK. One running export at a time (409 otherwise) |
+| GET | `/v1/me/export/{id}` | U | → 200 `DataExport` `{status, download_url?, expires_at}` | 24 h link |
+| DELETE | `/v1/me` | U | `{password? , confirm: "DELETE"}` → 202 | account deletion; Google/Apple-only accounts re-authenticate with a fresh token (signed in < 5 min) instead of a password. No undo (PLAN.md milestone 6) |
+| DELETE | `/v1/me/auto-reps` | U | → 204 | C4 |
+| DELETE | `/v1/me/imported-workouts` | U | → 204 | C5 |
+| DELETE | `/v1/me/heart-rate` | U | → 204 | C7 |
+| DELETE | `/v1/me/coach-chats` | U | → 204 | export group `coach_chats` |
+| DELETE | `/v1/activity/imported-data` | U | → 204 | §9 |
+
+Export content = sync_privacy.json `export_whitelist` / `export_fields` for the parts the server holds (profile,
+onboarding answers, active program, workouts + sets, count corrections derived from `auto_reps`, imported
+workouts, heart rate, routines, favourites, weight log, measurements, food log, water log, coach chats, settings)
+plus `subscription` and `exported_at`, `format`, `sample_data: false`. Phone-only groups (calibrations, counting
+settings, devices, sync state) are not on the server, so the phone's own export stays the complete one.
+
+---
+
+## 17. Meta (`meta.py`)
+
+| Method | Path | Auth | Response |
+|---|---|---|---|
+| GET | `/v1/meta/app-config` | P | `{coach_enabled, form_check_enabled, maintenance_message, min_app_version, grievance_contact}` (`Cache-Control: public, max-age=60`; defaults from `admin_demo.json app_config` until the admin saves a value; `grievance_contact` null until D-11) |
+| GET | `/v1/meta/catalog` | P | §6 |
+| GET | `/healthz`, `/readyz` | P | ok / per-dependency ok |
+
+---
+
+## 18. User reports (app side)
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| POST | `/v1/reports` | U | `{type, target_type?, target_id?, coach_message_id?, description ≤1000, platform, app_version}` → 201 | IK. The admin Reports screen reads these. The phone has no report screen yet: D-18 |
+
+---
+
+## 19. Admin API (`admin.py` + `admin_*.py`) — every `AdminApi` method in `workoutiq-admin/src/shared/lib/api/types.ts`
+
+All under `/v1/admin`, cookie auth + CSRF on writes, every write audited, list endpoints accept `limit` up to 500
+and return `total`. 409 `conflict` carries `details` for locked deletes and overlaps. Uploads use the presigned flow
+(ARCHITECTURE §11).
+
+| AdminApi method | Method + path | Perm |
+|---|---|---|
+| `auth.signIn` | POST `/v1/auth/admin/login` | staff |
+| `auth.signOut` | POST `/v1/auth/logout` | staff |
+| `auth.verify` | GET `/v1/me` | staff |
+| `lookups` | GET `/v1/admin/lookups` | `dashboard.view` |
+| `dashboard.get` | GET `/v1/admin/dashboard` (KPIs: users, active_this_week, premium, workouts_this_week; series) | `dashboard.view` |
+| `audit.list` | GET `/v1/admin/audit` Pg | `dashboard.view` (admin page `dashboard/audit`) |
+| `users.list` | GET `/v1/admin/users?q=&plan=&status=&role=` Pg | `users.view` |
+| `users.get` | GET `/v1/admin/users/{id}` (no passwords, no health details — PLAN.md v0.9) | `users.view` |
+| `users.setStatus` | PATCH `/v1/admin/users/{id}/status` `{status}` (not yourself; not staff by non-admin) | `users.edit` |
+| `users.delete` | DELETE `/v1/admin/users/{id}` `{typed_email}` (app users only) | `users.delete` |
+| `exercises.list` | GET `/v1/admin/exercises?status=&muscle=` | `exercises.view` |
+| `exercises.get` | GET `/v1/admin/exercises/{id}` | `exercises.view` |
+| `exercises.usage` | GET `/v1/admin/exercises/{id}/usage` (programs, custom-routine count, featured) | `exercises.view` |
+| `exercises.create` | POST `/v1/admin/exercises` (draft) | `exercises.create` |
+| `exercises.update` | PUT `/v1/admin/exercises/{id}` | `exercises.edit` |
+| `exercises.publish` | POST `/v1/admin/exercises/{id}/publish` (≥1 primary muscle) | `exercises.publish` |
+| `exercises.unpublish` | POST `/v1/admin/exercises/{id}/unpublish` (409 if a published program / live featured uses it) | `exercises.publish` |
+| `exercises.delete` | DELETE `/v1/admin/exercises/{id}` (409 if any program, custom routine, featured uses it; archived if in history) | `exercises.delete` |
+| `muscles.list` / `get` | GET `/v1/admin/muscles`, `/v1/admin/muscles/{id}` | `muscles.view` |
+| `muscles.update` | PUT `/v1/admin/muscles/{id}` | `muscles.edit` |
+| `muscles.groups` | GET `/v1/admin/muscle-groups` | `muscles.view` |
+| `muscles.createGroup` | POST `/v1/admin/muscle-groups` | `muscles.create` |
+| `muscles.renameGroup` | PATCH `/v1/admin/muscle-groups/{id}` | `muscles.edit` |
+| `muscles.deleteGroup` | DELETE `/v1/admin/muscle-groups/{id}` (custom and empty only) | `muscles.delete` |
+| `muscles.summary` | GET `/v1/admin/muscles/summary` | `muscles.view` |
+| `mapping.get` | GET `/v1/admin/mapping/{exercise_id}` | `mapping.view` |
+| `mapping.save` | PUT `/v1/admin/mapping/{exercise_id}` `{primary: [], secondary: []}` | `mapping.edit` |
+| `mapping.exercisesFor` | GET `/v1/admin/muscles/{id}/exercises` | `mapping.view` |
+| `anatomy.models` | GET `/v1/admin/anatomy/models` | `anatomy.view` |
+| `anatomy.manifest` | GET `/v1/admin/anatomy/{body}/versions/{v}/manifest` | `anatomy.view` |
+| `anatomy.diff` | POST `/v1/admin/anatomy/{body}/versions/{v}/diff` `{mapping?}` | `anatomy.view` |
+| `anatomy.uploadGlb` | POST `/v1/admin/anatomy/{body}/uploads` → presigned; then POST `/v1/admin/uploads/{id}/complete`; poll GET `/v1/admin/uploads/{id}` → `GlbUploadResult` | `anatomy.create` |
+| `anatomy.saveMeshMapping` | PUT `/v1/admin/anatomy/{body}/versions/{v}/mesh-mapping` | `anatomy.edit` |
+| `anatomy.acceptLoss` | POST `/v1/admin/anatomy/{body}/versions/{v}/accept-loss` `{muscle_id}` | `anatomy.edit` |
+| `anatomy.publish` | POST `/v1/admin/anatomy/{body}/versions/{v}/publish` | `anatomy.publish` |
+| `anatomy.rollback` | POST `/v1/admin/anatomy/{body}/rollback` | `anatomy.publish` |
+| `anatomy.deleteDraft` | DELETE `/v1/admin/anatomy/{body}/versions/{v}` (draft only) | `anatomy.delete` |
+| `media.list` / `get` | GET `/v1/admin/media`, `/v1/admin/media/{exercise_id}` | `media.view` |
+| `media.upload` | POST `/v1/admin/media/{exercise_id}/{kind}/uploads` → presigned; complete + poll as above | `media.create` |
+| `media.remove` | DELETE `/v1/admin/media/{exercise_id}/{kind}` (slot back to pending, history kept) | `media.delete` |
+| `programs.*` | GET/POST `/v1/admin/programs`, GET/PUT/DELETE `/v1/admin/programs/{id}`, POST `…/publish`, `…/unpublish` | `programs.*` |
+| `foods.*` | GET/POST `/v1/admin/foods`, GET/PUT/DELETE `/v1/admin/foods/{id}` (409 while featured) | `nutrition.*` |
+| `featured.list/create/update/remove/restore` | GET/POST `/v1/admin/featured`, PUT/DELETE `/v1/admin/featured/{id}`, POST `/v1/admin/featured/{id}/restore` (409 `undo_clash`) | `featured.*` |
+| `reports.list/get` | GET `/v1/admin/reports`, `/v1/admin/reports/{id}` | `reports.view` |
+| `reports.setStatus` | PATCH `/v1/admin/reports/{id}/status` `{status, note}` (resolve needs a note) | `reports.edit` |
+| `reports.saveNote` | PUT `/v1/admin/reports/{id}/note` | `reports.edit` |
+| `subscriptions.get` | GET `/v1/admin/subscriptions` (plans, premium programs, subscribers — read only; no refunds from the admin) | `subscriptions.view` |
+| `config.get` | GET `/v1/admin/config` | `config.view` |
+| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` (`coach_enabled`, `form_check_enabled`, `maintenance_message` ≤160, `min_app_version` x.y.z) | `config.edit` |
+
+Response shapes are the TypeScript types in `workoutiq-admin/src/shared/types/admin.ts` and `api/types.ts`
+(`AdminExercise`, `ModelState`, `MediaRow`, `ReportView`, `DashboardData`, …). A contract test compares the
+FastAPI OpenAPI schemas with JSON fixtures generated from those types (BUILD_PLAN phase 9).
+Note: `DashboardData.sample: true` and `SubscriptionsData.sample: true` are typed as literal `true` in the admin
+today; the real API returns `false`, so the admin type changes to `boolean` (admin change, phase 9).
+
+---
+
+## 20. Response objects (short form)
+
+```text
+Me            {id, email, email_verified, role: user|admin|content_editor|support, plan: free|premium,
+               status, profile: Profile, goals: Goals|null, settings: Settings}
+               (phase 1: plan is always free until phase 8; goals is null until PUT /v1/me/goals)
+Profile       {full_name, date_of_birth, height_cm, sex_for_formulas, anatomical_model, units}
+Settings      {theme, language, hr_to_account}
+Workout       {id (server uuid), client_uuid, local_id, routine_id, name, started_at, duration_s, notes,
+               exercises: [{exercise_id, sets: [Set]}], heart_rate: HeartRateSummary|null, received_at}
+WorkoutSummary {id, client_uuid, source: app|imported, name, started_at, duration_s, exercise_count, set_count}
+Set           {client_uuid, kg, reps, done, method, confidence, corrected, auto_reps}
+HeartRateSummary {kind, ref, average_bpm, max_bpm, device}
+ImportedWorkout {id, source_platform, source_record_id, type, started_at, duration_s, recorded_by, note,
+               duplicate_choice, overlaps_workout_client_uuid, heart_rate|null}
+Muscle        {id (key), display_name, common_name, group, location, primary_function, secondary_function,
+               related: [id], layer: superficial|deep, views}
+MuscleDetail  Muscle + {meshes: {male: [mesh_name], female: [mesh_name]}} (the current model per body)
+MuscleGroup   {id, display_name, group_word, order}
+Equipment     {id, display_name}
+WorkoutCategory {id, name, description, level, days_per_week, equipment_note}
+ExerciseCard  {id, name, category, difficulty: beginner|intermediate|advanced, exercise_type: compound|isolation,
+               equipment_ids, primary_muscles, thumbnail_url (null until real media exists),
+               media_status: pending|ready|failed}
+Exercise      ExerciseCard + {description, starting_position, movement_steps, breathing, common_mistakes, safety,
+               recommended_sets, recommended_reps, recommended_rest, equipment_match, unlisted_equipment,
+               muscles: [{id, role}], media: {image: {status, url}, video: {status, url}}, similar: [id]}
+               (similar = up to 6 exercises sharing the most primary muscles)
+AnatomyModel  {id (key), body: male|female, version, placeholder, glb_url (null for the placeholder),
+               structure_count, published_at}
+ProgramCard   {id, name, category_id, level, weeks, days_per_week, access: free|premium, description}
+Program       {id, name, category_id, level, weeks, days_per_week, access: free|premium, description, schedule,
+               routines}
+               schedule = [{day: mon…sun, routine_id|null}]; routines = [{id, name, focus, estimated_minutes,
+               exercises: [{exercise_id, sets, reps, rest_s, notes}]}]
+Food          {id, display_name, hindi_name, diet_tags, category, state, per_100g, portions, estimate, source}
+               per_100g = {kcal, protein_g, carbs_g, fat_g}; portions = [{id, label, grams, approx}]
+MealPlan      {id, name, diet_type, modifiers, sample, meals: {breakfast|lunch|snack|dinner: [{food_id,
+               portion_id, quantity}]}}
+Meal          {client_id, eaten_on, meal, food_id, portion_id, quantity, grams, kcal, protein_g, carbs_g, fat_g}
+Upload        {id, status, upload_url?, upload_headers?, expires_at, failure_key?, result?}
+DataExport    {id, status, download_url?, expires_at?}
+```

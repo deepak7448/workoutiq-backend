@@ -1,0 +1,132 @@
+"""Programs from the catalogue and (phase 5) people's custom routines (DATA_MODEL §3).
+
+A plan holds routines, a routine holds exercises, and the schedule says which routine runs on which
+weekday."""
+
+import uuid
+from datetime import datetime
+from decimal import Decimal
+
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, SmallInteger, Text, UniqueConstraint, text
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.base import Base, Timestamps, Translated, UuidPk, max_length, one_of
+from app.models.catalogue import Exercise, WorkoutCategory
+
+WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+class WorkoutPlan(UuidPk, Timestamps, Translated, Base):
+    __tablename__ = "workout_plans"
+    __table_args__ = (
+        one_of("kind", "program", "custom_routine"),
+        one_of("access", "free", "premium"),
+        one_of("status", "draft", "published"),
+        CheckConstraint("key ~ '^[a-z0-9_]+$'", name="key_format"),
+        CheckConstraint(
+            "kind <> 'program' OR (owner_user_id IS NULL AND key IS NOT NULL)", name="program_has_key"
+        ),
+        CheckConstraint(
+            "kind <> 'custom_routine' OR (owner_user_id IS NOT NULL AND client_id IS NOT NULL)",
+            name="routine_has_owner",
+        ),
+        max_length("client_id", 64),
+        max_length("name", 80),
+        max_length("description", 600),
+        Index(
+            "uq_workout_plans_owner_user_id_client_id",
+            "owner_user_id",
+            "client_id",
+            unique=True,
+            postgresql_where=text("owner_user_id IS NOT NULL"),
+        ),
+        Index("ix_workout_plans_kind_status", "kind", "status"),
+    )
+
+    kind: Mapped[str] = mapped_column(Text)
+    # Catalogue programs only (`full_body_3day`).
+    key: Mapped[str | None] = mapped_column(Text, unique=True)
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    client_id: Mapped[str | None] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    category_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("workout_categories.id"))
+    level: Mapped[str | None] = mapped_column(Text)
+    weeks: Mapped[int | None] = mapped_column(SmallInteger)
+    days_per_week: Mapped[int | None] = mapped_column(SmallInteger)
+    access: Mapped[str] = mapped_column(Text, server_default="free")
+    description: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(Text, server_default="draft")
+    archived_at: Mapped[datetime | None]
+
+    category: Mapped[WorkoutCategory | None] = relationship(lazy="raise")
+    routines: Mapped[list["WorkoutPlanRoutine"]] = relationship(
+        order_by=lambda: WorkoutPlanRoutine.position, lazy="raise"
+    )
+    schedule: Mapped[list["WorkoutPlanSchedule"]] = relationship(lazy="raise")
+
+
+class WorkoutPlanRoutine(UuidPk, Timestamps, Translated, Base):
+    __tablename__ = "workout_plan_routines"
+    __table_args__ = (
+        # Deferred, so the seed can reorder a program's routines inside one transaction.
+        UniqueConstraint("plan_id", "position", deferrable=True, initially="DEFERRED"),
+        Index("uq_workout_plan_routines_key", "key", unique=True, postgresql_where=text("key IS NOT NULL")),
+        max_length("name", 80),
+        max_length("focus", 60),
+    )
+
+    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workout_plans.id", ondelete="CASCADE"))
+    # Program routines: `fb_a`; logged workouts point at these.
+    key: Mapped[str | None] = mapped_column(Text)
+    name: Mapped[str] = mapped_column(Text)
+    focus: Mapped[str] = mapped_column(Text)
+    estimated_minutes: Mapped[int] = mapped_column(SmallInteger)
+    position: Mapped[int] = mapped_column(SmallInteger)
+
+    exercises: Mapped[list["WorkoutPlanExercise"]] = relationship(
+        order_by=lambda: WorkoutPlanExercise.position, lazy="raise"
+    )
+
+
+class WorkoutPlanExercise(UuidPk, Timestamps, Translated, Base):
+    """`i18n` holds the Hindi `notes` (programs.json overlay)."""
+
+    __tablename__ = "workout_plan_exercises"
+    __table_args__ = (
+        UniqueConstraint("routine_id", "position"),
+        CheckConstraint("sets BETWEEN 1 AND 20", name="sets_range"),
+        CheckConstraint("rest_s BETWEEN 0 AND 900", name="rest_s_range"),
+        max_length("reps", 40),
+        max_length("notes", 200),
+    )
+
+    routine_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workout_plan_routines.id", ondelete="CASCADE"))
+    # RESTRICT: an exercise a program uses can't be deleted (PLAN.md v0.9 "Locked deletes").
+    exercise_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("exercises.id", ondelete="RESTRICT"), index=True
+    )
+    position: Mapped[int] = mapped_column(SmallInteger)
+    sets: Mapped[int] = mapped_column(SmallInteger)
+    # As written in the data, ranges included ("20-45 s").
+    reps: Mapped[str] = mapped_column(Text)
+    rest_s: Mapped[int] = mapped_column(SmallInteger)
+    notes: Mapped[str | None] = mapped_column(Text)
+    target_kg: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+
+    exercise: Mapped[Exercise] = relationship(lazy="joined")
+
+
+class WorkoutPlanSchedule(Base):
+    __tablename__ = "workout_plan_schedule"
+    __table_args__ = (one_of("weekday", *WEEKDAYS),)
+
+    plan_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("workout_plans.id", ondelete="CASCADE"), primary_key=True
+    )
+    weekday: Mapped[str] = mapped_column(Text, primary_key=True)
+    # NULL = rest day.
+    routine_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("workout_plan_routines.id", ondelete="CASCADE")
+    )
+
+    routine: Mapped[WorkoutPlanRoutine | None] = relationship(lazy="joined")

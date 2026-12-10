@@ -1,0 +1,241 @@
+"""Public catalogue responses (API.md §6, §7 programs, §10 foods, §20). `id` is always the readable key."""
+
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+Difficulty = Literal["beginner", "intermediate", "advanced"]
+ExerciseType = Literal["compound", "isolation"]
+Role = Literal["primary", "secondary"]
+MediaStatus = Literal["pending", "ready", "failed"]
+
+
+class Page[T](BaseModel):
+    items: list[T]
+    next_cursor: str | None
+    total: int
+
+
+class MuscleGroup(BaseModel):
+    id: str
+    display_name: str
+    group_word: str
+    order: int
+
+
+class Muscle(BaseModel):
+    id: str
+    display_name: str
+    common_name: str
+    group: str
+    location: str
+    primary_function: str
+    secondary_function: str | None
+    related: list[str]
+    layer: Literal["superficial", "deep"]
+    views: list[str]
+
+
+class MuscleDetail(Muscle):
+    # Mesh names of this muscle in each body's current 3D model, e.g. {"male": ["biceps_long_head__l", …]}.
+    meshes: dict[str, list[str]]
+
+
+class Equipment(BaseModel):
+    id: str
+    display_name: str
+
+
+class WorkoutCategory(BaseModel):
+    id: str
+    name: str
+    description: str
+    level: str
+    days_per_week: int
+    equipment_note: str
+
+
+class ExerciseCard(BaseModel):
+    id: str
+    name: str
+    category: str
+    difficulty: Difficulty
+    exercise_type: ExerciseType
+    equipment_ids: list[str]
+    primary_muscles: list[str]
+    # No invented media: null until a real file is uploaded (phase 9).
+    thumbnail_url: str | None
+    media_status: MediaStatus
+
+
+class MuscleExercise(ExerciseCard):
+    role: Role
+
+
+class ExerciseMuscleRole(BaseModel):
+    id: str
+    role: Role
+
+
+class MediaSlot(BaseModel):
+    status: MediaStatus
+    url: str | None
+
+
+class ExerciseMedia(BaseModel):
+    image: MediaSlot
+    video: MediaSlot
+
+
+class Exercise(ExerciseCard):
+    description: str
+    starting_position: str
+    movement_steps: list[str]
+    breathing: str
+    common_mistakes: list[str]
+    safety: list[str]
+    recommended_sets: str
+    recommended_reps: str
+    recommended_rest: str
+    equipment_match: Literal["all", "any"]
+    unlisted_equipment: str | None
+    muscles: list[ExerciseMuscleRole]
+    media: ExerciseMedia
+    similar: list[str]
+
+
+class ExerciseFilters(BaseModel):
+    """Query parameters of `GET /v1/exercises` (spec §10 filters)."""
+
+    q: str | None = Field(default=None, min_length=1, max_length=80)
+    muscle: str | None = None
+    # Exercises with a primary muscle in this muscle group.
+    group: str | None = None
+    equipment: str | None = None
+    difficulty: Difficulty | None = None
+    category: str | None = None
+    type: ExerciseType | None = None
+
+
+class MuscleFilters(BaseModel):
+    q: str | None = Field(default=None, min_length=1, max_length=80)
+    group: str | None = None
+    view: Literal["front", "back", "left", "right"] | None = None
+
+
+class AnatomyModel(BaseModel):
+    id: str
+    body: Literal["male", "female"]
+    version: int
+    placeholder: bool
+    glb_url: str | None
+    structure_count: int
+    published_at: datetime | None
+
+
+class AnatomyStructure(BaseModel):
+    mesh_name: str
+    muscle_id: str
+    side: str | None
+    layer: str | None
+
+
+class ProgramCard(BaseModel):
+    id: str
+    name: str
+    category_id: str | None
+    level: str | None
+    weeks: int | None
+    days_per_week: int | None
+    access: Literal["free", "premium"]
+    description: str | None
+
+
+class ProgramFilters(BaseModel):
+    category: str | None = None
+    level: str | None = None
+    access: Literal["free", "premium"] | None = None
+
+
+class RoutineExercise(BaseModel):
+    exercise_id: str
+    sets: int
+    reps: str
+    rest_s: int
+    notes: str | None
+
+
+class Routine(BaseModel):
+    id: str
+    name: str
+    focus: str
+    estimated_minutes: int
+    exercises: list[RoutineExercise]
+
+
+class ScheduleDay(BaseModel):
+    day: str
+    routine_id: str | None
+
+
+class Program(ProgramCard):
+    schedule: list[ScheduleDay]
+    routines: list[Routine]
+
+
+class Per100g(BaseModel):
+    kcal: float
+    protein_g: float
+    carbs_g: float
+    fat_g: float
+
+
+class Portion(BaseModel):
+    id: str
+    label: str
+    grams: float
+    approx: bool
+
+
+class Food(BaseModel):
+    id: str
+    display_name: str
+    hindi_name: str | None
+    diet_tags: list[str]
+    category: str
+    state: str
+    per_100g: Per100g
+    portions: list[Portion]
+    # Always true: nutrition values are estimates and are labelled as such.
+    estimate: bool
+    source: str
+
+
+class FoodFilters(BaseModel):
+    q: str | None = Field(default=None, min_length=1, max_length=80)
+    diet: Literal["veg", "vegan", "egg", "non_veg"] | None = None
+    category: str | None = None
+
+
+class MealItem(BaseModel):
+    food_id: str
+    portion_id: str
+    quantity: float
+
+
+class MealPlan(BaseModel):
+    id: str
+    name: str
+    diet_type: str
+    modifiers: list[str]
+    # Sample days, not prescriptions.
+    sample: bool
+    meals: dict[str, list[MealItem]]
+
+
+class CatalogMeta(BaseModel):
+    catalog_version: int
+    # The Hindi overlays are machine-written and not yet reviewed (pending.md "Content & copy").
+    i18n_reviewed: bool
+    updated_at: datetime | None

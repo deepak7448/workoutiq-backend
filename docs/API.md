@@ -2,7 +2,9 @@
 
 Status: **§3 (except Google/Apple, phase 1b), §5 `/v1/me`, `/profile`, `/settings`, `/consents` and §17
 `/v1/meta/app-config` are built (phase 1); §6, §7 `GET /v1/programs*`, §10 `GET /v1/nutrition/foods*` and
-`/meal-plans`, and `/v1/meta/catalog` are built (phase 2); the rest is plan.** Date: 2026-12-10. Tables are in [DATA_MODEL.md](DATA_MODEL.md); design reasons in
+`/meal-plans`, and `/v1/meta/catalog` are built (phase 2); §4 C1–C4 and the first two §4.5 reads are built
+(phase 3); §4 C5–C9, the third §4.5 read and §8 are built (phase 4a); §9 is built (phase 4b, security fix round 1 done); the
+rest is plan.** Date: 2026-12-10. Tables are in [DATA_MODEL.md](DATA_MODEL.md); design reasons in
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
@@ -34,8 +36,11 @@ Status: **§3 (except Google/Apple, phase 1b), §5 `/v1/me`, `/profile`, `/setti
 | `ETag` / `If-None-Match` | both | catalogue reads → 304 |
 | `Retry-After` | response | with 429 and 503 |
 
-**Pagination** (marked **Pg**): `?limit=` (default 50; max 200, admin max 500) and `?cursor=` (opaque). Response:
-`{ "items": [...], "next_cursor": "..." | null }`; admin and catalogue lists also return `"total"`.
+**Pagination** (marked **Pg**, built with fastapi-pagination): `?limit=` (default 50; max 200 on personal lists,
+500 on catalogue and admin lists) and `?cursor=` (opaque, ≤200 characters; a cursor the server didn't issue → 422
+`field_invalid` on `cursor`). Response: `{ "items": [...], "next_cursor": "..." | null }`; admin and catalogue lists
+also return `"total"`. Personal lists (workout history) page by keyset on their sort columns, so a row added while
+paging never shifts a page; they have no `total`.
 
 **Shorthand in the tables.** `Workout`, `Exercise`, … are the response objects in §20. `→ 200 X` means the response
 status and body. `→ 204` means no body. Errors list only the endpoint's own cases; 401, 429 and 5xx can happen
@@ -63,6 +68,7 @@ table and the enum differ.
 | 401 | `unauthenticated` | no or bad token | signedOut |
 | 401 | `token_expired` | access or refresh token expired | signedOut |
 | 401 | `token_reused` | a used refresh token came back; its sign-in is revoked | signedOut |
+| 401 | `session_replaced` | the account signed in on another device (one device at a time), so this one's access and refresh tokens stopped | **signedOut (new, §4.6); can show "signed in on another device"** |
 | 401 | `invalid_credentials` | wrong email or password (also unknown email and unfinished sign-up) | — (sign-in screen) |
 | 403 | `forbidden` | role can't do it | — (admin only) |
 | 403 | `account_suspended` | suspended account | **signedOut (new, §4.6)** |
@@ -76,11 +82,18 @@ table and the enum differ.
 | 422 | `validation_failed` | field errors in `fields` | invalid |
 | 422 | `code_invalid` | any failed email code: wrong, expired, used, replaced, out of tries, unknown email | — (code screen) |
 | 422 | `not_staff` | admin sign-in by a non-staff account | — (admin only) |
+| 422 | `client_uuid_mismatch` | C1: the body's `client_uuid` isn't the one in the path | invalid |
+| 422 | `workout_not_synced` | C2 before the workout's C1 (the phone always sends C1 first) | invalid |
+| 422 | `hr_sync_off` | C6 while the person's "Save heart rate to your account" switch is off on the server (C8, D-16) | invalid (the phone turns the switch on with C8 before it sends heart rate) |
+| 422 | `activity_sync_off` | an activity write (`POST /v1/activity/sync`, `PUT /v1/health-connections/{platform}`) while the person's "Save activity to your account" switch is off (§9, D-8) | — (the Activity tab turns the switch on with `PUT /v1/me/settings` first) |
+| 422 | `not_granted` | **never a response status**: only as a row's `code` in a 200 `POST /v1/activity/sync` answer (`rejected`), for a metric or session the person didn't allow (`granted_types`) | — (the row is dropped; the phone should stop sending that type) |
+| 422 | `out_of_range` | **never a response status**: only as a row's `code` in a 200 `POST /v1/activity/sync` answer (`rejected`), for a day total or session whose values are outside what a day or session can hold (§9 ranges) | — (the row is dropped; the others are stored) |
 | 429 | `rate_limited` | too many requests; `params.retry_after_s` and `Retry-After` | server (retry) |
 | 500 | `server_error` | bug | server (retry) |
+| 503 | `unavailable` | the database or Redis can't be reached (or refused for a passing reason, e.g. a deadlock); `Retry-After: 5` | server (retry) |
 
-Planned, added to `ErrorCode` by the phase that first sends them: `idempotency_key_reused` (422, phase 3),
-`unavailable`, `coach_disabled`, `coach_quota_reached` (503).
+Planned, added to `ErrorCode` by the phase that first sends them: `idempotency_key_reused` (422, the first
+phase with an IK POST; phase 3 has none), `coach_disabled`, `coach_quota_reached` (503).
 
 `message_key` is always `errors.<code>`. One `code_invalid` for every code failure, so the answer tells a
 guesser nothing.
@@ -117,12 +130,12 @@ Field paths use the admin's form: `exercises[0].sets[2].reps`; an error about th
 | POST | `/v1/auth/register` | P | `{email, password, full_name?, date_of_birth?, adult_confirmed: true, accepted: {terms: "v1", privacy_notice: "v1"}}` → **202** `{verification: "sent"}` | spec §23 example. 422 `validation_failed` with field keys `errors.password_too_short`, `errors.password_common`, `errors.age_under_18` (on `date_of_birth` or `adult_confirmed`). Same 202 for an email that already has an account (see note). 429 inside the 60 s code cool-down |
 | POST | `/v1/auth/verify-email` | P | `{email, code, password, full_name?, date_of_birth?, adult_confirmed: true, accepted: {terms, privacy_notice}}` → 200 `{user: Me, tokens: Tokens}` | the first sign-in after register: the register body plus `code`, same rules and field keys. **Stores the sign-up**: profile, consents (timestamped now), password, verified (ARCHITECTURE §6.1, D-21). Register only checks the body; the app sends what the register screen collected, or asks again if the code is opened later. A finished sign-up → 422 `code_invalid`. Any failure → 422 `code_invalid` (§2). 20/h per IP, 10/h + 30/day per email |
 | POST | `/v1/auth/verify-email/resend` | P | `{email}` → 202 `{verification: "sent"}` | always 202; a fresh code only for an unverified account. 60 s cool-down (was 30 s; demo.json `resend_cooldown_s` should follow), 5 / hour per email |
-| POST | `/v1/auth/login` | P | `{email, password}` → 200 `{user: Me, tokens: Tokens}` | spec §23 example. 401 `invalid_credentials` (same for an unknown email and for an unfinished sign-up, which has no password yet; nothing is sent — the app can offer "finish sign-up", which registers again or resends the code), 403 `account_suspended` |
-| POST | `/v1/auth/refresh` | P (refresh token) | `{refresh_token}` → 200 `Tokens`. Admin: no body, `wiq_rt` cookie + `X-CSRF-Token` → **204** with new cookies | spec §23 example. Rotation. Two refreshes sent at once with the same token both get 200 with their own pair (15 s grace after its first use), so the phone needn't serialise refreshes. A used token after the 15 s → 401 `token_reused` and the family is revoked. Signed out (even within 15 s) → 401; expired JWT → 401 `token_expired` |
-| POST | `/v1/auth/logout` | U | → 204 | revokes the family of the access token (`fam` claim) and blocks its access tokens at once; an expired access token is accepted here. A `refresh_token` in the body is ignored. Admin: clears cookies |
+| POST | `/v1/auth/login` | P | `{email, password}` → 200 `{user: Me, tokens: Tokens}` | spec §23 example. Signs out the account's other device (one device at a time, any client); when that sign-in was live, the owner gets a "new sign-in" email (client and time, no IP; "Not you? Reset your password"). 401 `invalid_credentials` (same for an unknown email and for an unfinished sign-up, which has no password yet; nothing is sent — the app can offer "finish sign-up", which registers again or resends the code), 403 `account_suspended` |
+| POST | `/v1/auth/refresh` | P (refresh token) | `{refresh_token}` → 200 `Tokens`. Admin: no body, `wiq_rt` cookie + `X-CSRF-Token` → **204** with new cookies | spec §23 example. Rotation. Two refreshes sent at once with the same token both get 200 (15 s grace after the rotation; both get the same next refresh token), so the phone needn't serialise refreshes. A replaced token after the 15 s → 401 `token_reused` and the sign-in ends. Signed in on another device since → 401 `session_replaced` (not theft). Signed out (even within 15 s) → 401 `unauthenticated`; expired JWT → 401 `token_expired`. The sign-in lasts 30 days from login; refreshing doesn't extend it |
+| POST | `/v1/auth/logout` | U | → 204 | ends the sign-in of the access token (`fam` claim; a device that was already replaced leaves the new one alone) and blocks its access tokens at once; an expired access token is accepted here. A `refresh_token` in the body is ignored. Admin: clears cookies |
 | POST | `/v1/auth/password/forgot` | P | `{email}` → 202 | always 202 (no account-exists hint); a code is sent only to a verified account (an unfinished sign-up has no password) |
-| POST | `/v1/auth/password/reset` | P | `{email, code, new_password}` → 204 | revokes all sessions at once. Code (D-6 default, phase 1); same 422 `code_invalid` and limits as verify-email |
-| POST | `/v1/auth/password/change` | U | `{current_password, new_password}` → 204 | revokes other sessions at once. Wrong current password → 422, field `current_password` key `errors.password_wrong` (counts toward the sign-in pause). 5 / min per user |
+| POST | `/v1/auth/password/reset` | P | `{email, code, new_password}` → 204 | ends the session at once. Code (D-6 default, phase 1); same 422 `code_invalid` and limits as verify-email |
+| POST | `/v1/auth/password/change` | U | `{current_password, new_password}` → 200 `Tokens`. Admin (cookies + `X-CSRF-Token`): → **204** with new cookies | this device stays signed in with a **new pair** (store it); the old pair stops at once, so a stolen copy of it is useless. Wrong current password → 422, field `current_password` key `errors.password_wrong` (counts toward the sign-in pause). 5 / min per user |
 | POST | `/v1/auth/google` | P | `{id_token}` → 200 `{user, tokens, created: bool}` | D-7 |
 | POST | `/v1/auth/apple` | P | `{id_token, nonce, full_name?}` → 200 `{user, tokens, created}` | D-7 |
 | POST | `/v1/auth/admin/login` | P | `{email, password}` → 200 `Session` `{user_id, email, name, role}` + cookies `__Host-wiq_at`, `wiq_rt`, `__Host-wiq_csrf` | staff only; non-staff → 422 `not_staff` (admin `sign_in` copy). Wrong password → 401 `invalid_credentials` |
@@ -145,11 +158,11 @@ the same; tokens come from the verify step.
 | C2 | `uploadSets` | PUT `/v1/workouts/{client_uuid}/sets` | U | `[SetUpload + exercise_id]` (flat list, every set of the workout) → 200 `{workout_id, sets: [{client_uuid, id}]}` | Sets reconciled by set `client_uuid`: update, insert, delete missing. Workout missing → 422 `workout_not_synced` (the phone always sends C1 first) |
 | C3 | `delete(kind: workout)` | DELETE `/v1/workouts/{client_uuid}` | U | → **204**, also when already gone | `Idempotency-Key: <SyncDeletion.id>` |
 | C4 | `delete(kind: auto_reps)` | DELETE `/v1/me/auto-reps` | U | → 204 | Sets `auto_reps = NULL` on all the person's sets; keeps kg, reps, method, confidence, corrected (sync_privacy.json `deletion_scopes`) |
-| C5 | `delete(kind: imported_workouts)` | DELETE `/v1/me/imported-workouts` | U | → 204 | Deletes imports, notes, merge choices, and the heart-rate summaries merged from them |
-| C6 | `uploadHeartRate` | PUT `/v1/heart-rate/{kind}/{id}` | U | `{average_bpm, max_bpm, device?}` → 200 `HeartRateSummary` | `kind` ∈ `workout` (id = workout client_uuid) · `imported` (id = health record id). 422 `hr_sync_off` if the person's switch is off on the server (see C8) |
-| C7 | `delete(kind: heart_rate)` | DELETE `/v1/me/heart-rate` | U | → 204 | All summaries, own and imported |
-| C8 | (switch, new) | PUT `/v1/me/settings` with `{hr_to_account: true|false}` | U | → 200 `Settings` | Turning it off also runs C7 on the server. The phone already calls C7 when the switch goes off; C8 just records the choice |
-| C9 | (to be designed in the contract) imported-workout upload | PUT `/v1/imported-workouts/{platform}/{source_record_id}` | U | `ImportedUpload` (§4.2) → 201/200 `ImportedWorkout` | Identity is the path; `Idempotency-Key` optional. **New endpoint; fills the contract's open item** |
+| C5 | `delete(kind: imported_workouts)` | DELETE `/v1/me/imported-workouts` | U | → 204 (also when there are none) | Deletes imports, notes, merge choices, and the heart rate that came from them: every `imported` summary, and the `workout` summaries of the workouts an import was merged into (`duplicate_choice = merge` + `overlaps_workout_client_uuid`, the caller's own only). A merged workout's own summary goes too; the phone sends it again after the edit (sync_privacy.json `deletion_scopes.imported_workouts.also`) |
+| C6 | `uploadHeartRate` | PUT `/v1/heart-rate/{kind}/{id}` | U | `HeartRateUpload` (§4.2) → 200 `HeartRateSummary` (also for a repeat or an edit) | `kind` ∈ `workout` (id = workout client_uuid, any case) · `imported` (id = `{platform}:{record id}`, e.g. `health_connect:3f1c…`, the C9 path's two parts; §4.3). One summary per (person, kind, id): a repeat replaces it, and the same record id on two platforms is two summaries. 422 `hr_sync_off` while the person's switch is off on the server (D-16, see C8) |
+| C7 | `delete(kind: heart_rate)` | DELETE `/v1/me/heart-rate` | U | → 204 (also when there are none) | All summaries, own and imported. Leaves the switch as it is |
+| C8 | (switch, new) | PUT `/v1/me/settings` with `{hr_to_account: true|false}` | U | → 200 `Settings` | Default off (D-16). Turning it on records the person's consent (`user_consents` kind `heart_rate`, the switch's notice version, the time); turning it off marks that consent withdrawn and also runs C7 on the server, all in the same transaction; an upload already in flight finishes first and is deleted with the rest, a later one gets `hr_sync_off`. The phone already calls C7 when the switch goes off; C8 records the choice. **The phone must send C8 (on) before its first C6** |
+| C9 | (to be designed in the contract) imported-workout upload | PUT `/v1/imported-workouts/{platform}/{source_record_id}` | U | `ImportedUpload` (§4.2) → **201** `ImportedWorkout` when new, **200** when it existed (same or replaced) | Identity is the path (`platform` ∈ `health_connect`, `healthkit`); one row per (person, platform, record id). `Idempotency-Key` optional. Heart rate never travels here (C6, under the switch). **The phone sends C9 again whenever the import's computed overlap or its choice changes**, including when a workout is logged, edited (start or duration) or deleted, so `overlaps_workout_client_uuid` and `duplicate_choice` (and with them History) stay right. **New endpoint; fills the contract's open item** |
 
 Responses map to the phone's `SyncOutcome` exactly as the contract says: 2xx ok · no connection offline · 5xx/429
 retry · 401 signed out · 422 invalid. Additions in §4.6.
@@ -169,39 +182,56 @@ WorkoutUpload {
                    sets: [SetUpload] ≤100 } ] ≤60
 }
 SetUpload {
-  client_uuid: uuid                  // required
-  kg:          number 0–1000         // per dumbbell; bodyweight 0
-  reps:        int 0–3600 | null     // seconds for timed exercises; null only when done = false
+  client_uuid: uuid | null           // required when done; the phone sends null for a skipped set
+  kg:          number 0–1000         // per dumbbell; bodyweight 0; stored to 0.01
+  reps:        int 0–3600 | null     // seconds for timed exercises; required when done, null when done = false
   done:        bool
   method:      manual | camera | imu | watch | fused   (unknown → 422; the phone maps unknown to manual before sending)
-  confidence:  number 0–1 | null
+  confidence:  number 0–1 | null     // stored to 0.001
   corrected:   bool
   auto_reps:   int 0–3600 | null
 }
 ImportedUpload {
   type:             strength_training | walking | other
-  started_at:       ISO 8601 with offset
-  duration_s:       int 1–86400
+  started_at:       ISO 8601 with offset       // same range and 24 h future limit as WorkoutUpload
+  duration_s:       int 1–86400          // the ranges here and in the table: outside → that row is `out_of_range`
   recorded_by:      string ≤120 | null
   note:             string ≤500 | null
-  duplicate_choice: merge | keep_both | null
-  overlaps_workout_client_uuid: uuid | null     // the logged workout it overlaps, if any
+  duplicate_choice: merge | keep_both | null    // the phone's `choice`; null = not chosen ("pending" in its export)
+  overlaps_workout_client_uuid: uuid | null     // the logged workout it overlaps, if any (its client_uuid, not
+                                                // the phone's local id); may name a workout not synced yet
 }
+HeartRateUpload {
+  average_bpm:      int 25–250
+  max_bpm:          int 25–250, ≥ average_bpm
+  device:           string ≤248 | null          // the device's name as shown, never its address
+}                                               // = the phone's HeartRateSummary.toJson()
 ```
 
-Unknown fields are ignored (so a newer phone can add fields). Body limit 5 MB.
+Unknown fields are ignored (so a newer phone can add fields). Body limit 5 MB on `/v1/workouts*` (1 MB elsewhere).
+C2's flat list holds at most 6,000 sets (60 × 100), and the workout it leaves must keep C1's bounds: a set that
+would make a 61st exercise or a 101st set in one exercise → 422 `field_invalid` on that set (`[i].exercise_id` /
+`[i]`). Two sets with the same `client_uuid` in one upload → 422
+`field_invalid` on the second. Text fields refuse NUL characters. `started_at` (and history's `from`/`to` and cursor) must be in [2000-01-01, 2100-01-01) UTC with a
+whole-minute offset of at most ±18 h. C2 places each set in the first block of its `exercise_id`; an exercise not
+in the workout yet becomes a new block at the end.
 
 ### 4.3 Validation bounds (gym guide §10 "Validation rules"; PLAN.md "Backend (when backend/ exists)")
 
 | Field | Rule | Why this number |
 |---|---|---|
 | `reps`, `auto_reps` | 0–3600 | the app puts seconds in `reps` for timed sets ("20–45 s"); an hour is a safe ceiling |
-| `kg` | 0–1000 | above any real lift; the app has no upper bound today (Flutter change in BUILD_PLAN phase 3) |
+| `kg` | 0–1000, stored to 0.01 (more decimals are rounded) | above any real lift; the app has no upper bound today (Flutter change in BUILD_PLAN phase 3) |
 | `confidence` | 0–1 | gym guide §10 |
 | `duration_s` | 1–86 400 | end after start; one day max |
 | `started_at` | ≤ now + 24 h | clock-skew allowance |
 | exercises / sets | ≤ 60 / ≤ 100 per exercise | resource bound |
 | `done=false` | `reps` must be null | the phone's skipped-set rule |
+| `done=true` | `reps` and `client_uuid` required | every saved set the phone marks done has both |
+| `average_bpm`, `max_bpm` | 25–250, max ≥ average | the phone keeps only readings in 25–250 (hr_parse.dart, hr_summary.dart) |
+| health record id (C9 path; C6 `imported` id is `{platform}:` + it) | 1–255 printable ASCII characters, no space or `/` | Health Connect and HealthKit ids are UUID strings; one path segment. A C6 `imported` id without a known platform → 422 `validation_failed` on `id` |
+| `device` | ≤248 characters | Bluetooth's own limit for a device name |
+| C6 + C9 per day | 500 per person in any 24 h (`health_day`, decided 2026-12-10), plus the 120 / min sync limit | only uploads that pass validation and the switch check count (a 422 never uses the day up). A first import of 30 days is far below it; a larger first heart-rate backfill may run over more than one day (429 `rate_limited` with `Retry-After`, which the phone already retries) |
 
 The phone checks kg/reps before Save, so the server "should never reject a saved workout" (sync_privacy.json
 failure note). The server bounds are therefore wider than any value the app can produce; a contract test feeds
@@ -209,20 +239,36 @@ every saved-workout fixture from the Flutter tests through the validator.
 
 ### 4.4 Server behaviour per status
 
-- **C1 twice with the same body** → 200 with the same `Workout` (no copy).
+- **C1 twice with the same body** → 200 with the same `Workout` (no copy), read back from the database (the
+  server keeps only a hash of the body, never the body). C2 the same: 200 with the same set ids. Any other write
+  of the workout in between (C2, an edit, C3) makes the next repeat apply again.
+- **Workout writes per day:** at most 50 C1 + C2 calls per person in any 24 h (user decision 2026-12-10); the
+  51st → 429 `rate_limited` with `Retry-After` (up to a day). The phone already treats 429 as retry: **no new
+  mapping**, but a long backlog may wait until the next day.
 - **C1 with the same client_uuid, new body** (an edit) → 200, replaced. Last write received wins (ARCHITECTURE §7).
 - **C3 on a workout that isn't there** → 204 (never 404), so a retried deletion succeeds.
-- **C6 for a workout not yet on the server** → 200; the summary is stored by reference and linked when the workout
-  arrives.
-- Sync endpoints never return 404 or 409.
+- **C6 for a workout not yet on the server** → 200; the summary is stored by reference (the workout's client_uuid)
+  and is part of the workout from the moment it arrives (C1's answer, `GET /v1/workouts/{client_uuid}`). A
+  summary or import never points at a server id, so the phone may send them in any order.
+- **C6 and C9 twice** → one row; the second answers 200 with the stored values (a plain upsert by the path's
+  identity: no replay cache, no lock, nothing in Redis).
+- **C3** also deletes the workout's heart-rate summary, also one whose workout never reached the server.
+- **C2 for a workout that isn't the caller's** (or isn't there) → 422 `workout_not_synced`, the same answer as
+  for a missing one.
+- **Two writes of the same workout at once** (C1, C2 or C3) → the second waits up to 5 s for the first, then
+  429 with `Retry-After: 1`.
+- **Database or Redis unreachable** → 503 `unavailable` with `Retry-After: 5` (the phone retries).
+- Sync endpoints never return 404 or 409. One exception the router makes before any endpoint runs: a path id
+  containing `%2F` or exactly `..` → 404 (it isn't one path segment). Real ids are UUIDs, so the phone never
+  sends one.
 
 ### 4.5 History reads (phone uses these after a reinstall or on a second phone)
 
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| GET | `/v1/workouts` | U | `?from=&to=&cursor=&limit=` → 200 Pg `[WorkoutSummary]` | spec §23 example "GET /workouts". Includes imported workouts shown in History (`source: app|imported`) — the `workout_history` view |
+| GET | `/v1/workouts` | U | `?from=&to=&cursor=&limit=` → 200 Pg `[WorkoutSummary]` | spec §23 example "GET /workouts". Newest first (`started_at`, then `id`); `from` inclusive, `to` exclusive, both ISO 8601 with offset. No `total`. Includes imported workouts shown in History (`source: app|imported`) — the `workout_history` view: as the phone shows them, an import kept as a separate workout (`keep_both`) or not overlapping any workout (no choice, no overlap); a merged or undecided one stays out. An imported row has `client_uuid: null`, `name` = its type key (`strength_training`, …; the app uses its own words) and 0 exercises and sets |
 | GET | `/v1/workouts/{client_uuid}` | U | → 200 `Workout` (with exercises, sets, heart rate if stored) | 404 if not the caller's |
-| GET | `/v1/imported-workouts` | U | Pg → `[ImportedWorkout]` | incl. ones waiting for a duplicate choice |
+| GET | `/v1/imported-workouts` | U | Pg → `[ImportedWorkout]` | incl. ones waiting for a duplicate choice. Newest first (`started_at`, then `id`), keyset, no `total` |
 
 Spec §23 / gym guide examples **not built**, with reasons: `POST /v1/workouts` and
 `POST /v1/workouts/{id}/complete` (server-started workouts; the app is local-first and uploads finished workouts
@@ -237,8 +283,15 @@ with PUT, decision 2026-12-09); `PATCH /v1/workouts/{id}`, `POST/PATCH/DELETE /v
 3. **C9 is new** (the contract said "an imported-workout upload endpoint is still to be designed").
 4. **C8 is new**: the server needs to know the switch state to refuse heart-rate uploads while it's off. The phone
    keeps calling C7 as today.
-5. `sync_privacy.json idempotency.server_id` says later edits "are PATCHed"; the engine actually PUTs to the same
+5. **New code on 401 (user decision 2026-12-10, one device at a time):** `401 session_replaced` is still
+   `signedOut` (401 already maps there), but the app should show "You were signed out because your account was
+   signed in on another device." instead of a generic sign-in prompt, plus **"Not you? Reset password"** (to the
+   forgot-password flow; the owner also gets an email about the new sign-in). It comes from `/v1/auth/refresh`
+   and from any authenticated call once another device signs in.
+6. `sync_privacy.json idempotency.server_id` says later edits "are PATCHed"; the engine actually PUTs to the same
    client_uuid. **The server follows the engine (PUT).** The JSON wording should be updated by content-curator.
+7. **C6 `imported` id is `{platform}:{record id}`** (security review L1, 2026-12-10), the same two parts as the C9
+   path, so a record id seen on Health Connect and on HealthKit stays two summaries. The path shape is unchanged.
 
 Nothing else changes: same paths (under the `/api` base URL), same Idempotency-Key values, same payloads, same
 status semantics.
@@ -252,7 +305,7 @@ status semantics.
 | GET | `/v1/me` | U | → 200 `Me` `{id, email, email_verified, role, plan, status, profile, goals, settings}` | also the admin's `auth.verify()` (FEATURES.md) |
 | PATCH | `/v1/me/profile` | U | partial `Profile` → 200 `Profile` | name, dob (18+), height (50–272 cm), sex_for_formulas, anatomical_model, units (`kg`/`lb`). Unknown fields → 422 |
 | PUT | `/v1/me/goals` | U | `Goals` (onboarding answers) → 200 `Goals` | equipment keys checked |
-| PUT | `/v1/me/settings` | U | partial `{theme, language, hr_to_account}` → 200 `Settings` | C8 |
+| PUT | `/v1/me/settings` | U | partial `{theme, language, hr_to_account, activity_to_account}` → 200 `Settings` | C8; `activity_to_account` is the activity switch (§9), with the same consent and delete rules |
 | PUT | `/v1/me/active-program` | U | `{program_id: key | null}` → 200 | premium program while free → 403 `premium_required` |
 | POST | `/v1/me/avatar/uploads` | U | `{file_name, content_type, size}` → 201 `Upload` (presigned PUT) | image limits; then `POST /v1/uploads/{id}/complete` |
 | DELETE | `/v1/me/avatar` | U | → 204 | |
@@ -266,9 +319,12 @@ All: auth P (catalogue is public content; premium content is marked, not hidden)
 Drafts and archived rows are never returned.
 
 Built in phase 2. Every read answers with `ETag` and `Cache-Control: public, max-age=300` (`Vary: Accept-Language`);
-`If-None-Match` with the same tag → **304** with no body. The tag is derived from the catalogue version, the
-language and the URL, so a new seed or admin publish changes every tag at once. Responses are cached in Redis by
-the same key. Rate limit: 300 / min per IP (ARCHITECTURE §9 "other reads"). Pg lists here take `limit` up to 500
+`If-None-Match` with the same tag → **304** with no body (`*` is not a match). The tag is derived from the
+catalogue version, the language, the path and the **validated** filters and page, so a new seed or admin publish
+changes every tag at once and unknown query parameters are ignored. Responses are cached in Redis by the same key,
+except free-text searches (`q=`). Ids in paths and filters (`muscle`, `group`, `equipment`, `category`, `level`)
+are snake_case keys of at most 64 characters and `q` can't contain NUL; anything else → 422. A cursor is at most
+7 digits of offset. Rate limit: 300 / min per IP (ARCHITECTURE §9 "other reads"). Pg lists here take `limit` up to 500
 (ARCHITECTURE §14) and return `total`; `cursor` is opaque. An unknown id → 404 `not_found`.
 
 Filters: `muscle` = any role; `group` = a **primary** muscle in that muscle group; `category` = the exercise's own
@@ -320,29 +376,122 @@ C5, C6, C7, C9 above, plus:
 
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| GET | `/v1/me/heart-rate` | U | Pg → `[HeartRateSummary]` | |
+| GET | `/v1/me/heart-rate` | U | Pg → `[HeartRateSummary]` | newest first (when the server first stored it), keyset, no `total`. Empty while the switch is off (off deletes them) |
 
 ---
 
-## 9. Activity and health connections (activity spec §7, exact paths; `activity.py`)
+## 9. Activity and health connections (activity spec §7; `activity.py`)
 
-Only after the person turns on activity sync (D-8). Built in phase 4b, after the phone's Activity tab exists.
+Built in phase 4b. **DECISIONS D-8 option A** (decided 2026-12-10): the server keeps **only daily totals and
+sessions**, never the health app's raw records, and only while the person's **"Save activity to your account"**
+switch is on (`activity_to_account` in `PUT /v1/me/settings`, default off, like heart rate). While it is off,
+`POST /v1/activity/sync` and `PUT /v1/health-connections/{platform}` → 422 `activity_sync_off`. Turning it on
+records the consent (`user_consents` kind `activity`, notice version `ACTIVITY_NOTICE_VERSION`, the time);
+turning it off withdraws that consent and deletes every day total, session and connection (goals stay), in the
+same transaction; an upload in flight finishes first and goes too. Kept until the person deletes it (or the
+account). Goals are the person's own settings: they work with the switch off.
 
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| GET | `/v1/activity/records` | U | `?metric=&from=&to=` Pg → `[ActivityRecord]` | |
-| GET | `/v1/activity/sessions` | U | `?type=&from=&to=` Pg → `[ActivitySession]` | |
-| GET | `/v1/activity/daily-summary` | U | `?date=` → 200 `DailySummary` (fields NULL when no data — never 0) | |
-| GET | `/v1/activity/weekly-summary` | U | `?week_start=` → 200 `{days: [DailySummary], totals}` | |
-| GET | `/v1/activity/goals` | U | → 200 `[ActivityGoal]` | |
-| POST | `/v1/activity/goals` | U | `{metric, target, period}` → 201 `ActivityGoal` | IK |
-| PATCH | `/v1/activity/goals/{goal_id}` | U | `{target?, active?}` → 200 | |
-| POST | `/v1/activity/sync` | U | `{platform, started_at, records: [≤1000 ActivityRecordIn], sessions: [≤200], cursors: [{data_type, cursor, last_record_time}]}` → 200 `{accepted, duplicates, rejected: [{index, code}]}` | IK; dedupe on (platform, source_record_id, metric); writes `health_sync_logs`; daily totals by the worker |
-| GET | `/v1/activity/sync/status` | U | → 200 `{platforms: [{platform, last_sync_at, status, granted_types}]}` | |
-| GET | `/v1/health-connections` | U | → 200 `[ConnectedHealthSource]` | |
-| PUT | `/v1/health-connections/{platform}` | U | `{granted_types: [...]}` → 200 | records what the person allowed (new; the spec lists GET/DELETE only, but the server needs to know what was granted to validate uploads) |
-| DELETE | `/v1/health-connections/{source_id}` | U | `?delete_data=true|false` → 204 | activity spec §10.6 |
-| DELETE | `/v1/activity/imported-data` | U | → 204 | activity spec §10.7; keeps goals |
+| POST | `/v1/activity/sync` | U | `ActivitySync` (below) → 200 `ActivitySyncResult` `{accepted, unchanged, deleted, rejected: [{kind: day|session, index, code}]}` | Identity: a day total is (person, `day`, `metric`), a session (person, `platform`, `source_record_id`); a repeat replaces (last upload wins, also across platforms for a day total), so the same body twice stores nothing new (`accepted` 0) and needs no `Idempotency-Key`. Within one body the last copy wins. **Deletions** (user decision 2026-12-10): a `DayTotal` with `value: null` deletes that (day, metric) row if this platform sent it; `deleted_sessions` deletes those sessions of this platform (one DELETE, the caller's rows only; an unknown or another person's id deletes nothing); `deleted` counts the rows removed; deletions need no permission. **Bad rows are rejected one by one** (user decision 2026-12-10): a row outside the ranges below → `rejected` `out_of_range`; a type not in the platform's `granted_types` (or a platform not connected) → `rejected` `not_granted`; the other rows are stored. 422 `validation_failed` only for a malformed body (wrong types, unknown platform/metric/unit/type, a unit that doesn't fit the metric, a bad record id, too many rows). Counts once toward the 500 / day health cap (`health_day`), and only when something is stored or deleted. **At most 1,000 new sessions per person in any 24 h** (updates don't count): a sync that would pass it → 429 `rate_limited` + `Retry-After` and nothing from that sync is stored, so a first multi-year import may take a few days |
+| GET | `/v1/activity/sync/status` | U | → 200 `{platforms: [ConnectedHealthSource]}` | `last_sync_at` = the last accepted sync from that platform |
+| GET | `/v1/activity/daily-summary` | U | `?day=YYYY-MM-DD` → 200 `DailySummary` | the person's local day; a field is null when there is no data — never 0 |
+| GET | `/v1/activity/weekly-summary` | U | `?week_start=YYYY-MM-DD` → 200 `ActivityPeriod` | seven local days from `week_start` (any weekday: the phone picks where its week starts) |
+| GET | `/v1/activity/monthly-summary` | U | `?month=YYYY-MM` → 200 `ActivityPeriod` | every day of the month (activity spec §8 monthly charts) |
+| GET | `/v1/activity/sessions` | U | `?type=&from=&to=` Pg → `[ActivitySession]` | newest first (`started_at`, then `id`), keyset, no `total`; `from` inclusive, `to` exclusive, ISO 8601 with offset |
+| GET | `/v1/activity/goals` | U | → 200 `{items: [ActivityGoal]}` | newest first, active and inactive |
+| POST | `/v1/activity/goals` | U | `{metric: steps|active_minutes, period: daily|weekly, target}` → **201** `ActivityGoal` when new, **200** when it replaced the active goal's target | one active goal per (metric, period), so a repeat is harmless: no `Idempotency-Key` needed (ARCHITECTURE §8) |
+| PATCH | `/v1/activity/goals/{goal_id}` | U | `{target?, active?}` → 200 `ActivityGoal` | 404 if not the caller's; 409 `conflict` (`details.active`) when turning one on while another for the same metric and period is active |
+| GET | `/v1/health-connections` | U | → 200 `{items: [ConnectedHealthSource]}` | |
+| PUT | `/v1/health-connections/{platform}` | U | `{granted_types: [...]}` → 200 `ConnectedHealthSource` | records what the person allowed in the health app (new: the spec lists GET/DELETE only, but uploads are checked against it; ARCHITECTURE §18). Replaces the list; status `connected` |
+| DELETE | `/v1/health-connections/{source_id}` | U | `?delete_data=true|false` → 204 | activity spec §10.6. `{source_id}` is the connection's `id` (a UUID from `GET /v1/health-connections`), not the platform name used by PUT. **204 also when it is already gone or not the caller's** (a repeat is safe; nothing happens to another person's). A sync in flight from that platform finishes first, then is deleted too. `false` (default): status `disconnected`, `granted_types` emptied, data kept, nothing more accepted from it. `true`: also deletes that platform's day totals and sessions and the connection itself; goals stay |
+| DELETE | `/v1/activity/imported-data` | U | → 204 (also when there is none) | activity spec §10.7: every day total and session; goals and connections stay |
+
+Not built: `GET /v1/activity/records` (option A stores no records; the monthly summary serves the charts).
+
+```text
+ActivitySync {
+  platform:  health_connect | healthkit
+  days:      [DayTotal] ≤1000              // e.g. 6 metrics × 166 days
+  sessions:  [SessionUpload] ≤200
+  deleted_sessions: [source_record_id] ≤200   // sessions deleted on the phone
+}
+DayTotal {
+  day:       YYYY-MM-DD                    // the person's local day; [2000-01-01, 2100-01-01), not after tomorrow (UTC)
+  metric:    steps | distance | active_energy | exercise_duration | sleep_duration
+  unit:      count | m | km | mi | kcal | kJ | s | min | h   // must fit the metric (table below)
+  value:     number ≥0 | null              // the platform's total for the day; 0 is a real zero;
+                                           // null = no data now (deleted on the phone): deletes the stored row
+}
+SessionUpload {
+  source_record_id: string               // the health app's record id: 1–255 printable ASCII, no space or `/`
+  type:             walking | running | cycling | other   // strength workouts go to C9, not here
+  started_at:       ISO 8601 with offset   // the offset decides the session's local day; ≤ now + 24 h
+  duration_s:       int 1–86400
+  distance_m:       number 0–500000 | null // null = the platform gave none
+  active_energy_kcal: number 0–20000 | null
+  source_app:       string ≤120 | null     // "Recorded by", as the platform names it
+}
+```
+
+| Metric | Units the phone may send | Stored as (summary field) | Most in one day | Needs in `granted_types` |
+|---|---|---|---|---|
+| `steps` | `count` (whole numbers) | count (`steps`) | 200 000 | `steps_read` |
+| `distance` | `m`, `km`, `mi` (1 mi = 1609.344 m) | m (`distance_m`) | 500 000 m | `distance_read` |
+| `active_energy` | `kcal`, `kJ` (1 kcal = 4.184 kJ) | kcal (`active_energy_kcal`; active energy, not total daily energy) | 20 000 kcal | `active_energy_read` |
+| `exercise_duration` | `s`, `min`, `h` | min (`active_minutes`) | 1440 min | `exercise_duration_read` |
+| `sleep_duration` | `s`, `min`, `h` | min (`sleep_minutes`) | 1440 min | `sleep_read` |
+| sessions | — | as sent | — | `workouts_read` |
+
+Converted values and session numbers are rounded to 0.01 (half up). A value over the day's most, a negative one, a
+fraction of a step, a day or start time out of range → that row comes back in `rejected` as `out_of_range`; a unit
+that doesn't fit the metric → 422 `field_invalid` on that row's field (`days[3].unit`). Goal targets: 1 to
+the daily most (steps 200 000, active minutes 1440), seven times that for weekly; over it → 422 `too_large`
+`{max}` on `target`.
+
+**Summaries.** A day's totals are the stored day totals (the platform already added them up, across its own
+sources). Sessions count on the local day of `started_at` in the offset the phone sent, so the same moment can be
+Sunday for a UTC phone and Monday for an IST one. A session that is the same health record as an imported workout
+(C9: same platform and record id) is left out of `session_count` / `session_minutes`: it is already in History
+(activity spec §9). `active_minutes` is only the platform's exercise time; imported workouts are never added to it.
+A weekly or monthly total is the sum over the days that have data, null when none has.
+
+**Flutter contract (assumptions; the Activity tab isn't built yet, pending.md #1, #2).** What the phone must do:
+
+1. **Switch first.** Show "Save activity to your account" (off by default) and send `PUT /v1/me/settings
+   {activity_to_account: true}` before anything else here; until then the Activity tab works from the health app
+   on the phone only. Turning it off on the phone sends `false`; the server deletes its copy (goals stay).
+2. **Connect, then sync.** After the health app's permission screen, send `PUT /v1/health-connections/{platform}`
+   with the ids it allowed (`HealthSource.granted()` → wearables.json data type ids; the new ones above go to
+   content-curator). Send it again whenever the allowed set changes (also on app start, since the person can
+   change it in the health app). On iPhone, where reads can't be checked, send what was requested.
+3. **What to send.** For each local day the phone has read (the last few days on every sync; a first sync up to
+   the lookback it shows), one `DayTotal` per metric **that has data**: a metric with no records is left out (never
+   sent as 0); a real zero is sent as 0. Use the platform's daily aggregate (Health Connect `aggregate`, HealthKit
+   statistics), which already removes overlaps between a phone and a watch. Finished sessions of type walking,
+   running, cycling or other go in `sessions` with their record id and local offset; strength-training sessions
+   stay imports (C9). Keep the platform's checkpoints on the phone (there is no server cursor).
+   - **Deletions:** a day whose data was deleted on the phone (it had a value, now none) → send it with
+     `value: null`; a session deleted on the phone (the platform's changes API reports it) → its record id in
+     `deleted_sessions`.
+   - **Steps:** read them with `getHealthIntervalDataFromTypes` (or the platform aggregate), **never**
+     `getTotalStepsInInterval`, which answers 0 when there is no data.
+   - **`exercise_duration` on Health Connect:** there is no daily aggregate; sum that day's exercise sessions on the
+     phone. On Android this needs the same permission as `workouts_read`.
+   - **Session `active_energy_kcal`:** on Android send null unless it is read from `ACTIVE_ENERGY_BURNED` over the
+     session's time. Health Connect's `totalEnergyBurned` is total energy, not active.
+   - **First import:** at most 1,000 new sessions per day are accepted (429 after), so a multi-year history fills in
+     over a few days; send the newest first.
+4. **Answers.** 200 → read `accepted` / `unchanged` / `deleted`; drop rows listed in `rejected` by `index`
+   (`not_granted`: stop sending that type until it is allowed again; `out_of_range`: a bad reading, don't resend). 422 `activity_sync_off` → the switch is off on the server: turn it on (1)
+   or stop. 422 `validation_failed` → a bug; don't retry the same body. 429 / 5xx / offline → retry later (the
+   sync is safe to repeat). Batch at most 1000 day totals and 200 sessions per call.
+5. **Reads on a second phone.** `GET /v1/activity/weekly-summary` / `monthly-summary` / `daily-summary` for
+   charts, `GET /v1/activity/sessions` for history, `GET /v1/activity/sync/status` for "last checked" and the
+   permission state. Show null as "no data", never 0, and label energy as an estimate with its source.
+6. **Disconnect.** "Disconnect" → `DELETE /v1/health-connections/{id}` with the connection's `id` from
+   `GET /v1/health-connections` (a UUID, not the platform name); `delete_data=true` when the person also asks to
+   delete what was saved; 204 also on a repeat; "Delete imported activity" → `DELETE /v1/activity/imported-data`.
 
 ---
 
@@ -538,14 +687,40 @@ Me            {id, email, email_verified, role: user|admin|content_editor|suppor
                status, profile: Profile, goals: Goals|null, settings: Settings}
                (phase 1: plan is always free until phase 8; goals is null until PUT /v1/me/goals)
 Profile       {full_name, date_of_birth, height_cm, sex_for_formulas, anatomical_model, units}
-Settings      {theme, language, hr_to_account}
+Settings      {theme, language, hr_to_account, activity_to_account}
 Workout       {id (server uuid), client_uuid, local_id, routine_id, name, started_at, duration_s, notes,
                exercises: [{exercise_id, sets: [Set]}], heart_rate: HeartRateSummary|null, received_at}
-WorkoutSummary {id, client_uuid, source: app|imported, name, started_at, duration_s, exercise_count, set_count}
-Set           {client_uuid, kg, reps, done, method, confidence, corrected, auto_reps}
-HeartRateSummary {kind, ref, average_bpm, max_bpm, device}
-ImportedWorkout {id, source_platform, source_record_id, type, started_at, duration_s, recorded_by, note,
-               duplicate_choice, overlaps_workout_client_uuid, heart_rate|null}
+               (started_at keeps the offset the phone sent; +00:00 comes back as Z. heart_rate is the C6 summary
+               of kind `workout` with this client_uuid, null when there is none)
+SyncedSets    {workout_id, sets: [{client_uuid|null, id}]}   (C2 answer, in workout order: exercise, then set —
+               the order the phone sends)
+WorkoutSummary {id, client_uuid|null, source: app|imported, name, started_at, duration_s, exercise_count,
+               set_count}   (set_count = done sets; an import's name is its type key, §4.5)
+Set           {client_uuid|null, kg, reps|null, done, method, confidence, corrected, auto_reps}
+HeartRateSummary {kind: workout|imported, ref, average_bpm, max_bpm, device}   (ref = the C6 path's id;
+               the phone's HeartRateSummary model reads it)
+ImportedWorkout {id, source_platform: health_connect|healthkit, source_record_id,
+               type: strength_training|walking|other, started_at, duration_s, recorded_by, note,
+               duplicate_choice: merge|keep_both|null, overlaps_workout_client_uuid, heart_rate|null}
+               (id is the server's; heart_rate is the C6 summary of kind `imported` with ref
+               `{source_platform}:{source_record_id}`. The
+               phone's ImportedWorkout model names three of these differently — platform, id, choice — so it
+               maps them rather than reading this with fromJson)
+ActivitySyncResult {accepted, unchanged, deleted, rejected: [Rejected]}   (accepted = rows new or changed; unchanged =
+               rows already stored the same or with nothing to delete, also a repeat within the body; deleted =
+               rows removed by `value: null` days and `deleted_sessions`)
+Rejected      {kind: day|session, index, code}   (index into the body's days or sessions; code `out_of_range` or
+               `not_granted`)
+ActivityTotals {steps, distance_m, active_energy_kcal, active_minutes, sleep_minutes, session_count,
+               session_minutes}   (null = no data, never 0; sessions exclude those that are imported workouts)
+DailySummary  ActivityTotals + {day, sources: [health_connect|healthkit]}
+ActivityPeriod {first_day, last_day, days: [DailySummary], totals: ActivityTotals}
+ActivitySession {id, source_platform: health_connect|healthkit, source_record_id,
+               type: walking|running|cycling|other, started_at, duration_s, distance_m, active_energy_kcal,
+               source_app}   (started_at keeps the offset the phone sent)
+ConnectedHealthSource {id, platform: health_connect|healthkit, status: connected|disconnected, granted_types,
+               last_sync_at}
+ActivityGoal  {id, metric: steps|active_minutes, period: daily|weekly, target, active}
 Muscle        {id (key), display_name, common_name, group, location, primary_function, secondary_function,
                related: [id], layer: superficial|deep, views}
 MuscleDetail  Muscle + {meshes: {male: [mesh_name], female: [mesh_name]}} (the current model per body)
@@ -555,19 +730,21 @@ WorkoutCategory {id, name, description, level, days_per_week, equipment_note}
 ExerciseCard  {id, name, category, difficulty: beginner|intermediate|advanced, exercise_type: compound|isolation,
                equipment_ids, primary_muscles, thumbnail_url (null until real media exists),
                media_status: pending|ready|failed}
-Exercise      ExerciseCard + {description, starting_position, movement_steps, breathing, common_mistakes, safety,
+Exercise      ExerciseCard + {slug, description, starting_position, movement_steps, breathing, common_mistakes, safety,
                recommended_sets, recommended_reps, recommended_rest, equipment_match, unlisted_equipment,
                muscles: [{id, role}], media: {image: {status, url}, video: {status, url}}, similar: [id]}
                (similar = up to 6 exercises sharing the most primary muscles)
 AnatomyModel  {id (key), body: male|female, version, placeholder, glb_url (null for the placeholder),
                structure_count, published_at}
-ProgramCard   {id, name, category_id, level, weeks, days_per_week, access: free|premium, description}
+ProgramCard   {id, name, category_id, level, weeks|null, days_per_week, access: free|premium, description}
+               (catalogue programs always have category_id, level, days_per_week and description)
 Program       {id, name, category_id, level, weeks, days_per_week, access: free|premium, description, schedule,
                routines}
                schedule = [{day: mon…sun, routine_id|null}]; routines = [{id, name, focus, estimated_minutes,
                exercises: [{exercise_id, sets, reps, rest_s, notes}]}]
-Food          {id, display_name, hindi_name, diet_tags, category, state, per_100g, portions, estimate, source}
-               per_100g = {kcal, protein_g, carbs_g, fat_g}; portions = [{id, label, grams, approx}]
+Food          {id, display_name, hindi_name, diet_tags, category, state, per_100g, portions, estimate, source,
+               note|null, flag|null}
+               per_100g = {kcal, protein_g, carbs_g, fat_g}; portions = [{id, label, grams, approx, basis, flag|null}]
 MealPlan      {id, name, diet_type, modifiers, sample, meals: {breakfast|lunch|snack|dinner: [{food_id,
                portion_id, quantity}]}}
 Meal          {client_id, eaten_on, meal, food_id, portion_id, quantity, grams, kcal, protein_g, carbs_g, fat_g}

@@ -63,10 +63,11 @@ def encode_token(
     family_id: UUID,
     ttl: timedelta,
     extra: dict[str, Any] | None = None,
+    jti: str | None = None,
 ) -> tuple[str, str]:
-    """Returns (token, jti)."""
+    """Returns (token, jti). A random jti unless one is given."""
     now = datetime.now(UTC)
-    jti = uuid4().hex
+    jti = jti or uuid4().hex
     claims = {
         "iss": issuer,
         "aud": TOKEN_AUDIENCE,
@@ -114,6 +115,12 @@ def decode_token(
 def sha256(value: str) -> bytes:
     """For random tokens (refresh `jti`): long enough that a plain hash can't be reversed."""
     return hashlib.sha256(value.encode()).digest()
+
+
+def next_refresh_jti(key: JwtKey, jti: str) -> str:
+    """The jti of the refresh token that replaces `jti`. Derived, not random, so two refreshes sent at once
+    with the same token get the same next token, and the one row per user can hold it (ARCHITECTURE §6.2)."""
+    return hmac.new(key.secret.encode(), f"refresh-rotation:{jti}".encode(), hashlib.sha256).hexdigest()[:32]
 
 
 def new_otp_code() -> str:

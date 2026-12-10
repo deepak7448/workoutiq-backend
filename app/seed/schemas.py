@@ -1,11 +1,12 @@
 """One Pydantic model per seed file (fitzone-design/data), with the database's limits, so a bad value fails
 here with its file and id instead of halfway through the load. Fields the server doesn't store are ignored."""
 
+from copy import copy
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, create_model
 
 Key = Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
@@ -104,12 +105,12 @@ class RoutineIn(Row):
 class ProgramIn(Row):
     id: Key
     name: str = Field(max_length=80)
-    category_id: Key | None
-    level: str | None
+    category_id: Key
+    level: Literal["beginner", "intermediate", "advanced"]
     weeks: int | None
-    days_per_week: int | None
+    days_per_week: int = Field(ge=1, le=7)
     access: Literal["free", "premium"]
-    description: str | None = Field(max_length=600)
+    description: str = Field(max_length=600)
     schedule: list[ScheduleDayIn]
     routines: list[RoutineIn]
 
@@ -214,3 +215,52 @@ class DemoFile(Row):
     user: DemoUserIn
     settings: DemoSettingsIn
     active_program_id: Key | None
+
+
+# --- Hindi overlays (i18n/hi_IN) ---
+
+
+def hindi_overlay(model: type[Row], key: str, *fields: str, **lists: type[Row]) -> type[Row]:
+    """A Hindi overlay row: its id plus the translated `fields` of the English model, with the same types and
+    limits but all optional (a missing field falls back to English), and optional nested lists of rows."""
+    definitions: dict[str, Any] = {key: (model.model_fields[key].annotation, model.model_fields[key])}
+    for name in fields:
+        field = copy(model.model_fields[name])
+        field.default = None
+        definitions[name] = (field.annotation | None, field)  # type: ignore[operator]
+    for name, row_model in lists.items():
+        definitions[name] = (list[row_model] | None, None)  # type: ignore[valid-type]
+    overlay: type[Row] = create_model(f"{model.__name__}Hindi", __base__=Row, **definitions)
+    return overlay
+
+
+MuscleGroupHindi = hindi_overlay(MuscleGroupIn, "id", "display_name", "group_word")
+MuscleHindi = hindi_overlay(
+    MuscleIn, "id", "display_name", "common_name", "location", "primary_function", "secondary_function"
+)
+EquipmentHindi = hindi_overlay(EquipmentIn, "id", "display_name")
+WorkoutCategoryHindi = hindi_overlay(WorkoutCategoryIn, "id", "name", "description", "equipment_note")
+ExerciseHindi = hindi_overlay(
+    ExerciseIn,
+    "id",
+    "name",
+    "description",
+    "starting_position",
+    "movement_steps",
+    "breathing",
+    "common_mistakes",
+    "safety",
+    "recommended_reps",
+    "recommended_rest",
+    "unlisted_equipment",
+)
+ProgramHindi = hindi_overlay(
+    ProgramIn,
+    "id",
+    "description",
+    routines=hindi_overlay(
+        RoutineIn, "id", "focus", exercises=hindi_overlay(RoutineExerciseIn, "exercise_id", "notes")
+    ),
+)
+FoodHindi = hindi_overlay(FoodIn, "id", portions=hindi_overlay(PortionIn, "id", "label"))
+MealPlanHindi = hindi_overlay(MealPlanIn, "id", "name")

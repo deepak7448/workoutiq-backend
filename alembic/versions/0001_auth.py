@@ -132,22 +132,23 @@ def upgrade() -> None:
         "refresh_tokens",
         sa.Column("user_id", sa.Uuid(), nullable=False),
         sa.Column("family_id", sa.Uuid(), nullable=False),
-        sa.Column("jti_hash", sa.LargeBinary(), nullable=False),
         sa.Column("client", sa.Text(), nullable=False),
+        sa.Column("token_hash", sa.LargeBinary(), nullable=False),
+        sa.Column("rotated_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("used_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("revoked_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
+        sa.Column(
+            "last_used_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False
+        ),
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.CheckConstraint("client IN ('mobile', 'admin')", name=op.f("ck_refresh_tokens_client")),
         sa.ForeignKeyConstraint(
             ["user_id"], ["users.id"], name=op.f("fk_refresh_tokens_user_id_users"), ondelete="CASCADE"
         ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_refresh_tokens")),
-        sa.UniqueConstraint("jti_hash", name=op.f("uq_refresh_tokens_jti_hash")),
+        sa.UniqueConstraint("user_id", name=op.f("uq_refresh_tokens_user_id")),
     )
-    op.create_index(op.f("ix_refresh_tokens_family_id"), "refresh_tokens", ["family_id"], unique=False)
-    op.create_index(op.f("ix_refresh_tokens_user_id"), "refresh_tokens", ["user_id"], unique=False)
     op.create_table(
         "user_consents",
         sa.Column("user_id", sa.Uuid(), nullable=False),
@@ -209,8 +210,6 @@ def downgrade() -> None:
     op.drop_table("user_roles")
     op.drop_index("ix_user_consents_user_id_kind", table_name="user_consents")
     op.drop_table("user_consents")
-    op.drop_index(op.f("ix_refresh_tokens_user_id"), table_name="refresh_tokens")
-    op.drop_index(op.f("ix_refresh_tokens_family_id"), table_name="refresh_tokens")
     op.drop_table("refresh_tokens")
     op.drop_table("profiles")
     op.drop_index("ix_email_codes_user_id_purpose_created_at", table_name="email_codes")

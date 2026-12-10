@@ -24,7 +24,10 @@ class WorkoutPlan(UuidPk, Timestamps, Translated, Base):
         one_of("status", "draft", "published"),
         CheckConstraint("key ~ '^[a-z0-9_]+$'", name="key_format"),
         CheckConstraint(
-            "kind <> 'program' OR (owner_user_id IS NULL AND key IS NOT NULL)", name="program_has_key"
+            "kind <> 'program' OR (owner_user_id IS NULL AND key IS NOT NULL AND category_id IS NOT NULL"
+            " AND level IS NOT NULL AND days_per_week IS NOT NULL AND description IS NOT NULL)",
+            # The public ProgramCard never has these null (the phone requires them).
+            name="program_is_complete",
         ),
         CheckConstraint(
             "kind <> 'custom_routine' OR (owner_user_id IS NOT NULL AND client_id IS NOT NULL)",

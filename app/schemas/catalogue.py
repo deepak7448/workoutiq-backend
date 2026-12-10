@@ -1,7 +1,7 @@
 """Public catalogue responses (API.md §6, §7 programs, §10 foods, §20). `id` is always the readable key."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -9,12 +9,11 @@ Difficulty = Literal["beginner", "intermediate", "advanced"]
 ExerciseType = Literal["compound", "isolation"]
 Role = Literal["primary", "secondary"]
 MediaStatus = Literal["pending", "ready", "failed"]
-
-
-class Page[T](BaseModel):
-    items: list[T]
-    next_cursor: str | None
-    total: int
+# Catalogue ids are the seed's snake_case keys. The pattern also keeps out NUL, which Postgres text refuses.
+KEY_PATTERN = r"^[a-z0-9_]+$"
+KEY_MAX_LENGTH = 64
+Key = Annotated[str, Field(max_length=KEY_MAX_LENGTH, pattern=KEY_PATTERN)]
+SearchText = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[^\x00]+$")]
 
 
 class MuscleGroup(BaseModel):
@@ -89,6 +88,8 @@ class ExerciseMedia(BaseModel):
 
 
 class Exercise(ExerciseCard):
+    # The seed's URL-style name (`flat-bench-press`); `id` stays the key.
+    slug: str
     description: str
     starting_position: str
     movement_steps: list[str]
@@ -108,19 +109,19 @@ class Exercise(ExerciseCard):
 class ExerciseFilters(BaseModel):
     """Query parameters of `GET /v1/exercises` (spec §10 filters)."""
 
-    q: str | None = Field(default=None, min_length=1, max_length=80)
-    muscle: str | None = None
+    q: SearchText | None = None
+    muscle: Key | None = None
     # Exercises with a primary muscle in this muscle group.
-    group: str | None = None
-    equipment: str | None = None
+    group: Key | None = None
+    equipment: Key | None = None
     difficulty: Difficulty | None = None
-    category: str | None = None
+    category: Key | None = None
     type: ExerciseType | None = None
 
 
 class MuscleFilters(BaseModel):
-    q: str | None = Field(default=None, min_length=1, max_length=80)
-    group: str | None = None
+    q: SearchText | None = None
+    group: Key | None = None
     view: Literal["front", "back", "left", "right"] | None = None
 
 
@@ -142,19 +143,21 @@ class AnatomyStructure(BaseModel):
 
 
 class ProgramCard(BaseModel):
+    """Catalogue programs always have a category, level, days and description (a DB CHECK)."""
+
     id: str
     name: str
-    category_id: str | None
-    level: str | None
+    category_id: str
+    level: str
     weeks: int | None
-    days_per_week: int | None
+    days_per_week: int
     access: Literal["free", "premium"]
-    description: str | None
+    description: str
 
 
 class ProgramFilters(BaseModel):
-    category: str | None = None
-    level: str | None = None
+    category: Key | None = None
+    level: Key | None = None
     access: Literal["free", "premium"] | None = None
 
 
@@ -196,6 +199,9 @@ class Portion(BaseModel):
     label: str
     grams: float
     approx: bool
+    # Where the gram weight comes from, and a caveat when there is one.
+    basis: str
+    flag: str | None
 
 
 class Food(BaseModel):
@@ -210,12 +216,14 @@ class Food(BaseModel):
     # Always true: nutrition values are estimates and are labelled as such.
     estimate: bool
     source: str
+    note: str | None
+    flag: str | None
 
 
 class FoodFilters(BaseModel):
-    q: str | None = Field(default=None, min_length=1, max_length=80)
+    q: SearchText | None = None
     diet: Literal["veg", "vegan", "egg", "non_veg"] | None = None
-    category: str | None = None
+    category: Key | None = None
 
 
 class MealItem(BaseModel):

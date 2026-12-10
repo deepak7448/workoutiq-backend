@@ -449,8 +449,9 @@ def upgrade() -> None:
             name=op.f("ck_workout_plans_routine_has_owner"),
         ),
         sa.CheckConstraint(
-            "kind <> 'program' OR (owner_user_id IS NULL AND key IS NOT NULL)",
-            name=op.f("ck_workout_plans_program_has_key"),
+            "kind <> 'program' OR (owner_user_id IS NULL AND key IS NOT NULL AND category_id IS NOT NULL"
+            " AND level IS NOT NULL AND days_per_week IS NOT NULL AND description IS NOT NULL)",
+            name=op.f("ck_workout_plans_program_is_complete"),
         ),
         sa.CheckConstraint("kind IN ('program', 'custom_routine')", name=op.f("ck_workout_plans_kind")),
         sa.CheckConstraint("status IN ('draft', 'published')", name=op.f("ck_workout_plans_status")),
@@ -534,6 +535,7 @@ def upgrade() -> None:
         "exercise_equipment",
         sa.Column("exercise_id", sa.Uuid(), nullable=False),
         sa.Column("equipment_id", sa.Uuid(), nullable=False),
+        sa.Column("position", sa.SmallInteger(), nullable=False),
         sa.ForeignKeyConstraint(
             ["equipment_id"],
             ["equipment.id"],
@@ -636,6 +638,7 @@ def upgrade() -> None:
         "muscle_related",
         sa.Column("muscle_id", sa.Uuid(), nullable=False),
         sa.Column("related_muscle_id", sa.Uuid(), nullable=False),
+        sa.Column("position", sa.SmallInteger(), nullable=False),
         sa.CheckConstraint("muscle_id <> related_muscle_id", name=op.f("ck_muscle_related_not_self")),
         sa.ForeignKeyConstraint(
             ["muscle_id"],
@@ -853,9 +856,11 @@ def upgrade() -> None:
         ["id"],
         ondelete="SET NULL",
     )
+    op.create_index(op.f("ix_profiles_active_plan_id"), "profiles", ["active_plan_id"], unique=False)
 
 
 def downgrade() -> None:
+    op.drop_index(op.f("ix_profiles_active_plan_id"), table_name="profiles")
     op.drop_constraint(op.f("fk_profiles_active_plan_id_workout_plans"), "profiles", type_="foreignkey")
     op.drop_column("profiles", "active_plan_id")
     op.drop_table("workout_plan_schedule")

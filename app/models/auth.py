@@ -19,7 +19,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import CITEXT, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, Timestamps, UuidPk
+from app.db.base import Base, Timestamps, UuidPk, one_of
 
 
 def owner_fk() -> ForeignKey:
@@ -75,20 +75,26 @@ class AuthIdentity(UuidPk, Timestamps, Base):
 
 
 class RefreshToken(UuidPk, Base):
-    """One row per issued refresh token; all rotations of one sign-in share `family_id`."""
+    """One row per user: one device signed in at a time (user decision 2026-12-10). A new sign-in, on any
+    client, replaces the row and so signs the other device out (ARCHITECTURE §6.2)."""
 
     __tablename__ = "refresh_tokens"
     __table_args__ = (CheckConstraint("client IN ('mobile', 'admin')", name="client"),)
 
-    user_id: Mapped[uuid.UUID] = mapped_column(owner_fk(), index=True)
-    family_id: Mapped[uuid.UUID] = mapped_column(index=True)
-    # SHA-256 of the token's jti; the token itself is never stored.
-    jti_hash: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    # Unique on the user alone, across clients; (user_id, client) would allow one phone + one admin session.
+    user_id: Mapped[uuid.UUID] = mapped_column(owner_fk(), unique=True)
+    # A new one on every sign-in; the tokens' `fam` claim.
+    family_id: Mapped[uuid.UUID]
     client: Mapped[str] = mapped_column(Text)
+    # SHA-256 of the live refresh token's jti. The token it replaced is recognised by deriving its successor
+    # (`next_refresh_jti`), so one column is enough for the 15 s grace window.
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary)
+    rotated_at: Mapped[datetime | None]
+    # The sign-in's end, fixed at sign-in; refreshing doesn't extend it.
     expires_at: Mapped[datetime]
-    used_at: Mapped[datetime | None]
     revoked_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    last_used_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class EmailCode(UuidPk, Base):
@@ -129,7 +135,7 @@ class Profile(Timestamps, Base):
     avatar_object_key: Mapped[str | None] = mapped_column(Text)
     # Export `active_program_id`; set in phase 5.
     active_plan_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("workout_plans.id", ondelete="SET NULL")
+        ForeignKey("workout_plans.id", ondelete="SET NULL"), index=True
     )
 
 
@@ -146,12 +152,15 @@ class UserSettings(Timestamps, Base):
     # "Save heart rate to your account", off by default (sync_privacy.json hr_sync.default).
     hr_to_account: Mapped[bool] = mapped_column(server_default="false")
     hr_to_account_changed_at: Mapped[datetime | None]
+    # "Save activity to your account", off by default (DECISIONS D-8 option A).
+    activity_to_account: Mapped[bool] = mapped_column(server_default="false")
+    activity_to_account_changed_at: Mapped[datetime | None]
 
 
 class UserConsent(UuidPk, Timestamps, Base):
     __tablename__ = "user_consents"
     __table_args__ = (
-        CheckConstraint("kind IN ('terms', 'privacy_notice')", name="kind"),
+        one_of("kind", "terms", "privacy_notice", "heart_rate", "activity"),
         CheckConstraint("char_length(version) <= 20", name="version_length"),
         Index("ix_user_consents_user_id_kind", "user_id", "kind"),
     )

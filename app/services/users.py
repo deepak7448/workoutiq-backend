@@ -1,4 +1,5 @@
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Literal, cast
 
@@ -9,8 +10,10 @@ from app.core.messages import ErrorCode
 from app.core.permissions import Role, StaffRole
 from app.core.security import hash_password
 from app.models.auth import User
-from app.repositories import users
+from app.repositories import activity, heart_rate, users
 from app.schemas.me import (
+    ACTIVITY_NOTICE_VERSION,
+    HEART_RATE_NOTICE_VERSION,
     Consent,
     ConsentCreate,
     ConsentList,
@@ -24,6 +27,12 @@ from app.schemas.me import (
 from app.services import audit
 
 Plan = Literal["free", "premium"]
+# Each "Save … to your account" switch: its consent kind, notice version, and what turning it off deletes
+# (heart rate: C7; activity: everything but the goals, DECISIONS D-8).
+SWITCHES: dict[str, tuple[str, str, Callable[[AsyncSession, uuid.UUID], Awaitable[None]]]] = {
+    "hr_to_account": ("heart_rate", HEART_RATE_NOTICE_VERSION, heart_rate.delete_all),
+    "activity_to_account": ("activity", ACTIVITY_NOTICE_VERSION, activity.delete_saved),
+}
 # last_active_at feeds the admin's "last active" column; hourly is precise enough and saves a write
 # on every request.
 LAST_ACTIVE_EVERY = timedelta(hours=1)
@@ -70,12 +79,33 @@ class UsersService:
         return Profile.model_validate(user.profile)
 
     async def update_settings(self, user_id: uuid.UUID, changes: SettingsUpdate) -> Settings:
-        user = await self.load(user_id)
         values = changes.model_dump(exclude_unset=True)
-        if "hr_to_account" in values and values["hr_to_account"] != user.settings.hr_to_account:
-            user.settings.hr_to_account_changed_at = datetime.now(UTC)
+        if SWITCHES.keys() & values:
+            # Before reading the switch: a concurrent on and off then can't both act on the same old value
+            # (and leave the switch on with its consent withdrawn). `load` re-reads the locked row.
+            await users.lock_settings(self.session, user_id)
+        user = await self.load(user_id)
+        now = datetime.now(UTC)
+        turned_off = []
+        for switch, (kind, version, _) in SWITCHES.items():
+            on = values.get(switch)
+            if on is None or on == getattr(user.settings, switch):
+                continue
+            setattr(user.settings, f"{switch}_changed_at", now)
+            if on:  # DPDP: the consent the switch gives, with the notice version and the time
+                await users.add_consent(self.session, user_id, kind, version, now)
+            else:
+                turned_off.append(switch)
         for field, value in values.items():
             setattr(user.settings, field, value)
+        if turned_off:
+            # Off withdraws the consent and deletes the account's copies (C8). The switch's UPDATE goes first,
+            # so an upload in flight finishes before the delete and goes with the rest (users.switch_is_on).
+            await self.session.flush()
+            for switch in turned_off:
+                kind, _, delete_copies = SWITCHES[switch]
+                await users.withdraw_consent(self.session, user_id, kind, now)
+                await delete_copies(self.session, user_id)
         await self.session.commit()
         return Settings.model_validate(user.settings)
 

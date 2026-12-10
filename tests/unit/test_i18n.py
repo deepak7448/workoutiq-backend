@@ -23,6 +23,11 @@ pytestmark = pytest.mark.unit
         ("fr-FR,de;q=0.9", "en"),
         ("fr,hi;q=0.3", "hi"),
         ("hi;q=nonsense", "en"),
+        ("fr", "en"),
+        ("hi;q=0", "en"),
+        ("*", "en"),
+        (";;,,=q", "en"),  # garbage
+        ("hi-\x00", "hi"),
     ],
 )
 def test_language(header: str | None, expected: str) -> None:

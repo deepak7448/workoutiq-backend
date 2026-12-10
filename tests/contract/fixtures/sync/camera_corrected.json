@@ -1,0 +1,46 @@
+{
+  "id": "w_2026_12_09_1",
+  "client_uuid": "7b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d02",
+  "routine_id": "ul_lower_a",
+  "name": "Lower A",
+  "started_at": "2026-11-09T07:05:00+05:30",
+  "duration_s": 2700,
+  "notes": "Felt strong.",
+  "exercises": [
+    {
+      "exercise_id": "dumbbell_curl",
+      "sets": [
+        {
+          "client_uuid": "2b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d01",
+          "kg": 12.5,
+          "reps": 10,
+          "done": true,
+          "method": "camera",
+          "confidence": 0.91,
+          "corrected": true,
+          "auto_reps": 9
+        },
+        {
+          "client_uuid": "2b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d02",
+          "kg": 12.5,
+          "reps": 8,
+          "done": true,
+          "method": "camera",
+          "confidence": 0.78,
+          "corrected": false,
+          "auto_reps": 8
+        },
+        {
+          "client_uuid": "2b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d03",
+          "kg": 12.5,
+          "reps": 8,
+          "done": true,
+          "method": "fused",
+          "confidence": 0.85,
+          "corrected": false,
+          "auto_reps": 8
+        }
+      ]
+    }
+  ]
+}

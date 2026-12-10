@@ -57,6 +57,8 @@ muscle_related = Table(
     Base.metadata,
     Column("muscle_id", ForeignKey("anatomical_muscles.id", ondelete="CASCADE"), primary_key=True),
     Column("related_muscle_id", ForeignKey("anatomical_muscles.id", ondelete="CASCADE"), primary_key=True),
+    # The seed's list order, which the app shows.
+    Column("position", SmallInteger, nullable=False),
     CheckConstraint("muscle_id <> related_muscle_id", name="not_self"),
 )
 
@@ -92,7 +94,7 @@ class AnatomicalMuscle(UuidPk, Timestamps, CatalogueKey, Translated, Base):
         secondary=muscle_related,
         primaryjoin=lambda: AnatomicalMuscle.id == muscle_related.c.muscle_id,
         secondaryjoin=lambda: AnatomicalMuscle.id == muscle_related.c.related_muscle_id,
-        order_by=lambda: AnatomicalMuscle.key,
+        order_by=lambda: muscle_related.c.position,
         lazy="raise",
     )
 
@@ -125,6 +127,8 @@ exercise_equipment = Table(
     Base.metadata,
     Column("exercise_id", ForeignKey("exercises.id", ondelete="CASCADE"), primary_key=True),
     Column("equipment_id", ForeignKey("equipment.id", ondelete="RESTRICT"), primary_key=True, index=True),
+    # The seed's list order, which the app shows.
+    Column("position", SmallInteger, nullable=False),
 )
 
 
@@ -170,7 +174,7 @@ class Exercise(UuidPk, Timestamps, CatalogueKey, Translated, Base):
     archived_at: Mapped[datetime | None]
 
     equipment: Mapped[list[Equipment]] = relationship(
-        secondary=exercise_equipment, order_by=lambda: Equipment.key, lazy="raise"
+        secondary=exercise_equipment, order_by=lambda: exercise_equipment.c.position, lazy="raise"
     )
     muscles: Mapped[list["ExerciseMuscle"]] = relationship(lazy="raise")
     media: Mapped[list["ExerciseMedia"]] = relationship(lazy="raise")

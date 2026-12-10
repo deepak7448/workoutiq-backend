@@ -1,63 +1,95 @@
+"""The one refresh-token row per user (ARCHITECTURE §6.2)."""
+
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import case, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.auth import RefreshToken
+from app.models.auth import RefreshToken, User
 
 
-async def add(
+async def start(
     session: AsyncSession,
     *,
     user_id: uuid.UUID,
     family_id: uuid.UUID,
-    jti_hash: bytes,
     client: str,
+    token_hash: bytes,
     expires_at: datetime,
-) -> None:
-    token = RefreshToken(
-        user_id=user_id, family_id=family_id, jti_hash=jti_hash, client=client, expires_at=expires_at
+    now: datetime,
+) -> uuid.UUID | None:
+    """A new sign-in replaces the user's row, whatever the client. Returns the family it replaced if that one
+    was still live (its access tokens must stop at once).
+
+    The user's row in `users` is locked first, so sign-ins of one person run one after the other even when
+    there is no token row yet, or only a revoked one: the second always sees, and replaces, the first."""
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+    old = await session.scalar(select(RefreshToken).where(RefreshToken.user_id == user_id))
+    replaced = old.family_id if old and old.revoked_at is None and old.expires_at > now else None
+    values = {
+        "family_id": family_id,
+        "client": client,
+        "token_hash": token_hash,
+        "rotated_at": None,
+        "expires_at": expires_at,
+        "revoked_at": None,
+        "created_at": now,
+        "last_used_at": now,
+    }
+    await session.execute(
+        insert(RefreshToken)
+        .values(user_id=user_id, **values)
+        .on_conflict_do_update(index_elements=["user_id"], set_=values)
     )
-    session.add(token)
+    return replaced
 
 
-async def use(session: AsyncSession, jti_hash: bytes, now: datetime, grace: timedelta) -> RefreshToken | None:
-    """Marks a live token used and returns it, in one statement (the row lock orders parallel requests). A
-    token first used less than `grace` ago still passes, keeping its first `used_at`, so the window can't be
-    stretched. None if the token is unknown, revoked, expired, or used longer ago than that."""
-    query = (
+async def rotate(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    family_id: uuid.UUID,
+    presented: bytes,
+    next_hash: bytes,
+    now: datetime,
+    grace: timedelta,
+) -> RefreshToken | None:
+    """One atomic UPDATE. Accepts the live token (and rotates it to `next_hash`), or, within `grace` of the
+    last rotation, the token that rotation replaced: its successor is `next_hash`, which the row already holds
+    (two refreshes sent at once). `rotated_at` only moves on a real rotation, so retries can't stretch the
+    window. None when the token isn't accepted."""
+    rotating = RefreshToken.token_hash == presented
+    just_replaced = (RefreshToken.token_hash == next_hash) & (RefreshToken.rotated_at > now - grace)
+    statement = (
         update(RefreshToken)
         .where(
-            RefreshToken.jti_hash == jti_hash,
-            or_(RefreshToken.used_at.is_(None), RefreshToken.used_at > now - grace),
+            RefreshToken.user_id == user_id,
+            RefreshToken.family_id == family_id,
             RefreshToken.revoked_at.is_(None),
             RefreshToken.expires_at > now,
+            or_(rotating, just_replaced),
         )
-        .values(used_at=func.coalesce(RefreshToken.used_at, now))
+        .values(
+            token_hash=next_hash,
+            rotated_at=case((rotating, now), else_=RefreshToken.rotated_at),
+            last_used_at=now,
+        )
         .returning(RefreshToken)
     )
-    return await session.scalar(query)
+    return await session.scalar(statement)
 
 
-async def get(session: AsyncSession, jti_hash: bytes) -> RefreshToken | None:
-    return await session.scalar(select(RefreshToken).where(RefreshToken.jti_hash == jti_hash))
+async def get(session: AsyncSession, user_id: uuid.UUID) -> RefreshToken | None:
+    return await session.scalar(select(RefreshToken).where(RefreshToken.user_id == user_id))
 
 
-async def revoke_family(session: AsyncSession, family_id: uuid.UUID, now: datetime) -> None:
-    await session.execute(
-        update(RefreshToken)
-        .where(RefreshToken.family_id == family_id, RefreshToken.revoked_at.is_(None))
-        .values(revoked_at=now)
-    )
-
-
-async def revoke_all(
-    session: AsyncSession, user_id: uuid.UUID, now: datetime, *, keep_family: uuid.UUID | None = None
-) -> set[uuid.UUID]:
-    """Revokes the user's live tokens and returns their families (their access tokens get blocked too)."""
+async def revoke(
+    session: AsyncSession, user_id: uuid.UUID, now: datetime, family_id: uuid.UUID | None = None
+) -> uuid.UUID | None:
+    """Ends the user's sign-in (only if it is `family_id`, when given). Returns the family that ended."""
     query = update(RefreshToken).where(RefreshToken.user_id == user_id, RefreshToken.revoked_at.is_(None))
-    if keep_family is not None:
-        query = query.where(RefreshToken.family_id != keep_family)
-    families = await session.scalars(query.values(revoked_at=now).returning(RefreshToken.family_id))
-    return set(families)
+    if family_id is not None:
+        query = query.where(RefreshToken.family_id == family_id)
+    return await session.scalar(query.values(revoked_at=now).returning(RefreshToken.family_id))

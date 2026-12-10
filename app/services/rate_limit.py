@@ -1,43 +1,84 @@
-"""Redis sliding-window limits (ARCHITECTURE §9). A small Lua script, no extra library."""
+"""Rate limits (ARCHITECTURE §9) with the `limits` package: a moving window in Redis.
 
+`limits` checks and records a hit in one Lua script, so parallel requests can't pass the limit, and a refused
+hit isn't recorded, so waiting out Retry-After always works. Redis errors are raised, never swallowed: a
+limit that can't be checked refuses (503 through the error handlers).
+"""
+
+import math
 import time
 import uuid
-from collections.abc import Awaitable
-from typing import cast
+from weakref import WeakKeyDictionary
 
+from limits import RateLimitItemPerSecond
+from limits.aio.storage import RedisStorage
+from limits.aio.strategies import MovingWindowRateLimiter
 from redis.asyncio import Redis
 
 from app.core.errors import rate_limited
 
-# Atomic: drop hits older than the window; if the window is full, return the seconds until the oldest hit
-# leaves it; else record this hit and return 0. Refused hits aren't recorded, so waiting Retry-After works.
-SLIDING_WINDOW = """
-local now = tonumber(ARGV[1])
-local window = tonumber(ARGV[2])
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
-if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then
-  local oldest = tonumber(redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')[2])
-  return math.max(1, math.ceil(oldest + window - now))
-end
-redis.call('ZADD', KEYS[1], now, ARGV[4])
-redis.call('EXPIRE', KEYS[1], window)
-return 0
-"""
+# One limiter per Redis client, sharing that client's connection pool (built on first use, not per request).
+LIMITERS: WeakKeyDictionary[Redis, MovingWindowRateLimiter] = WeakKeyDictionary()
 
 
-async def retry_after(redis: Redis, key: str, limit: int, window_s: int) -> int:
-    """Records one hit. Returns 0 if it was allowed, else the seconds to wait."""
-    args = (str(time.time()), str(window_s), str(limit), uuid.uuid4().hex)
-    # redis-py types eval() for both its sync and async clients; on the async one it is awaitable.
-    result = await cast(Awaitable[int], redis.eval(SLIDING_WINDOW, 1, f"rl:{key}", *args))
-    return int(result)
+class Limit(RateLimitItemPerSecond):
+    """`limit` hits per `window_s` seconds, stored under our own key (`rlw:login:{ip}:{email}`) rather than
+    limits' `LIMITER/{key}/{amount}/{window}/second`, so each key keeps one meaning. The `rlw` prefix (moving
+    window, a Redis list) differs from the old limiter's `rl` (a sorted set), so old keys are ignored."""
+
+    def key_for(self, *identifiers: bytes | str | int | float) -> str:
+        return str(identifiers[0])
 
 
-async def enforce(redis: Redis, key: str, limit: int, window_s: int) -> None:
+def limiter(redis: Redis) -> MovingWindowRateLimiter:
+    if redis not in LIMITERS:
+        # limits documents `connection_pool`, but types its options as plain values.
+        pool = redis.connection_pool
+        storage = RedisStorage(
+            "async+redis://",
+            implementation="redispy",
+            key_prefix="rlw",
+            connection_pool=pool,  # type: ignore[arg-type]
+        )
+        LIMITERS[redis] = MovingWindowRateLimiter(storage)
+    return LIMITERS[redis]
+
+
+async def retry_after(redis: Redis, key: str, limit: int, window_s: int, cost: int = 1) -> int:
+    """Records `cost` hits, all or none. Returns 0 if allowed, else the seconds to wait (at least 1)."""
+    item, rate_limiter = Limit(limit, window_s), limiter(redis)
+    if await rate_limiter.hit(item, key, cost=cost):
+        return 0
+    stats = await rate_limiter.get_window_stats(item, key)
+    return max(1, math.ceil(stats.reset_time - time.time()))
+
+
+async def enforce(redis: Redis, key: str, limit: int, window_s: int, cost: int = 1) -> None:
     """Raises 429 `rate_limited` with Retry-After when the window is full."""
-    wait_s = await retry_after(redis, key, limit, window_s)
+    wait_s = await retry_after(redis, key, limit, window_s, cost)
     if wait_s:
         raise rate_limited(wait_s)
+
+
+# DECISIONS 2026-12-10: at most 500 health uploads (C6 + C9) per person in any 24 h. The services count an
+# upload only once it is valid and allowed, so refused ones (422) never use the day up.
+HEALTH_DAY_LIMIT = 500
+DAY_S = 24 * 3600
+
+
+async def count_health_upload(redis: Redis, user_id: uuid.UUID) -> None:
+    await enforce(redis, f"health_day:{user_id}", HEALTH_DAY_LIMIT, DAY_S)
+
+
+# User decision 2026-12-10: at most 1,000 NEW activity sessions per person in any 24 h (updates are free), so
+# a first multi-year import spreads over a few days.
+NEW_SESSIONS_DAY_LIMIT = 1000
+
+
+async def count_new_sessions(redis: Redis, user_id: uuid.UUID, new: int) -> None:
+    """Raises 429 before the sync commits when these `new` sessions would pass the day's limit."""
+    if new:
+        await enforce(redis, f"activity_sessions_day:{user_id}", NEW_SESSIONS_DAY_LIMIT, DAY_S, cost=new)
 
 
 async def failures_reached(redis: Redis, key: str, limit: int, window_s: int) -> bool:

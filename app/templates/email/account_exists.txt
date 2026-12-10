@@ -1,0 +1,9 @@
+{% extends "base.txt" %}
+{% set footer_note = "If this wasn't you, you can ignore this email." %}
+{% block content %}
+You already have an account
+
+Someone tried to sign up with this email, but it already has a workoutIQ account.
+
+Sign in, or reset your password from the sign-in screen if you've forgotten it.
+{% endblock %}

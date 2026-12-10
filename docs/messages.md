@@ -12,6 +12,7 @@ filled from the error's `params`.
 | `unauthenticated` | 401 | Please sign in. |
 | `token_expired` | 401 | Your session has expired. Please sign in again. |
 | `token_reused` | 401 | For your security you've been signed out. Please sign in again. |
+| `session_replaced` | 401 | You were signed out because your account was signed in on another device. |
 | `invalid_credentials` | 401 | Wrong email or password. |
 | `forbidden` | 403 | You don't have permission to do this. |
 | `account_suspended` | 403 | This account is suspended. Contact support. |
@@ -25,8 +26,15 @@ filled from the error's `params`.
 | `validation_failed` | 422 | Some fields need fixing. |
 | `code_invalid` | 422 | That code is wrong or has expired. Request a new one. |
 | `not_staff` | 422 | This account doesn't have admin access. |
+| `client_uuid_mismatch` | 422 | This workout couldn't be saved to your account. |
+| `workout_not_synced` | 422 | This workout couldn't be saved to your account. |
+| `hr_sync_off` | 422 | Heart rate isn't saved to your account while that setting is off. |
+| `activity_sync_off` | 422 | Activity isn't saved to your account while that setting is off. |
+| `not_granted` | 422 | The health app didn't allow workoutIQ to read this. |
+| `out_of_range` | 422 | This value is outside what one day or session can hold. |
 | `rate_limited` | 429 | Too many tries. Wait {retry_after_s} seconds and try again. |
 | `server_error` | 500 | Something went wrong on our side. Please try again. |
+| `unavailable` | 503 | We can't be reached right now. Please try again in a moment. |
 
 ## Field keys (`fields[path].key` = `errors.<key>`)
 

@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy import func, select, text, update
 
 from app.core.config import Settings
-from app.models.auth import CATALOG_VERSION_KEY, AppConfig, User
+from app.models.auth import User
 from app.models.catalogue import (
     AnatomicalMuscle,
     AnatomyMesh,
@@ -23,6 +23,7 @@ from app.models.catalogue import (
 )
 from app.models.nutrition import NutritionFood
 from app.models.programs import WorkoutPlan
+from app.repositories.catalogue import catalog_version
 from app.seed.__main__ import seed
 from app.seed.load import DEMO_EMAIL, load_catalogue
 from app.seed.read import SeedData, read_seed
@@ -85,7 +86,7 @@ async def test_a_second_run_changes_nothing(catalog_api: Api, seed_data: SeedDat
 
 async def test_a_change_bumps_the_catalog_version(catalog_api: Api, seed_data: SeedData) -> None:
     async with catalog_api.db() as db:
-        before = await db.scalar(select(AppConfig.value).where(AppConfig.key == CATALOG_VERSION_KEY))
+        before, _ = await catalog_version(db)
         await db.execute(update(Equipment).where(Equipment.key == "barbell").values(display_name="Changed"))
         await db.commit()
 
@@ -179,13 +180,14 @@ async def test_a_bad_reference_writes_nothing(api: Api, settings: Settings, tmp_
     copy = data_copy(settings, tmp_path)
     edit_json(copy / "exercise_muscles.json", lambda rows: rows[0].update(muscle_id="no_such_muscle"))
     first = json.loads((copy / "exercise_muscles.json").read_text())[0]
+    before = await count(api, ExerciseMuscle)
 
     with pytest.raises(SeedError) as error:
         await seed(settings.model_copy(update={"seed_data_dir": copy}))
 
     owner = f"{first['exercise_id']}/no_such_muscle"
     assert f"exercise_muscles.json[{owner}].muscle_id: unknown id 'no_such_muscle'" in error.value.problems
-    assert await count(api, Exercise) == 0
+    assert await count(api, ExerciseMuscle) == before
 
 
 async def test_a_value_over_the_limit_names_its_file_and_id(settings: Settings, tmp_path: Path) -> None:
@@ -198,6 +200,42 @@ async def test_a_value_over_the_limit_names_its_file_and_id(settings: Settings, 
     assert any(
         problem.startswith("exercises.json[flat_bench_press].name:") for problem in error.value.problems
     )
+
+
+def overlay_name_too_long(rows: Any) -> None:
+    rows[0].update(id="flat_bench_press", name="x" * 81)
+
+
+def overlay_unknown_portion(content: Any) -> None:
+    content["foods"][0].update(id="paneer")
+    content["foods"][0]["portions"][0].update(id="no_such")
+
+
+@pytest.mark.parametrize(
+    ("file", "change", "problem"),
+    [
+        (
+            "exercises.json",
+            overlay_name_too_long,
+            "i18n/hi_IN/exercises.json[flat_bench_press].name: String should have at most 80 characters",
+        ),
+        (
+            "foods.json",
+            overlay_unknown_portion,
+            "i18n/hi_IN/foods.json[paneer].portions.id: unknown id 'no_such'",
+        ),
+    ],
+)
+async def test_a_bad_hindi_overlay_names_its_file_and_id(
+    settings: Settings, tmp_path: Path, file: str, change: Any, problem: str
+) -> None:
+    copy = data_copy(settings, tmp_path)
+    edit_json(copy / "i18n" / "hi_IN" / file, change)
+
+    with pytest.raises(SeedError) as error:
+        read_seed(copy)
+
+    assert problem in error.value.problems
 
 
 async def test_invented_media_is_refused(settings: Settings, tmp_path: Path) -> None:
@@ -219,11 +257,12 @@ async def test_with_demo_is_refused_in_prod(settings: Settings) -> None:
     assert error.value.problems == ["--with-demo is refused when ENV=prod"]
 
 
-async def test_with_demo_makes_the_account_once(api: Api, settings: Settings) -> None:
-    dev = settings.model_copy(update={"demo_password": "a-long-demo-password-1"})
+@pytest.mark.parametrize("env", ["dev", "staging"])
+async def test_with_demo_makes_the_account_once(api: Api, settings: Settings, env: str) -> None:
+    allowed = settings.model_copy(update={"env": env, "demo_password": "a-long-demo-password-1"})
 
-    _, made = await seed(dev, with_demo=True)
-    _, made_again = await seed(dev, with_demo=True)
+    _, made = await seed(allowed, with_demo=True)
+    _, made_again = await seed(allowed, with_demo=True)
 
     assert (made, made_again) == (True, False)
     async with api.db() as db:

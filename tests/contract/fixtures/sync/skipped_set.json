@@ -1,0 +1,46 @@
+{
+  "id": "w_2026_12_10_1",
+  "client_uuid": "7b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d03",
+  "routine_id": "ul_upper_b",
+  "name": "Upper B",
+  "started_at": "2026-11-10T19:00:00+05:30",
+  "duration_s": 3300,
+  "notes": null,
+  "exercises": [
+    {
+      "exercise_id": "overhead_press",
+      "sets": [
+        {
+          "client_uuid": "3b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d01",
+          "kg": 40.0,
+          "reps": 8,
+          "done": true,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        },
+        {
+          "client_uuid": null,
+          "kg": 40.0,
+          "reps": null,
+          "done": false,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        },
+        {
+          "client_uuid": null,
+          "kg": 0.0,
+          "reps": null,
+          "done": false,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        }
+      ]
+    }
+  ]
+}

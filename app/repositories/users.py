@@ -1,9 +1,9 @@
 import uuid
 from datetime import date, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import InstrumentedAttribute, joinedload
 
 from app.models.auth import Profile, User, UserConsent, UserRole, UserSettings
 
@@ -60,6 +60,31 @@ async def add_consent(
     return consent
 
 
+async def withdraw_consent(session: AsyncSession, user_id: uuid.UUID, kind: str, at: datetime) -> None:
+    """Marks the person's open consents of `kind` withdrawn; the rows stay as the record."""
+    await session.execute(
+        update(UserConsent)
+        .where(UserConsent.user_id == user_id, UserConsent.kind == kind, UserConsent.withdrawn_at.is_(None))
+        .values(withdrawn_at=at, updated_at=func.now())
+    )
+
+
 async def list_consents(session: AsyncSession, user_id: uuid.UUID) -> list[UserConsent]:
     query = select(UserConsent).where(UserConsent.user_id == user_id).order_by(UserConsent.accepted_at.desc())
     return list(await session.scalars(query))
+
+
+async def lock_settings(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Locks the settings row until commit, so two switch changes run one after the other."""
+    query = select(UserSettings.user_id).where(UserSettings.user_id == user_id).with_for_update()
+    await session.execute(query)
+
+
+async def switch_is_on(
+    session: AsyncSession, user_id: uuid.UUID, switch: InstrumentedAttribute[bool]
+) -> bool:
+    """A "Save … to your account" switch, read under a share lock kept until commit. Turning a switch off
+    updates this row, so it waits for an upload in flight (and then deletes that one too), and an upload waits
+    for a switch change in flight (and then sees it): nothing is ever left behind after a switch went off."""
+    query = select(switch).where(UserSettings.user_id == user_id).with_for_update(read=True)
+    return bool(await session.scalar(query))

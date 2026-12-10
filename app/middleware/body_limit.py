@@ -1,3 +1,5 @@
+import re
+
 from starlette.datastructures import Headers
 from starlette.requests import Request
 from starlette.types import ASGIApp, Receive, Scope, Send
@@ -13,12 +15,20 @@ class ContentLengthLimitMiddleware:
     Content-Length, but it answers an oversized Content-Length with plain text, so this answers first.
     """
 
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+    def __init__(self, app: ASGIApp, max_bytes: int, prefix_limits: dict[str, int]) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        # Paths that allow other sizes (the 5 MB workout sync): the prefix itself and everything under it.
+        self.prefix_limits = prefix_limits
+
+    def limit_for(self, path: str) -> int:
+        for prefix, limit in self.prefix_limits.items():
+            if path == prefix or path.startswith(prefix + "/"):
+                return limit
+        return self.max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and self.declared_length(scope) > self.max_bytes:
+        if scope["type"] == "http" and self.declared_length(scope) > self.limit_for(scope["path"]):
             response = error_response(Request(scope), AppError(ErrorCode.PAYLOAD_TOO_LARGE))
             await response(scope, receive, send)
             return
@@ -27,4 +37,5 @@ class ContentLengthLimitMiddleware:
     @staticmethod
     def declared_length(scope: Scope) -> int:
         value = Headers(scope=scope).get("content-length", "")
-        return int(value) if value.isdigit() else 0
+        # ASCII digits only: str.isdigit() also accepts "²", which int() refuses (a 500).
+        return int(value) if re.fullmatch(r"[0-9]+", value) else 0

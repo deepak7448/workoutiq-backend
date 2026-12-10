@@ -9,7 +9,20 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import Boolean, ColumnElement, Table, and_, delete, func, literal_column, or_, select, tuple_
+from sqlalchemy import (
+    Boolean,
+    ColumnElement,
+    Integer,
+    Table,
+    and_,
+    cast,
+    delete,
+    func,
+    literal_column,
+    or_,
+    select,
+    tuple_,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -44,6 +57,8 @@ Row = dict[str, Any]
 
 
 def table_of(model: Any) -> Table:
+    # Only for typing: SQLAlchemy types `Model.__table__` as a FromClause, which `insert()` and `.c[...]`
+    # don't accept.
     table: Table = model.__table__
     return table
 
@@ -161,12 +176,13 @@ class Loader:
             for muscle in self.data.muscles
         ]
         muscles = await self.load_simple_table(AnatomicalMuscle, rows)
-        pairs = [(muscles[m.id], muscles[related]) for m in self.data.muscles for related in m.related]
-        await self.upsert(
-            muscle_related,
-            [{"muscle_id": a, "related_muscle_id": b} for a, b in pairs],
-            ["muscle_id", "related_muscle_id"],
-        )
+        related_rows = [
+            {"muscle_id": muscles[m.id], "related_muscle_id": muscles[related], "position": position}
+            for m in self.data.muscles
+            for position, related in enumerate(m.related)
+        ]
+        pairs = [(row["muscle_id"], row["related_muscle_id"]) for row in related_rows]
+        await self.upsert(muscle_related, related_rows, ["muscle_id", "related_muscle_id"])
         seeded = [muscles[m.id] for m in self.data.muscles]
         await self.remove_others(
             muscle_related, muscle_related.c.muscle_id.in_(seeded), ["muscle_id", "related_muscle_id"], pairs
@@ -222,7 +238,9 @@ class Loader:
             {
                 "key": exercise.id,
                 **{field: getattr(exercise, field) for field in (*texts, *plain)},
+                # A seeded exercise nobody edited in the admin is live; archiving is an admin edit.
                 "status": "published",
+                "archived_at": None,
                 "i18n": hindi(overlay.get(exercise.id), *texts),
             }
             for exercise in self.data.exercises
@@ -241,17 +259,14 @@ class Loader:
         open_keys = set(seeded_keys) - edited
         open_ids = [exercises[key] for key in open_keys]
 
-        gear = [
-            (exercises[e.id], equipment[item])
+        gear_rows = [
+            {"exercise_id": exercises[e.id], "equipment_id": equipment[item], "position": position}
             for e in self.data.exercises
             if e.id in open_keys
-            for item in e.equipment_ids
+            for position, item in enumerate(e.equipment_ids)
         ]
-        await self.upsert(
-            exercise_equipment,
-            [{"exercise_id": a, "equipment_id": b} for a, b in gear],
-            ["exercise_id", "equipment_id"],
-        )
+        gear = [(row["exercise_id"], row["equipment_id"]) for row in gear_rows]
+        await self.upsert(exercise_equipment, gear_rows, ["exercise_id", "equipment_id"])
         await self.remove_others(
             exercise_equipment,
             exercise_equipment.c.exercise_id.in_(open_ids),
@@ -593,16 +608,18 @@ class Loader:
                 self.report.not_in_files[model.__tablename__] = extra
 
     async def bump_catalog_version(self) -> int:
-        """Phones and caches see a new version (ETag) only when something changed."""
-        current = await self.conn.scalar(select(AppConfig.value).where(AppConfig.key == CATALOG_VERSION_KEY))
-        version = int(current or 0) + 1
-        statement = insert(AppConfig).values(key=CATALOG_VERSION_KEY, value=version)
-        await self.conn.execute(
-            statement.on_conflict_do_update(
-                index_elements=["key"], set_={"value": version, "updated_at": func.now()}
+        """Phones and caches see a new version (ETag) only when something changed. One statement, so two
+        writers (a seed and an admin publish) can't both write the same number."""
+        statement = (
+            insert(AppConfig)
+            .values(key=CATALOG_VERSION_KEY, value=1)
+            .on_conflict_do_update(
+                index_elements=["key"],
+                set_={"value": func.to_jsonb(cast(AppConfig.value, Integer) + 1), "updated_at": func.now()},
             )
+            .returning(AppConfig.value)
         )
-        return version
+        return int(await self.conn.scalar(statement))
 
 
 async def load_catalogue(conn: AsyncConnection, data: SeedData) -> Report:

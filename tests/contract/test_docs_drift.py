@@ -9,9 +9,6 @@ from typing import Any
 
 import pytest
 
-from app.core.config import Settings
-from app.main import create_app
-
 pytestmark = pytest.mark.contract
 
 BACKEND = Path(__file__).resolve().parents[2]
@@ -31,8 +28,11 @@ NOT_YET_BUILT = {
 # Rows of API.md §6, §7 and §10 that phase 2 builds: the public catalogue reads.
 PHASE_2_SECTIONS = ("6", "7", "10")
 LATER_PHASES = re.compile(r"/me/|/nutrition/(meals|water|summary)")
+# API.md §6 "Not built yet: `popular=`" (needs logged workouts, phase 3 or later).
+NOT_YET_BUILT_FILTERS = {("/api/v1/exercises", "popular")}
+PAGE_PARAMS = {"limit", "cursor"}
 
-# OpenAPI schema → where API.md lists its fields (the first `{…}` after this text).
+# OpenAPI schema → where API.md lists its fields (the first `{…}` after this text; `Base + {…}` adds Base's).
 DOCUMENTED_OBJECTS = {
     "Me": "\nMe ",
     "Profile": "\nProfile ",
@@ -45,17 +45,57 @@ DOCUMENTED_OBJECTS = {
     "Consent": "`Consent` ",
     "AppConfig": "| `/v1/meta/app-config` | P | ",
     "Muscle": "\nMuscle ",
+    "MuscleDetail": "\nMuscleDetail ",
+    "MuscleGroup": "\nMuscleGroup ",
+    "Equipment": "\nEquipment ",
+    "WorkoutCategory": "\nWorkoutCategory ",
     "ExerciseCard": "\nExerciseCard ",
+    "Exercise": "\nExercise ",
     "AnatomyModel": "\nAnatomyModel ",
+    "AnatomyStructure": "/structures` | → 200 `[",
+    "ProgramCard": "\nProgramCard ",
     "Program": "\nProgram ",
+    "ScheduleDay": "schedule = [",
+    "Routine": "routines = [",
     "Food": "\nFood ",
+    "Per100g": "per_100g = ",
+    "Portion": "portions = [",
+    "MealPlan": "\nMealPlan ",
+    "MealItem": "dinner: [",
     "CatalogMeta": "| `/v1/meta/catalog` | → 200 `",
+    "Workout": "\nWorkout ",
+    "WorkoutExercise": "duration_s, notes,\n               exercises: [",
+    "Set": "\nSet ",
+    "SyncedSets": "\nSyncedSets ",
+    "SyncedSet": "\nSyncedSets    {workout_id, sets: [",
+    "WorkoutSummary": "\nWorkoutSummary ",
+    "HeartRateSummary": "\nHeartRateSummary ",
+    "ImportedWorkout": "\nImportedWorkout ",
+    "ActivitySyncResult": "\nActivitySyncResult ",
+    "Rejected": "\nRejected ",
+    "ActivityTotals": "\nActivityTotals ",
+    "DailySummary": "\nDailySummary ",
+    "ActivityPeriod": "\nActivityPeriod ",
+    "ActivitySession": "\nActivitySession ",
+    "ConnectedHealthSource": "\nConnectedHealthSource ",
+    "ActivityGoal": "\nActivityGoal ",
+    "SyncStatus": "| `/v1/activity/sync/status` | U | → 200 `",
+    "ConnectionList": "| `/v1/health-connections` | U | → 200 `",
+    "GoalList": "| `/v1/activity/goals` | U | → 200 `",
+    "HealthConnectionUpdate": "| `/v1/health-connections/{platform}` | U | `",
+    "GoalUpdate": "| `/v1/activity/goals/{goal_id}` | U | `",
+    "GoalCreate": "| POST | `/v1/activity/goals` | U | `",
 }
-
-
-@pytest.fixture(scope="module")
-def openapi(settings: Settings) -> dict[str, Any]:
-    return create_app(settings).openapi()
+# Request bodies written in API.md as `Name {` blocks, one field per line: name → section.
+DOCUMENTED_REQUESTS = {
+    "WorkoutUpload": "4",
+    "SetUpload": "4",
+    "ImportedUpload": "4",
+    "HeartRateUpload": "4",
+    "ActivitySync": "9",
+    "DayTotal": "9",
+    "SessionUpload": "9",
+}
 
 
 def section(text: str, number: str) -> str:
@@ -83,14 +123,33 @@ def built_routes(openapi: dict[str, Any]) -> set[tuple[str, str]]:
 
 
 def documented_fields(marker: str) -> dict[str, str]:
-    """`{id, role: user|admin, …}` after `marker` in API.md → {"id": "", "role": "user|admin", …}."""
+    """`{id, role: user|admin, …}` after `marker` in API.md → {"id": "", "role": "user|admin", …}. Nested
+    `{…}` / `[…]` belong to the field before them and are skipped."""
     start = API_MD.index(marker) + len(marker)
-    body = API_MD[API_MD.index("{", start) + 1 : API_MD.index("}", start)]
+    brace = API_MD.index("{", start)
     fields = {}
-    for part in body.split(","):
+    base = re.match(r"\s*(\w+) \+", API_MD[start:brace])  # `MuscleDetail  Muscle + {…}`
+    if base:
+        fields = documented_fields(DOCUMENTED_OBJECTS[base.group(1)])
+    for part in top_level(API_MD[brace:]).split(","):
         name, _, kind = part.partition(":")
-        fields[name.split()[0]] = kind.strip()
+        fields[re.findall(r"\w+", name)[0]] = kind.strip()  # also `id (key)` and `routine_id|null`
     return fields
+
+
+def top_level(text: str) -> str:
+    """The text inside the `{…}` that `text` starts with, without anything nested deeper."""
+    kept, depth = "", 0
+    for char in text:
+        if char in "{[":
+            depth += 1
+        elif char in "}]":
+            depth -= 1
+            if depth == 0:
+                return kept
+        elif depth == 1:
+            kept += char
+    raise AssertionError("unbalanced braces in API.md")
 
 
 def enum_of(prop: dict[str, Any]) -> set[str] | None:
@@ -119,6 +178,52 @@ def test_every_phase_2_catalogue_read_in_api_md_is_built(openapi: dict[str, Any]
     assert catalogue_reads - built_routes(openapi) == set()
 
 
+def documented_filters() -> dict[str, set[str]]:
+    """`{path: {"q", "group", …}}` from the `?q=&group=` cell of each phase 2 GET row."""
+    filters = {}
+    for number in PHASE_2_SECTIONS:
+        for line in section(API_MD, number).splitlines():
+            row = re.match(r"\| GET \| `(/v1/[^`]+)`", line)
+            if row and not LATER_PHASES.search(row.group(1)):
+                queries = " ".join(re.findall(r"`(\?[^`]*)`", line))
+                filters["/api" + row.group(1)] = set(re.findall(r"[?&](\w+)=", queries))
+    return filters
+
+
+def test_every_sync_route_and_section_8_read_in_api_md_is_built(openapi: dict[str, Any]) -> None:
+    """Phase 3 (C1 to C4, history) and phase 4a (C5 to C9, the import and heart-rate lists)."""
+    rows = documented_routes(section(API_MD, "4")) | documented_routes(section(API_MD, "8"))
+
+    assert len(rows) >= 13
+    assert rows - built_routes(openapi) == set()
+
+
+@pytest.mark.parametrize(("schema", "number"), DOCUMENTED_REQUESTS.items(), ids=list(DOCUMENTED_REQUESTS))
+def test_request_fields_match_api_md(openapi: dict[str, Any], schema: str, number: str) -> None:
+    block = re.search(rf"^{schema} {{\n(.*?)^}}", section(API_MD, number), re.DOTALL | re.MULTILINE)
+    assert block, f"{schema} not in API.md §{number}"
+    documented = set(re.findall(r"^  (\w+):", block.group(1), re.MULTILINE))
+
+    assert set(openapi["components"]["schemas"][schema]["properties"]) == documented
+
+
+def test_every_activity_route_in_api_md_is_built(openapi: dict[str, Any]) -> None:
+    """Phase 4b: API.md §9."""
+    rows = documented_routes(section(API_MD, "9"))
+
+    assert len(rows) == 13
+    assert rows - built_routes(openapi) == set()
+
+
+def test_catalogue_filters_match_api_md(openapi: dict[str, Any]) -> None:
+    for path, documented in documented_filters().items():
+        parameters = openapi["paths"][path]["get"].get("parameters", [])
+        built = {p["name"] for p in parameters if p["in"] == "query"} - PAGE_PARAMS
+        not_built = {name for built_path, name in NOT_YET_BUILT_FILTERS if built_path == path}
+
+        assert built == documented - not_built, path
+
+
 @pytest.mark.parametrize(("schema", "marker"), DOCUMENTED_OBJECTS.items(), ids=list(DOCUMENTED_OBJECTS))
 def test_fields_match_api_md(openapi: dict[str, Any], schema: str, marker: str) -> None:
     properties = openapi["components"]["schemas"][schema]["properties"]
@@ -127,7 +232,7 @@ def test_fields_match_api_md(openapi: dict[str, Any], schema: str, marker: str) 
     assert set(properties) == set(documented)
     for name, kind in documented.items():
         if re.fullmatch(r"[a-z_]+(\|[a-z_]+)+", kind):  # an enum such as `plan: free|premium`
-            assert enum_of(properties[name]) == set(kind.split("|")), name
+            assert enum_of(properties[name]) == set(kind.split("|")) - {"null"}, name  # `|null`: nullable
 
 
 def test_every_route_answers_errors_in_the_one_body(openapi: dict[str, Any]) -> None:

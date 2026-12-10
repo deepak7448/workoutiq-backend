@@ -14,7 +14,7 @@ heart-rate straps and phone-on-arm curl counting stay (2026-12-10); 18+ only; Hi
 |---|---|---|---|
 | D-20 | Where does the backend code live (git, GitHub)? | **Decided 2026-12-10: local folder for now** (no git, no GitHub yet; revisit before Phase 11 CI) | Phase 0 |
 | D-21 | Who sets the password of an unverified sign-up? | **Decided 2026-12-10: the code screen (option A, generalised)** | Phase 1 |
-| D-5 | Email provider for sign-up codes and resets | Amazon SES in Mumbai if hosting on AWS, else Resend or Postmark | Phase 1 (staging) |
+| D-5 | Email provider for sign-up codes and resets | **SMTP, provider-neutral, decided 2026-12-10; provider and copy still open.** Amazon SES in Mumbai if hosting on AWS, else Resend or Postmark | Phase 1 (staging) |
 | D-1 | Hosting and data region | AWS Mumbai (ap-south-1) | Phase 11 (staging earlier is nicer) |
 | D-2 | AI provider, model and monthly budget for the coach | one provider behind our own interface; a hard monthly cap | Phase 6 |
 | D-4 | Payments | Google Play Billing + App Store in-app purchase only | Phase 8 |
@@ -77,8 +77,10 @@ stores, a Google Play developer account and an Apple Developer Program membershi
 | **Amazon SES (Mumbai) — recommended if D-1 = AWS** | cheap, same account and region |
 | Resend / Postmark / SendGrid | easy set-up, good deliverability, data mostly outside India |
 
-Phase 1 (2026-12-10) ships a dev-only console client behind `app/clients/email.py`; staging and prod refuse to
-start until this is decided. Any choice needs a sending domain with SPF, DKIM and DMARC records (your DNS). OTP by SMS is **not** proposed
+**SMTP, provider-neutral, decided 2026-12-10; provider and copy still open.** The worker sends over SMTP
+(`aiosmtplib`, ARCHITECTURE §10.1), so any of the options above plugs in with `SMTP_*` settings and no code
+change. Still open: which provider (and its account), and the final email copy (the English copy in
+`app/clients/email.py` is interim). Dev keeps the console client; staging and prod refuse it. Any choice needs a sending domain with SPF, DKIM and DMARC records (your DNS). OTP by SMS is **not** proposed
 (the prototype uses email codes); say if you want phone-number sign-in.
 
 ## D-6. Password reset: code or link?
@@ -96,7 +98,7 @@ Apple" set-up. Apple requires Sign in with Apple in the iOS app if Google sign-i
 **Recommendation:** build email sign-in first (phase 1), add Google/Apple as phase 1b as soon as the accounts exist;
 if they aren't ready by launch, hide the buttons instead of showing mocks.
 
-## D-8. Activity data on the server: how much? — needed by phase 4b
+## D-8. Activity data on the server: how much? — needed by phase 4b (**decided 2026-12-10: option A**)
 
 Activity spec §10.12: "minimise retention and avoid uploading raw records unless necessary". Also, today
 sync_privacy.json keeps health connections **on the phone only**.
@@ -108,6 +110,17 @@ sync_privacy.json keeps health connections **on the phone only**.
 | C. Nothing on the server (Activity tab phone-only) | simplest; nothing survives a lost phone; the coach can't use activity |
 
 The privacy pages and `sync_privacy.json` storage groups will need a content update for A or B.
+**Decided 2026-12-10 (user): option A.** The server keeps only daily totals and sessions, never raw records, and
+only after the person turns on **"Save activity to your account"** (`activity_to_account`, off by default, like
+D-16): while it is off, activity writes get 422 `activity_sync_off`; on records a `user_consents` row of kind
+`activity` (notice version, time); off withdraws it and deletes every day total, session and connection, goals
+kept, in the switch's own transaction. The server records what the person allowed
+(`connected_health_sources.granted_types`) and rejects any row of another type. **Retention:** until the person
+or the account deletes it (same as workouts). Built in phase 4b; the three tables option A doesn't need
+(`activity_records`, `health_sync_logs`, `health_sync_cursors`) and the `aggregate_activity_daily` job were
+dropped (DATA_MODEL §7). Heart rate and resting heart rate are not part of activity on the server (they stay
+under D-16). Content follow-ups: the switch's wording and notice version, the new data type ids in
+wearables.json, and the `sync_privacy.json` storage groups (activity in "account" while the switch is on).
 
 ## D-9. Retention periods
 
@@ -120,7 +133,7 @@ Proposals (DATA_MODEL.md §16); a lawyer should confirm:
 | App/access logs | 30 days searchable; 1 year archived only if the DPDP Rules require it for your size |
 | Audit log (staff actions) | 2 years |
 | Store webhook events | 2 years |
-| Health sync logs | 90 days |
+| Health sync logs | not stored (D-8 option A keeps no sync logs) |
 | Inactive accounts | no auto-delete (alternative: delete after 3 years inactive with an email warning) |
 | How long the **phone** keeps its copy after upload (pending.md open question) | keep it (the phone is the main copy; the app's own history needs it) |
 
@@ -175,11 +188,18 @@ and adds key management.
 **Recommendation:** not for v1; rely on host encryption, a private network, least-privilege DB roles and backups
 encrypted with a separate key. Revisit if you store more health data (D-8 option B).
 
-## D-16. "Save heart rate to your account" — final decision
+## D-16. "Save heart rate to your account" — final decision (**decided 2026-12-10**)
 
 Interim decision 2026-12-08: a per-person switch, off by default (sync_privacy.json `hr_sync`, "final with the
 backend"). **Recommendation:** keep it exactly as is. The server refuses heart-rate uploads while the switch is off
 (API.md C6/C8).
+**Decided 2026-12-10 (user):** keep it. The switch stays **off by default**; the server refuses heart-rate uploads
+while it is off (422 `hr_sync_off`); turning it off deletes the server's heart-rate copies (the switch's own
+transaction; there are no Redis copies, C6 keeps nothing in Redis). **Retention:** kept until the person or the
+account deletes them. Built in phase 4a.
+**Defaults kept (user, 2026-12-10):** at most 500 health uploads (C6 + C9) per person in any 24 h (`health_day`,
+counted only for valid, allowed uploads), and a device name of at most 248 characters (Bluetooth's limit).
+The switch records consent: on appends a `heart_rate` row to `user_consents`, off marks it withdrawn.
 
 ## D-17. Catalogue ids: keep the readable ids from the data files?
 
@@ -188,6 +208,8 @@ Spec §22 asks for UUID ids. The data, the phone, the admin and the 3D mesh name
 **Recommendation (DATA_MODEL.md §0):** both — UUID primary keys inside the database (meets §22), and the readable
 id stored as `key` and used in the API (meets the shared-ID rule in AGENTS.md). No app change needed.
 Alternative: expose UUIDs in the API — every client would need a mapping table; not recommended.
+**Default taken in Phase 2 (2026-12-10):** the recommendation. UUID primary keys and foreign keys in the
+database; the readable id is `key` (unique, `^[a-z0-9_]+$`) and is the `id` in every API response and path.
 
 ## D-18. User reports from the app
 
@@ -212,6 +234,10 @@ enforce the same lines, so they need to be exact:
 | Detailed analytics (`/v1/progress` beyond 4 weeks, strength series) | Premium |
 | Meal plans | sample days free; personalised plans Premium (not built yet) |
 | Advanced anatomy | phone-side only today; nothing for the server to enforce |
+
+**Defaults taken in Phase 2 (2026-12-10), cheap to change:** premium program bodies need Premium (no token →
+401, free plan → 403 `premium_required`; everyone is on the free plan until phase 8), names and cards visible to
+all; meal plan sample days are public. The rest of this table waits for the phases that build it.
 
 ## D-20. Where the code lives, and GitHub — **account**
 

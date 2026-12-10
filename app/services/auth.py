@@ -3,9 +3,11 @@
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, cast
+from typing import Any, Literal, NoReturn
 
+import structlog
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.email import EmailClient, EmailMessage
@@ -20,6 +22,7 @@ from app.core.security import (
     decode_token,
     encode_token,
     hash_password,
+    next_refresh_jti,
     password_needs_rehash,
     sha256,
     verify_password,
@@ -32,6 +35,7 @@ from app.services.otp import OtpService, no_hint_floor
 from app.services.users import UsersService, plan_of, role_of
 
 Client = Literal["mobile", "admin"]
+log = structlog.get_logger()
 
 # ARCHITECTURE §9. Per-email keys use a salted hash of the email.
 LOGIN_PER_IP_AND_EMAIL = (5, 60)
@@ -42,8 +46,11 @@ FAILURES_PER_IP_AND_EMAIL = (10, 3600)
 FAILURES_PER_EMAIL = (50, 3600)
 LOGIN_PAUSE_S = 15 * 60
 # Two refreshes sent at once with the same token (app resumed, requests racing) are one person, not a stolen
-# copy: within this window the second gets its own pair in the family instead of revoking it.
+# copy: within this window after a rotation, the replaced token still gets the new pair.
 REFRESH_GRACE_S = 15
+# Why a sign-in's access tokens stopped (the Redis `revoked_fam:{fam}` value).
+REPLACED = "replaced"
+REVOKED = "revoked"
 ACCOUNT_PER_IP = (5, 3600)  # register, forgot
 # Code checks (verify email, reset). ARCHITECTURE §9 says 5/hour per IP; that would lock out a whole mobile
 # carrier NAT after a few typos, so the IP limit matches the send limit; the per-email limits stop guessing
@@ -137,7 +144,7 @@ class AuthService:
         user = await self.check_password(email, password, ip)
         if user.staff_role is None:
             raise AppError(ErrorCode.NOT_STAFF)
-        tokens = await self.start_session(user, "admin")
+        tokens = await self.sign_in_on(user, "admin")
         me = await self.users.me(user.id)
         session = AdminSession(
             user_id=user.id, email=user.email, name=me.profile.full_name or user.email, role=me.role
@@ -178,70 +185,123 @@ class AuthService:
     # --- tokens ---
 
     async def sign_in(self, user: User) -> SignedIn:
-        tokens = await self.start_session(user, "mobile")
+        tokens = await self.sign_in_on(user, "mobile")
         return SignedIn(user=await self.users.me(user.id), tokens=tokens)
 
-    async def start_session(self, user: User, client: Client, family_id: uuid.UUID | None = None) -> Tokens:
-        """Issues an access + refresh pair (a new family unless rotating) and commits."""
-        family_id = family_id or uuid.uuid4()
-        key, issuer = self.settings.signing_key, self.settings.token_issuer
+    async def sign_in_on(self, user: User, client: Client) -> Tokens:
+        """One device at a time, any client: a sign-in replaces the other device's session. That device's
+        access tokens stop at once, its refresh answers `session_replaced`, and the owner gets an email."""
+        new_tokens, replaced = await self.start_session(user, client)
+        if replaced:
+            await self.block_families({replaced}, REPLACED)
+            await self.send_quietly(
+                EmailMessage(
+                    to=user.email,
+                    template="new_sign_in",
+                    params={
+                        "client": client,
+                        "signed_in_at": datetime.now(UTC).isoformat(timespec="minutes"),
+                    },
+                )
+            )
+        return new_tokens
+
+    async def start_session(self, user: User, client: Client) -> tuple[Tokens, uuid.UUID | None]:
+        """A new family in the user's one row. Returns the tokens and the family it replaced, if live."""
+        family_id = uuid.uuid4()
+        now = datetime.now(UTC)
+        expires_at = now + timedelta(days=self.settings.refresh_token_ttl_days)
+        refresh_token, jti = self.refresh_token(user, family_id, expires_at)
+        replaced = await tokens.start(
+            self.session,
+            user_id=user.id,
+            family_id=family_id,
+            client=client,
+            token_hash=sha256(jti),
+            expires_at=expires_at,
+            now=now,
+        )
+        await self.session.commit()
+        return self.token_pair(user, family_id, refresh_token), replaced
+
+    async def refresh(self, refresh_token: str) -> Tokens:
+        """Rotation in place on the user's one row. A token the row doesn't accept is either from a sign-in a
+        newer one replaced (`session_replaced`, not theft), from an ended sign-in (`unauthenticated`), or a
+        used copy of the live sign-in's token (theft: the sign-in ends, `token_reused`)."""
+        claims = self.decode(refresh_token, "refresh")
+        user_id, family_id = uuid.UUID(claims["sub"]), uuid.UUID(claims["fam"])
+        next_jti = next_refresh_jti(self.settings.signing_key, claims["jti"])
+        now = datetime.now(UTC)
+        row = await tokens.rotate(
+            self.session,
+            user_id=user_id,
+            family_id=family_id,
+            presented=sha256(claims["jti"]),
+            next_hash=sha256(next_jti),
+            now=now,
+            grace=timedelta(seconds=REFRESH_GRACE_S),
+        )
+        if row is None:
+            await self.refuse_refresh(user_id, family_id, now)
+        user = await users.get_by_id(self.session, user_id)
+        if user is None or user.status == "deleted":
+            raise AppError(ErrorCode.UNAUTHENTICATED)
+        self.ensure_not_suspended(user)
+        await self.session.commit()
+        new_token, _ = self.refresh_token(user, family_id, row.expires_at, next_jti)
+        return self.token_pair(user, family_id, new_token)
+
+    async def refuse_refresh(self, user_id: uuid.UUID, family_id: uuid.UUID, now: datetime) -> NoReturn:
+        row = await tokens.get(self.session, user_id)
+        if row is not None and row.family_id != family_id:
+            raise AppError(ErrorCode.SESSION_REPLACED)
+        if row is None or row.revoked_at is not None or row.expires_at <= now:
+            raise AppError(ErrorCode.UNAUTHENTICATED)
+        await tokens.revoke(self.session, user_id, now, family_id)
+        await self.session.commit()
+        await self.block_families({family_id}, REVOKED)
+        raise AppError(ErrorCode.TOKEN_REUSED)
+
+    def refresh_token(
+        self, user: User, family_id: uuid.UUID, expires_at: datetime, jti: str | None = None
+    ) -> tuple[str, str]:
+        """Returns (token, jti). It expires with the sign-in: refreshing doesn't extend it."""
+        return encode_token(
+            self.settings.signing_key,
+            "refresh",
+            issuer=self.settings.token_issuer,
+            sub=user.id,
+            family_id=family_id,
+            ttl=expires_at - datetime.now(UTC),
+            jti=jti,
+        )
+
+    def token_pair(self, user: User, family_id: uuid.UUID, refresh_token: str) -> Tokens:
         access_token, _ = encode_token(
-            key,
+            self.settings.signing_key,
             "access",
-            issuer=issuer,
+            issuer=self.settings.token_issuer,
             sub=user.id,
             family_id=family_id,
             ttl=timedelta(seconds=self.settings.access_token_ttl_s),
             extra={"role": role_of(user), "plan": plan_of(user)},
         )
-        refresh_ttl = timedelta(days=self.settings.refresh_token_ttl_days)
-        refresh_token, jti = encode_token(
-            key, "refresh", issuer=issuer, sub=user.id, family_id=family_id, ttl=refresh_ttl
-        )
-        await tokens.add(
-            self.session,
-            user_id=user.id,
-            family_id=family_id,
-            jti_hash=sha256(jti),
-            client=client,
-            expires_at=datetime.now(UTC) + refresh_ttl,
-        )
-        await self.session.commit()
         return Tokens(
             access_token=access_token,
             access_expires_in=self.settings.access_token_ttl_s,
             refresh_token=refresh_token,
         )
 
-    async def refresh(self, refresh_token: str) -> Tokens:
-        """Rotation: the old token is used up and a new pair joins its family. Presenting a used token again
-        after the grace window, or a revoked one, revokes the whole family (a stolen copy is the likely
-        reason)."""
-        claims = self.decode(refresh_token, "refresh")
-        jti_hash = sha256(claims["jti"])
-        now = datetime.now(UTC)
-        row = await tokens.use(self.session, jti_hash, now, timedelta(seconds=REFRESH_GRACE_S))
-        if row is None:
-            seen = await tokens.get(self.session, jti_hash)
-            if seen and (seen.used_at or seen.revoked_at):
-                await tokens.revoke_family(self.session, seen.family_id, now)
-                await self.session.commit()
-                await self.block_families({seen.family_id})
-                raise AppError(ErrorCode.TOKEN_REUSED)
-            raise AppError(ErrorCode.UNAUTHENTICATED)
-        user = await users.get_by_id(self.session, row.user_id)
-        if user is None or user.status == "deleted":
-            raise AppError(ErrorCode.UNAUTHENTICATED)
-        self.ensure_not_suspended(user)
-        return await self.start_session(user, cast(Client, row.client), row.family_id)
-
     async def authenticate(self, access_token: str) -> Caller:
         """Every signed-in request: the account is re-read and the sign-in checked against the revoked list,
         so sign-out, password changes, suspension and role changes apply at once."""
         claims = self.decode(access_token, "access")
         family_id = uuid.UUID(claims["fam"])
-        if await self.redis.exists(revoked_key(family_id)):
-            raise AppError(ErrorCode.UNAUTHENTICATED)
+        ended = await self.redis.get(revoked_key(family_id))
+        if ended is not None:
+            raise AppError(
+                ErrorCode.SESSION_REPLACED if ended == REPLACED.encode() else ErrorCode.UNAUTHENTICATED
+            )
         user = await users.get_by_id(self.session, uuid.UUID(claims["sub"]))
         if user is None or user.status == "deleted":
             raise AppError(ErrorCode.UNAUTHENTICATED)
@@ -267,27 +327,41 @@ class AuthService:
     async def logout(self, access_token: str) -> None:
         """Works with an expired access token too (signature, issuer and type still checked): signing out
         must not fail just because the app was idle."""
-        family_id = uuid.UUID(self.decode(access_token, "access", verify_exp=False)["fam"])
-        await tokens.revoke_family(self.session, family_id, datetime.now(UTC))
+        claims = self.decode(access_token, "access", verify_exp=False)
+        family_id = uuid.UUID(claims["fam"])
+        # Only if it is still the user's sign-in: a replaced device signing out leaves the new one alone.
+        await tokens.revoke(self.session, uuid.UUID(claims["sub"]), datetime.now(UTC), family_id)
         await self.session.commit()
-        await self.block_families({family_id})
+        await self.block_families({family_id}, REVOKED)
 
-    async def block_families(self, family_ids: set[uuid.UUID]) -> None:
-        """Access tokens of these sign-ins stop working now, not when they expire. The mark only needs to
-        outlive the longest access token."""
-        if not family_ids:
-            return
-        async with self.redis.pipeline(transaction=False) as pipe:
-            for family_id in family_ids:
-                pipe.set(revoked_key(family_id), 1, ex=self.settings.access_token_ttl_s)
-            await pipe.execute()
+    async def block_families(self, family_ids: set[uuid.UUID], reason: str) -> None:
+        """Access tokens of these sign-ins stop working now, not when they expire; `reason` tells the phone
+        why (REPLACED → `session_replaced`). The mark only needs to outlive the longest access token.
 
-    async def end_sessions(self, user: User, keep_family: uuid.UUID | None = None) -> None:
-        """Revokes every sign-in of the user (but `keep_family`): for reset, password change and, in phase
-        9, suspension."""
-        families = await tokens.revoke_all(self.session, user.id, datetime.now(UTC), keep_family=keep_family)
+        Runs after the database commit, so a Redis outage can't undo a sign-in, sign-out or password change
+        half way: the sign-in is already ended in the database (its refresh fails), and only its access
+        tokens live on for at most their 15 minutes. That is logged, not answered with a 500."""
+        try:
+            async with self.redis.pipeline(transaction=False) as pipe:
+                for family_id in family_ids:
+                    pipe.set(revoked_key(family_id), reason, ex=self.settings.access_token_ttl_s)
+                await pipe.execute()
+        except RedisError as exc:
+            log.warning("family_block_failed", reason=reason, error_type=type(exc).__name__)
+
+    async def send_quietly(self, message: EmailMessage) -> None:
+        """For notices only (never codes): a queue outage must not fail the sign-in that triggered it."""
+        try:
+            await self.email.send(message)
+        except RedisError as exc:
+            log.warning("email_not_queued", template=message.template, error_type=type(exc).__name__)
+
+    async def end_session(self, user: User) -> None:
+        """Ends the user's sign-in: for password reset and, in phase 9, suspension."""
+        family_id = await tokens.revoke(self.session, user.id, datetime.now(UTC))
         await self.session.commit()
-        await self.block_families(families)
+        if family_id:
+            await self.block_families({family_id}, REVOKED)
 
     # --- passwords ---
 
@@ -308,11 +382,13 @@ class AuthService:
             self.ensure_not_suspended(user)
             user.password_hash = await hash_password(new_password)
             await self.audit_self(user, "password.reset")
-            await self.end_sessions(user)
+            await self.end_session(user)
 
     async def change_password(
-        self, caller: Caller, current_password: str, new_password: str, ip: str
-    ) -> None:
+        self, caller: Caller, current_password: str, new_password: str, ip: str, client: Client
+    ) -> Tokens:
+        """This device stays signed in with a new pair; the old family is blocked, so a stolen copy of the
+        old tokens stops working too."""
         user = caller.user
         if not user.password_hash or not await verify_password(user.password_hash, current_password):
             # Counts like a failed sign-in, so a stolen session can't guess the password here instead.
@@ -320,8 +396,9 @@ class AuthService:
             raise field_error("current_password", FieldError.PASSWORD_WRONG)
         user.password_hash = await hash_password(new_password)
         await self.audit_self(user, "password.change")
-        # Other devices sign in again; this one keeps its session.
-        await self.end_sessions(user, keep_family=caller.family_id)
+        new_tokens, _ = await self.start_session(user, client)
+        await self.block_families({caller.family_id}, REVOKED)
+        return new_tokens
 
     # --- helpers ---
 

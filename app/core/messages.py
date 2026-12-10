@@ -16,6 +16,7 @@ class ErrorCode(StrEnum):
     UNAUTHENTICATED = "unauthenticated"
     TOKEN_EXPIRED = "token_expired"
     TOKEN_REUSED = "token_reused"
+    SESSION_REPLACED = "session_replaced"
     INVALID_CREDENTIALS = "invalid_credentials"
     FORBIDDEN = "forbidden"
     ACCOUNT_SUSPENDED = "account_suspended"
@@ -29,8 +30,15 @@ class ErrorCode(StrEnum):
     VALIDATION_FAILED = "validation_failed"
     CODE_INVALID = "code_invalid"
     NOT_STAFF = "not_staff"
+    CLIENT_UUID_MISMATCH = "client_uuid_mismatch"
+    WORKOUT_NOT_SYNCED = "workout_not_synced"
+    HR_SYNC_OFF = "hr_sync_off"
+    ACTIVITY_SYNC_OFF = "activity_sync_off"
+    NOT_GRANTED = "not_granted"
+    OUT_OF_RANGE = "out_of_range"
     RATE_LIMITED = "rate_limited"
     SERVER_ERROR = "server_error"
+    UNAVAILABLE = "unavailable"
 
 
 @dataclass(frozen=True)
@@ -44,6 +52,9 @@ ERRORS: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.UNAUTHENTICATED: ErrorInfo(401, "Please sign in."),
     ErrorCode.TOKEN_EXPIRED: ErrorInfo(401, "Your session has expired. Please sign in again."),
     ErrorCode.TOKEN_REUSED: ErrorInfo(401, "For your security you've been signed out. Please sign in again."),
+    ErrorCode.SESSION_REPLACED: ErrorInfo(
+        401, "You were signed out because your account was signed in on another device."
+    ),
     ErrorCode.INVALID_CREDENTIALS: ErrorInfo(401, "Wrong email or password."),
     ErrorCode.FORBIDDEN: ErrorInfo(403, "You don't have permission to do this."),
     ErrorCode.ACCOUNT_SUSPENDED: ErrorInfo(403, "This account is suspended. Contact support."),
@@ -57,8 +68,20 @@ ERRORS: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.VALIDATION_FAILED: ErrorInfo(422, "Some fields need fixing."),
     ErrorCode.CODE_INVALID: ErrorInfo(422, "That code is wrong or has expired. Request a new one."),
     ErrorCode.NOT_STAFF: ErrorInfo(422, "This account doesn't have admin access."),
+    ErrorCode.CLIENT_UUID_MISMATCH: ErrorInfo(422, "This workout couldn't be saved to your account."),
+    ErrorCode.WORKOUT_NOT_SYNCED: ErrorInfo(422, "This workout couldn't be saved to your account."),
+    ErrorCode.HR_SYNC_OFF: ErrorInfo(
+        422, "Heart rate isn't saved to your account while that setting is off."
+    ),
+    ErrorCode.ACTIVITY_SYNC_OFF: ErrorInfo(
+        422, "Activity isn't saved to your account while that setting is off."
+    ),
+    # The next two are only inside a 200 activity sync answer's `rejected` list, one per row; never a status.
+    ErrorCode.NOT_GRANTED: ErrorInfo(422, "The health app didn't allow workoutIQ to read this."),
+    ErrorCode.OUT_OF_RANGE: ErrorInfo(422, "This value is outside what one day or session can hold."),
     ErrorCode.RATE_LIMITED: ErrorInfo(429, "Too many tries. Wait {retry_after_s} seconds and try again."),
     ErrorCode.SERVER_ERROR: ErrorInfo(500, "Something went wrong on our side. Please try again."),
+    ErrorCode.UNAVAILABLE: ErrorInfo(503, "We can't be reached right now. Please try again in a moment."),
 }
 
 

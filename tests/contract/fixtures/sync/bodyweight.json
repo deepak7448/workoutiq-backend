@@ -1,0 +1,51 @@
+{
+  "id": "w_2026_12_11_1",
+  "client_uuid": "7b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d04",
+  "routine_id": "full_body_a",
+  "name": "Full body A",
+  "started_at": "2026-11-11T06:45:00+05:30",
+  "duration_s": 1800,
+  "notes": null,
+  "exercises": [
+    {
+      "exercise_id": "push_up",
+      "sets": [
+        {
+          "client_uuid": "4b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d01",
+          "kg": 0.0,
+          "reps": 15,
+          "done": true,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        },
+        {
+          "client_uuid": "4b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d02",
+          "kg": 0.0,
+          "reps": 12,
+          "done": true,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        }
+      ]
+    },
+    {
+      "exercise_id": "pull_up",
+      "sets": [
+        {
+          "client_uuid": "4b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d03",
+          "kg": 0.0,
+          "reps": 6,
+          "done": true,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        }
+      ]
+    }
+  ]
+}

@@ -3,7 +3,7 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated
 
-from fastapi import Depends, Query, Request
+from fastapi import Depends, Path, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,14 +11,19 @@ from app.clients.email import EmailClient
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.messages import ErrorCode
-from app.core.pagination import CATALOGUE_MAX_LIMIT, DEFAULT_LIMIT, PageRequest, decode_cursor
+from app.core.pagination import CatalogueParams
 from app.core.permissions import can
 from app.core.security import same_secret
+from app.schemas.catalogue import KEY_MAX_LENGTH, KEY_PATTERN
 from app.services import rate_limit as limits
+from app.services.activity import ActivityService
 from app.services.auth import AuthService, Caller
 from app.services.catalogue import CatalogueService
+from app.services.heart_rate import HeartRateService
+from app.services.imports import ImportsService
 from app.services.meta import MetaService
 from app.services.users import UsersService
+from app.services.workouts import WorkoutsService
 
 # `__Host-`: the browser only accepts them Secure, on path /, with no Domain, so no subdomain can plant one.
 ACCESS_COOKIE = "__Host-wiq_at"
@@ -75,14 +80,35 @@ def get_meta_service(db: Db, request: Request) -> MetaService:
     return MetaService(db, request.app.state.app_config_defaults)
 
 
-def get_catalogue_service(db: Db, redis: RedisDep) -> CatalogueService:
-    return CatalogueService(db, redis)
+def get_catalogue_service(db: Db, request: Request) -> CatalogueService:
+    return CatalogueService(db, request.app.state.cache)
+
+
+def get_workouts_service(db: Db, request: Request) -> WorkoutsService:
+    # app.state.redis is an ArqRedis: the job queue too.
+    return WorkoutsService(db, request.app.state.redis)
+
+
+def get_heart_rate_service(db: Db, redis: RedisDep) -> HeartRateService:
+    return HeartRateService(db, redis)
+
+
+def get_imports_service(db: Db, redis: RedisDep) -> ImportsService:
+    return ImportsService(db, redis)
+
+
+def get_activity_service(db: Db, redis: RedisDep) -> ActivityService:
+    return ActivityService(db, redis)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CatalogueServiceDep = Annotated[CatalogueService, Depends(get_catalogue_service)]
 UsersServiceDep = Annotated[UsersService, Depends(get_users_service)]
 MetaServiceDep = Annotated[MetaService, Depends(get_meta_service)]
+WorkoutsServiceDep = Annotated[WorkoutsService, Depends(get_workouts_service)]
+HeartRateServiceDep = Annotated[HeartRateService, Depends(get_heart_rate_service)]
+ImportsServiceDep = Annotated[ImportsService, Depends(get_imports_service)]
+ActivityServiceDep = Annotated[ActivityService, Depends(get_activity_service)]
 
 
 def session_token(request: Request) -> str:
@@ -129,13 +155,10 @@ async def optional_user(request: Request, auth: AuthServiceDep) -> Caller | None
 OptionalUser = Annotated[Caller | None, Depends(optional_user)]
 
 
-def page_request(
-    limit: Annotated[int, Query(ge=1, le=CATALOGUE_MAX_LIMIT)] = DEFAULT_LIMIT, cursor: str | None = None
-) -> PageRequest:
-    return PageRequest(limit=limit, offset=decode_cursor(cursor) if cursor else 0)
-
-
-Page = Annotated[PageRequest, Depends(page_request)]
+# `?limit=&cursor=` on catalogue lists; the cursor is checked when the params are built.
+Page = Annotated[CatalogueParams, Depends()]
+# A catalogue id in the path (`/exercises/{exercise_id}`): the same rule as in the filters.
+PathKey = Annotated[str, Path(max_length=KEY_MAX_LENGTH, pattern=KEY_PATTERN)]
 
 
 def require_perm(area: str, action: str) -> Callable[..., Awaitable[Caller]]:
@@ -158,3 +181,8 @@ def rate_limit(bucket: str, limit: int, window_s: int) -> Callable[..., Awaitabl
         await limits.enforce(redis, f"{bucket}:{who}", limit, window_s)
 
     return check
+
+
+# ARCHITECTURE §9: sync writes (workouts, heart rate, imports, activity, the data deletions), 120 / min per
+# user, so a long offline backlog fits.
+sync_limit = Depends(rate_limit("sync", 120, 60))

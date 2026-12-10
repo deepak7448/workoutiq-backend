@@ -45,7 +45,12 @@ async def test_register_verify_gives_tokens_and_me(api: Api) -> None:
     assert body["user"]["role"] == "user"
     assert body["user"]["plan"] == "free"
     assert body["user"]["profile"]["full_name"] == "Asha"
-    assert body["user"]["settings"] == {"theme": "dark", "language": "en", "hr_to_account": False}
+    assert body["user"]["settings"] == {
+        "theme": "dark",
+        "language": "en",
+        "hr_to_account": False,
+        "activity_to_account": False,
+    }
     me = await api.client.get("/api/v1/me", headers=bearer(body["tokens"]))
     assert me.status_code == 200
     assert me.json() == body["user"]
@@ -367,25 +372,23 @@ async def test_logout_with_a_forged_token_is_401(api: Api) -> None:
     assert response.status_code == 401
 
 
-async def test_change_password_keeps_this_session_only(api: Api) -> None:
-    this_device = (await sign_up(api, EMAIL))["tokens"]
-    other_device = (await login(api.client, EMAIL)).json()["tokens"]
+async def test_change_password_gives_this_device_a_new_session(api: Api) -> None:
+    old = (await sign_up(api, EMAIL))["tokens"]
 
     response = await api.client.post(
         "/api/v1/auth/password/change",
-        headers=bearer(this_device),
+        headers=bearer(old),
         json={"current_password": PASSWORD, "new_password": "brand-new-password-1"},
     )
 
-    assert response.status_code == 204
-    keep = await api.client.post("/api/v1/auth/refresh", json={"refresh_token": this_device["refresh_token"]})
-    gone = await api.client.post(
-        "/api/v1/auth/refresh", json={"refresh_token": other_device["refresh_token"]}
-    )
-    assert keep.status_code == 200
-    assert gone.status_code == 401
-    assert (await api.client.get("/api/v1/me", headers=bearer(other_device))).status_code == 401
-    assert (await api.client.get("/api/v1/me", headers=bearer(this_device))).status_code == 200
+    assert response.status_code == 200
+    new = response.json()
+    # A stolen copy of the old tokens stops working; this device goes on with the new pair.
+    assert (await api.client.get("/api/v1/me", headers=bearer(old))).status_code == 401
+    assert (await refresh(api, old)).status_code == 401
+    assert (await api.client.get("/api/v1/me", headers=bearer(new))).status_code == 200
+    assert (await refresh(api, new)).status_code == 200
+    assert api.outbox.sent[-1].template == "verify_email"  # no "new sign-in" email for this
     assert (await login(api.client, EMAIL, "brand-new-password-1")).status_code == 200
 
 
@@ -452,7 +455,7 @@ async def test_wrong_current_password_counts_toward_the_sign_in_pause(api: Api) 
             json={"current_password": "not-my-password", "new_password": "brand-new-password-1"},
         )
     await api.app.state.redis.delete(
-        *[key async for key in api.app.state.redis.scan_iter("rl:password_change:*")]
+        *[key async for key in api.app.state.redis.scan_iter("rlw:password_change:*")]
     )
     for _ in range(5):
         await login(api.client, EMAIL, "wrong-password-here")
@@ -475,7 +478,7 @@ def client_from(api: Api, ip: str) -> AsyncClient:
 
 async def clear_login_rate_limits(api: Api) -> None:
     redis = api.app.state.redis
-    async for key in redis.scan_iter("rl:login:*"):
+    async for key in redis.scan_iter("rlw:login:*"):
         await redis.delete(key)
 
 

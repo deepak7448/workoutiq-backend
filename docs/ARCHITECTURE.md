@@ -1,6 +1,6 @@
 # workoutIQ backend: system design and architecture
 
-Status: **plan, not built.** Nothing in this folder runs yet. Date: 2026-12-10.
+Status: **phases 0–3 built (phase 3 reviews pending); the rest is plan.** Date: 2026-12-10.
 
 Companion docs: [DATA_MODEL.md](DATA_MODEL.md) (tables), [API.md](API.md) (endpoints), [BUILD_PLAN.md](BUILD_PLAN.md)
 (phases and setup), [DECISIONS.md](DECISIONS.md) (questions for you). Decisions in this file are marked
@@ -269,7 +269,7 @@ exception handlers turn AppError / HTTPException / ValidationError / anything el
 | Check limits (Redis) | verify-email and password/reset: 20 per IP per hour, 10 per email per hour and 30 per email per day (every check counts, right or wrong). |
 | No enumeration | register, resend, forgot, verify-email and password/reset take at least 0.3 s (`NO_HINT_MIN_RESPONSE_S`); the first three always answer the same 202. |
 | After reset | Every session ends at once (§6.2); the email counts as verified. A successful verify sets `email_verified_at` once. |
-| Email | Dev: the console client prints the code (worker stdout) and refuses any `ENV` but `dev`; staging/prod refuse `EMAIL_PROVIDER=console` (D-5). Tests read a fake outbox. Jobs carry the address and code, so they're enqueued with `_expires` = the code's life and kept 0 s after running; the worker sets the `arq` logger to WARNING (arq logs job arguments at INFO). |
+| Email | Sent over SMTP (§10.1). Dev: the console client prints the code (worker stdout) and refuses any `ENV` but `dev`; staging/prod refuse `EMAIL_BACKEND=console`. Tests read a fake outbox. Jobs carry the address and code, so they're enqueued with `_expires` = the code's life and kept 0 s after running; the worker sets the `arq` logger to WARNING (arq logs job arguments at INFO). |
 | Logs | Events `otp_sent`, `otp_verified`, `otp_failed`, `otp_locked`, `otp_refused` (no try left / not live) with purpose, salted user hash and request id; never the code or the email. |
 
 ### 6.2 Tokens
@@ -277,28 +277,48 @@ exception handlers turn AppError / HTTPException / ValidationError / anything el
 | Token | Form | Life | Where kept |
 |---|---|---|---|
 | Access | JWT (HS256, `kid` header so keys can rotate), claims: `iss` (`workoutiq-<env>`), `aud` (`workoutiq-api`), `typ`, `sub` (user UUID), `fam` (family id), `role`, `plan`, `iat`, `exp`, `jti`; all required on decode | 15 min | Phone: memory + secure storage. Admin: httpOnly cookie `__Host-wiq_at` |
-| Refresh | JWT with `jti` + `fam` (family id). Its SHA-256 hash is stored in `refresh_tokens`. | 30 days, sliding | Phone: secure storage (Keychain / Keystore). Admin: httpOnly cookie `wiq_rt`, path `/api/v1/auth` |
+| Refresh | JWT with `jti` + `fam` (family id). The SHA-256 of its `jti` is stored in the user's one `refresh_tokens` row. | 30 days from sign-in (not extended by refresh) | Phone: secure storage (Keychain / Keystore). Admin: httpOnly cookie `wiq_rt`, path `/api/v1/auth` |
 
-**Refresh-token rotation** (spec §27): every `POST /v1/auth/refresh` marks the old row used and issues a new pair in
-the same family (one row per issued refresh token), in one atomic `UPDATE … RETURNING`.
+**One device at a time (user decision 2026-12-10; replaces the earlier one-row-per-refresh-token design).**
+Each user has exactly one `refresh_tokens` row, `UNIQUE (user_id)`, **across clients**: signing in on the admin
+site signs the phone out and the reverse (confirmed by the user). To allow one phone and one admin session
+instead, make the key `(user_id, client)`: one line in the model and migration, plus the lookups by user.
 
-- **Grace window (user decision 2026-12-10, `REFRESH_GRACE_S` = 15):** two refreshes sent at once with the same
-  token are one person, not theft. A token first used less than 15 s ago, whose family isn't revoked, is
-  accepted again and gets its own fresh pair in the same family. `used_at` keeps the first use, so retries
-  can't stretch the window.
-- **Reuse:** a used token presented after the 15 s, or a revoked one, revokes the whole family (theft signal)
-  and the person has to sign in again (401 `token_reused`). A revoked family is never accepted, even within
-  15 s (e.g. right after logout).
+- **Sign-in (any client):** the user's `users` row is locked (`SELECT … FOR NO KEY UPDATE`), so one person's
+  sign-ins run one after the other even with no token row yet, or only a revoked one. Then the token row is read
+  and replaced in place (`INSERT … ON CONFLICT (user_id) DO UPDATE`): new `family_id`, new `token_hash`, new
+  `expires_at`, `revoked_at` NULL. If the old family was still live it goes on the Redis block with the reason
+  `replaced`, so the other device's access token stops at once, and the owner gets a **"new sign-in" email**
+  (template `new_sign_in`, queued on arq; §10.1): which client (`mobile`/`admin`) and when, no IP
+  or location, and "Not you? Reset your password". Two sign-ins racing: the second waits and replaces the first
+  (last one wins).
+- **Refresh rotation** (spec §27), one atomic `UPDATE … RETURNING` on the row, where `fam` = `family_id` and the
+  row is live. The row holds **one hash** (user decision 2026-12-10): the next token's `jti` is derived from the
+  presented one (HMAC with the signing key, `next_refresh_jti`), so the replaced token is recognised by its
+  successor:
+  - hash(token) = `token_hash` → rotate in place: `token_hash` ← hash(next), `rotated_at` ← now;
+  - **grace window (`REFRESH_GRACE_S` = 15):** hash(next(token)) = `token_hash` and `rotated_at` is under 15 s
+    old → the token the last rotation replaced (two refreshes sent at once, not theft): the same next pair again,
+    nothing changes. `rotated_at` only moves on a real rotation, so retries can't stretch the window.
+- **Refused refresh:**
+  - `fam` ≠ the row's `family_id` → 401 `session_replaced` (a newer sign-in replaced this device; not theft);
+  - the row is revoked or expired → 401 `unauthenticated` (`token_expired` when the JWT itself expired);
+  - same family but neither rule matches → theft: the row is revoked, the family blocked, 401 `token_reused`.
+- Logout revokes the row if it is still the access token's family (`fam` claim, so the phone needn't send the
+  refresh token; a replaced device signing out leaves the new one alone). Password reset and account deletion
+  revoke the row. **Password change** gives this device a new family and pair (phone: 200 `Tokens`; admin: 204
+  with new cookies) and blocks the old family, so a stolen copy of the old tokens stops too. Suspension revokes
+  the row and makes every later call return 403 `account_suspended`.
+- **Redis down while blocking:** the block (and the sign-in email) runs after the database commit; a Redis error
+  there is logged (`family_block_failed`, `email_not_queued`) and the request still succeeds. The ended family's
+  refresh already fails; only its access tokens live on, for at most their 15 minutes.
 
-Logout revokes the family of the access token
-(its `fam` claim, so the phone needn't send the refresh token). Password change revokes every other family (this
-device stays signed in); password reset and account deletion revoke all families. Suspension revokes all families and makes every later call return 403 `account_suspended`.
-
-**Instant sign-out** (user rule 2026-12-10): revoking a family also sets Redis `revoked_fam:{fam}` with a TTL of
-the access-token life, on logout, reset, password change, reuse detection and (phase 9) suspension. Every
-authenticated request checks it with one `EXISTS`, so the family's access tokens stop working at once instead of
-living out their 15 minutes. Logout accepts an expired access token (signature, issuer, audience and type are
-still checked; only `exp` is skipped), so signing out never fails because the app sat idle.
+**Instant sign-out** (user rule 2026-12-10): ending a sign-in also sets Redis `revoked_fam:{fam}` = `replaced` or
+`revoked`, with a TTL of the access-token life, on sign-in elsewhere, logout, reset, reuse detection and (phase 9)
+suspension. Every authenticated request reads it with one `GET`, so the family's access tokens stop working at
+once instead of living out their 15 minutes; `replaced` answers 401 `session_replaced`, `revoked` 401
+`unauthenticated`. Logout accepts an expired access token (signature, issuer, audience and type are still
+checked; only `exp` is skipped), so signing out never fails because the app sat idle.
 
 **Decided:** HS256 with two active keys (`JWT_KEYS` env var, JSON list of `{kid, secret}`; the **first** signs,
 all verify).
@@ -404,17 +424,29 @@ Two layers, because the PUT endpoints are also used for edits:
 1. **The database is the truth.** Sync PUTs are naturally idempotent: their identity is in the path
    (`client_uuid`, `{kind}/{id}`), backed by unique constraints. A retry can never make a copy, even if Redis is
    empty.
-2. **Redis replay cache** for every write that carries `Idempotency-Key`:
-   - key `idem:{user_id}:{method}:{route}:{Idempotency-Key}` → `{body_sha256, status, response_body}`, TTL 24 h.
-   - Same key + same body hash → the stored response is returned (no DB work).
-   - Same key + different body:
-     - on **PUT** sync endpoints this is a normal edit (same client_uuid, new content) → processed, cache replaced;
-     - on **POST** endpoints → `422 idempotency_key_reused`.
-   - While the first request is still running, a second one with the same key waits up to 5 s on a Redis lock,
-     then gets `429` with `Retry-After: 1` (the phone retries).
-3. `POST` endpoints that create records (food log, coach message, purchase verify, report) **require** the header;
-   `PUT`/`DELETE` accept it and use it only for replay. The Flutter contract sends it on every write; that is fine.
-4. DELETE deletions use the deletion's own id as the key (`SyncDeletion.id` in `sync_api.dart`).
+2. **Redis replay** of the workout sync writes (`app/api/idempotency.py`, built in phase 3, fix round 2026-12-10):
+   - **One lock per workout** (`idem-lock:{user_id}:{client_uuid}`, redis-py's `Lock`): C1, C2 and C3 of the
+     same workout run one at a time. A second one waits up to 5 s, then gets `429` with `Retry-After: 1` (the
+     phone retries).
+   - **Only a hash is stored, never a response body** (bodies are health data):
+     `idem:{user_id}:{client_uuid}:{workout|sets}` → the sha256 of the body last applied, TTL 24 h. Keys are built
+     from the parsed uuid, so `ABC…` and `abc…` are one key.
+   - Same body as last applied → the answer is **read back from the database** (C1: the `Workout`; C2: the set
+     ids) with status 200 (a repeated create existed by then). Nothing is written.
+   - Different body → processed (an edit). Every processed write forgets **both** of the workout's hashes, so after
+     a C2, an edit or a delete, an earlier body sent again is applied again rather than skipped.
+   - C5 to C9 (imports and heart rate, phase 4a) use neither the lock nor the replay cache: each is one upsert or
+     delete keyed by the path, which a repeat simply applies again, so nothing of theirs is kept in Redis.
+   - Activity (phase 4b) uses neither either: `POST /v1/activity/sync` is one bulk upsert per table keyed by
+     (person, day, metric) and (person, platform, record id), and `POST /v1/activity/goals` upserts the one
+     active goal per (metric, period), so both are safe to repeat without an `Idempotency-Key`.
+   - C3 and C4 are cheap and idempotent, so they are never replayed; C3 runs under the workout's lock and forgets
+     its hashes, C4 forgets all of the person's (`idem:{user_id}:*`). Account deletion (phase 10) must do the
+     same.
+3. `POST` endpoints that create records (food log, coach message, purchase verify, report) will **require** the
+   header and keep `{body_sha256, status}` per key; same key + different body → `422 idempotency_key_reused`
+   (first phase with such a POST). The phone sends the header on every write; the sync endpoints don't need it
+   (the identity is in the path).
 
 A DB table `idempotency_keys` is **not** needed for correctness (layer 1 covers it); it is listed in DATA_MODEL.md
 only as an optional audit if Redis loss ever matters for POSTs.
@@ -423,24 +455,32 @@ only as an optional audit if Redis loss ever matters for POSTs.
 
 ## 9. Rate limiting
 
-Redis sliding-window counters (one small Lua script in `app/services/rate_limit.py`, no extra library; refused
-hits aren't counted, so waiting `Retry-After` always works). Key = user id when signed in,
+A Redis moving window from the `limits` package (`MovingWindowRateLimiter`, `limits.aio`, user decision
+2026-12-10), wrapped by `app/services/rate_limit.py` (`enforce`, `retry_after`, `failures_reached`). It shares the
+app's Redis connection pool (`REDIS_URL`, not the cache Redis) and keeps our key names (`rl:login:{ip}:{email}`).
+The check and the hit are one Lua script, so a parallel burst can't pass the limit; refused hits aren't counted,
+so waiting `Retry-After` (from the window's reset time, at least 1 s) always works. A Redis error is raised, never
+swallowed: an unchecked limit refuses (503 `unavailable`). Key = user id when signed in,
 else client IP (uvicorn `--proxy-headers` with `--forwarded-allow-ips` set to our load balancer only). Phase 1
 keeps the limits as constants next to the code that applies them; they move to env settings if a deploy ever
 needs different numbers. Starting values:
 
 | Group | Limit |
 |---|---|
-| `POST /auth/login`, `/auth/admin/login` | 5 / min per IP+email; 20 / hour per IP. Pauses (user rule 2026-12-10, "email + network"): 10 failures for one IP+email in 1 h → 15-min pause for that IP+email; 50 failures for one email from anywhere in 1 h → 15-min pause for the email. Each further failure while the window is full restarts the pause, so continued guessing extends it. A pause still answers 401 `invalid_credentials` (no hint). Failures are counted with the same Lua script (atomic), so a pause can't be skipped by racing. Wrong current passwords on `/auth/password/change` count as failures. |
+| `POST /auth/login`, `/auth/admin/login` | 5 / min per IP+email; 20 / hour per IP. Pauses (user rule 2026-12-10, "email + network"): 10 failures for one IP+email in 1 h → 15-min pause for that IP+email; 50 failures for one email from anywhere in 1 h → 15-min pause for the email. Each further failure while the window is full restarts the pause, so continued guessing extends it. A pause still answers 401 `invalid_credentials` (no hint). Failures are counted with the same moving window (atomic), so a pause can't be skipped by racing. Wrong current passwords on `/auth/password/change` count as failures. |
 | `POST /auth/password/change` | 5 / min per user |
 | `POST /auth/register`, `/auth/password/forgot` | 5 / hour per IP, plus the code send limits in §6.1 "OTP codes" (60 s cool-down per email + purpose, 5 / hour per email, 20 / hour per IP) |
 | `POST /auth/verify-email`, `/auth/password/reset` | 20 / hour per IP, 10 / hour and 30 / day per email (phase 1: 5 / hour per IP would lock out a whole mobile-carrier NAT after a few typos; each code also dies after 5 wrong tries) |
 | Sync writes (workouts, sets, heart rate, imports, activity) | 120 / min per user (a big backlog after a long offline trip still fits) |
+| Workout writes (C1 + C2) | 50 per user in any 24 h (user decision 2026-12-10; moving window). A backlog over the cap waits for Retry-After (up to a day) |
+| Health uploads (C6 + C9 + `POST /v1/activity/sync`) | 500 per user in any 24 h (`health_day`; decided 2026-12-10, far above a first 30-day import). Counted in the service, only once the upload is valid and allowed (an activity sync: once per call, after the switch check, and only when it stores or deletes something), so a 422 or an all-rejected sync never uses it up |
+| New activity sessions | 1,000 per user in any 24 h (`activity_sessions_day`; user decision 2026-12-10). Counts only newly inserted sessions (updates are free), with the `limits` cost of that sync, checked before commit: over it → 429 + `Retry-After` and that sync stores nothing. A first multi-year import fills in over a few days |
 | Coach | 10 / min per user + daily cap (D-2) |
 | Other reads | 300 / min per user |
 | Admin | 120 / min per staff member; uploads 20 / hour |
 
 Response: `429` with `Retry-After` and error code `rate_limited`. The phone treats 429 as "retry later" (contract).
+Keys are `rlw:{bucket}:{who}`; the old limiter's `rl:*` sorted sets are simply ignored (they expire on their own).
 
 ---
 
@@ -450,7 +490,8 @@ Response: `429` with `Retry-After` and error code `rate_limited`. The phone trea
 
 - It is **async** and runs the same async SQLAlchemy code as the API (Celery is sync-first; RQ is sync only).
 - It uses **Redis**, which we already run (spec §2); no RabbitMQ.
-- It is small (one process type, cron built in) — right size for one developer.
+- It is small (cron built in) — right size for one developer. Two worker processes: `WorkerSettings` (default
+  queue) and `EmailWorkerSettings` (`make worker` starts both).
 - Trade-off: smaller community than Celery, no built-in canvas/chords. We don't need them. Jobs are written to be
   idempotent so a retry is safe.
 
@@ -458,16 +499,43 @@ Jobs:
 
 | Job | Trigger |
 |---|---|
-| `send_email` (verify code, reset, export ready) | enqueue |
+| `send_email` (verify code, reset, export ready) | enqueue, on its **own queue** `arq:email` and worker (`EmailWorkerSettings`), so a code never waits behind other jobs |
 | `process_upload` (check type by magic bytes, image size / strip EXIF / re-encode, video length via `ffprobe`, GLB mesh-name list, then mark ready) | after upload "complete" |
-| `refresh_progress_records` (PRs) and `refresh_recovery_cache` for one user | after a workout PUT/DELETE |
+| `refresh_progress_records` (PRs) and `refresh_recovery_cache` for one user | after a workout PUT/DELETE. Each change bumps `progress_rev:{user_id}` and queues a job with that number; a job that finds a newer number returns at once, so a backlog collapses to one rebuild per person. Sync writes and the rebuild take the same per-user advisory lock, so a rebuild never records a set being deleted. A failure is logged and re-raised as its type only (no values or ids) |
 | `build_data_export` (JSON + photos zip to private bucket, link valid 24 h) | `POST /v1/me/export` |
 | `purge_account` (hard delete rows + objects) | account deletion, then a daily sweep |
 | `purge_expired` (refresh tokens, email codes, staging uploads, old exports, idempotency rows) | cron, nightly |
 | `send_push` | schedule / event (phase 7, only if D-3 says so) |
 | `reconcile_subscriptions` (re-check entitlements near expiry) | cron, hourly |
-| `aggregate_activity_daily` | after `POST /v1/activity/sync` |
 | `refresh_admin_dashboard` (KPIs) | cron, every 15 min |
+
+### 10.1 Email (decided 2026-12-10: provider-neutral SMTP, D-5)
+
+- **One interface, two clients** (`app/clients/email.py`), picked once when the email worker starts
+  (`EMAIL_BACKEND`; the email worker's own startup opens no database): `ConsoleEmail` (dev default; prints the email, refuses any `ENV` but `dev`) and `SmtpEmail`
+  (`aiosmtplib`). Any provider with SMTP works (SES, Postmark, Resend, ...), so D-5 only has to pick one.
+- **Settings:** `SMTP_HOST`, `SMTP_PORT` (587), `SMTP_USERNAME` + `SMTP_PASSWORD` (both or neither),
+  `SMTP_FROM`, `SMTP_SECURITY` (`starttls` default, `tls` on port 465, `none`), `SMTP_TIMEOUT_S` (10, 1–60; port
+  1–65535). `tls` with port 587 is refused (587 is the STARTTLS port). Staging and prod refuse to start with
+  `console`, without host or sender, with `none`, or with a placeholder (`change-me`) SMTP username or password.
+  Certificates are always verified.
+- **Templates:** Jinja2 files in `app/templates/email/`: `base.html` / `base.txt` plus an `.html` and a `.txt`
+  per email (`verify_email`, `reset_password`, `new_sign_in`, `account_exists`). HTML is autoescaped and a
+  missing param fails the send (`StrictUndefined`). Rendered once per send; console prints the text part, SMTP
+  sends `multipart/alternative` (stdlib `email.message.EmailMessage`). Previews: `docs/email-previews/`
+  (`make email-previews`; a test keeps them current). A Hindi copy would be `<name>.hi.html` / `.hi.txt`.
+- **Look:** Look B light tokens with a dark-mode block (`prefers-color-scheme` + Outlook `[data-ogsc]`/`[data-ogsb]`);
+  hex values only in `base.html`'s colour block; table layout, max 600 px, inline styles; text wordmark
+  ("workout" ink, "IQ" spark), no web font; the code in a large, copyable panel. No images, links, tracking,
+  scripts or forms by default: `EMAIL_LOGO_URL` adds a logo and `APP_PUBLIC_URL` an "Open workoutIQ" button
+  (https only, never with a code or token). The English copy is interim (D-5 copy, content-curator).
+- **Failures:** a temporary failure (`aiosmtplib.SMTPException` incl. 4xx, `OSError`, `TimeoutError`) raises arq
+  `Retry` after 30 s, then 60 s (`max_tries` 3). A permanent refusal (5xx) is not retried, and neither is any other
+  error (a template bug, a bad header): it fails on the first try. Retries don't extend the job's `_expires`, so an
+  email never goes out after its code has died (10 min). No new limits: the code send limits (§6.1) cap volume.
+- **Logs:** `email_sent`, `email_failed` (error type, try), `email_rejected` (SMTP reply code), each with the
+  template only. Never the address, code, body or the server's reply text (it can quote the address); the job's
+  exception is re-raised without it.
 
 ---
 
@@ -560,12 +628,17 @@ Status codes: 400 malformed JSON · 401 · 403 · 404 · 405 · 409 · 413 · 41
   must ignore unknown fields.
 - **Pagination:** cursor-based for growing personal lists (history, meals, measurements, coach messages, audit):
   `?limit=50&cursor=<opaque>` → `{ "items": [...], "next_cursor": "…" | null }`. Keyset on
-  `(started_at DESC, id DESC)` etc., so pages stay stable while new workouts arrive. Admin tables and catalogue use
-  the same envelope with `limit` up to 500 (the admin loads its small tables in one call) and add `total`.
+  `(started_at DESC, id DESC)` etc., so pages stay stable while new workouts arrive (fastapi-pagination with
+  sqlakeyset; the cursor is a checked sqlakeyset bookmark, no COUNT). Admin tables and catalogue use the same
+  envelope with `limit` up to 500 (the admin loads its small tables in one call) and add `total`. The catalogue's
+  opaque cursor is an offset (fastapi-pagination limit/offset behind our `CataloguePage`): the catalogue only
+  changes with a new catalogue version, and a version change also changes every ETag. Both page types live in
+  `app/core/pagination.py`; a cursor the server didn't issue is 422 `field_invalid`.
 - **Search and filtering** (spec §10): exercises by `q` (name, Postgres `pg_trgm` similarity + `ILIKE`),
   `muscle`, `group`, `equipment`, `difficulty`, `category`, `type`; foods by `q`, `diet`, `category`.
 - **i18n (en / hi):** catalogue text is returned in the language from `Accept-Language` (`hi`, `hi-IN` → Hindi;
-  anything else → English). Hindi comes from the overlays `fitzone-design/data/i18n/hi_IN/*.json`, stored in an
+  anything else → English; with several languages, the supported one with the highest `q` wins;
+  `app/core/i18n.py`, matching by babel's `negotiate_locale`). Hindi comes from the overlays `fitzone-design/data/i18n/hi_IN/*.json`, stored in an
   `i18n` JSONB column per catalogue row; a missing Hindi field falls back to English. App UI copy is **not**
   served by the API (it stays in the apps). Error and message texts are copy keys, so they need no server
   translation. The admin stays English (`i18n/README.md`). The Hindi overlays are machine-written and unreviewed
@@ -642,11 +715,11 @@ What the plan provides (the legal text itself needs a lawyer; pending.md #18):
 
 | Right / duty | How |
 |---|---|
-| Notice and consent | `user_consents` stores which privacy-notice version was accepted and when (register checkbox, PLAN.md v0.4); health-data imports have their own opt-in recorded on the phone and, when synced, as `connected_health_sources.granted_types` |
+| Notice and consent | `user_consents` stores which privacy-notice version was accepted and when (register checkbox, PLAN.md v0.4). The heart-rate switch (C8) is its own consent: on appends a `heart_rate` row (notice version `HEART_RATE_NOTICE_VERSION`, time), off sets its `withdrawn_at`, in the switch's own transaction. Imports (C9): the phone's OS health permission is the consent. Activity (phase 4b, D-8 option A): the "Save activity to your account" switch is its own consent (`user_consents` kind `activity`, same on/off rules as heart rate), and what the person allowed in the health app is recorded as `connected_health_sources.granted_types`; an activity row of any other type is rejected |
 | Access / export | `POST /v1/me/export` builds the same whitelisted JSON the phone exports (sync_privacy.json `export_whitelist`, `export_fields`), plus server-only items (coach chats, subscription status). Ready link by email + in-app, 24 h |
 | Correction | Profile/goals/settings editable via `/v1/me/*` |
 | Erasure | Scoped deletes from the contract (one workout, counting data, imported workouts, heart rate) + activity imported data + account deletion |
-| Withdraw consent | Heart-rate switch off → `DELETE /v1/me/heart-rate`; disconnect a health source → `DELETE /v1/health-connections/{id}` (activity spec §7, §10.6–7) |
+| Withdraw consent | Heart-rate switch off → consent marked withdrawn + `DELETE /v1/me/heart-rate`; activity switch off → consent marked withdrawn + day totals, sessions and connections deleted (goals kept); disconnect a health source → `DELETE /v1/health-connections/{id}` (activity spec §7, §10.6–7) |
 | Grievance contact | Served in `GET /v1/meta/app-config` as `grievance_contact` (D-11) |
 | Breach handling | Runbook in phase 11 (who to notify, within what time) — needs legal confirmation |
 | Children | 18+ only, so no parental consent flow |
@@ -660,9 +733,17 @@ the store (we can't cancel it for them; the app says so). Then `purge_account` h
 (no personal data in them) and a `deletion_log` row (user id + date) so a backup restore can re-delete. Backups
 age out by their own retention (D-9).
 
+**Workout history** (user decision 2026-12-10) is kept until the person deletes it (one workout, counting data)
+or deletes the account; there is no automatic expiry.
+
 **Health-data handling:** heart-rate summaries are stored only after the person turns on "Save heart rate to your
-account" (default off, sync_privacy.json `hr_sync`). Activity data is stored only for categories the person allowed
-and only at the level D-8 decides (daily summaries recommended, activity spec §10.12 "minimise retention").
+account" (default off, sync_privacy.json `hr_sync`; D-16 decided 2026-12-10). While it is off, C6 answers 422
+`hr_sync_off`; turning it off deletes every summary in the switch's own transaction (an upload in flight holds a
+share lock on the settings row, so it finishes first and is deleted too). Summaries and imported workouts are kept
+until the person or the account deletes them; they hold only averages, never samples. Activity data (D-8 option A, phase 4b) is stored only
+while "Save activity to your account" is on, only for the types the person allowed, and only as daily totals and
+sessions (never raw records; activity spec §10.12 "minimise retention"); kept until the person or the account
+deletes it. Heart rate is never part of it (D-16 governs heart rate).
 
 ---
 
@@ -670,7 +751,7 @@ and only at the level D-8 decides (daily summaries recommended, activity spec §
 
 | Target (p95, server time) | How |
 |---|---|
-| Catalogue reads < 50 ms | Redis cache per (endpoint, language, catalogue version); `ETag` + `Cache-Control: max-age=300`; 304s. Version bumps on every admin publish |
+| Catalogue reads < 50 ms | Redis cache per (path, validated parameters, language, catalogue version), 1 h TTL; the ETag is a hash of the same, so a 304 needs one primary-key read. The key is built only from the validated filters and page in their fixed field order: unknown query parameters are ignored and can't create entries. Free-text searches (`q=`) aren't cached (they still get an ETag). No `If-None-Match: *`. The cache is its **own Redis** (`CACHE_REDIS_URL`; dev DB 3, tests DB 4): in production a separate instance with `maxmemory` + `allkeys-lru`, so evictions never touch sessions, rate limits or jobs; `Cache-Control: public, max-age=300` (`private` for a premium program body); 304s. Version bumps on every seed change and admin publish (`app/api/caching.py`, `app/services/catalogue.py`) |
 | Sync PUT < 150 ms for 40 sets | One transaction, bulk upsert of sets (`INSERT … ON CONFLICT`), PR/recovery refresh moved to the worker |
 | History page < 80 ms | Keyset pagination, index `(user_id, started_at DESC)` |
 | Admin lists < 200 ms | Indexed filters; dashboard KPIs precomputed by cron |
@@ -700,7 +781,7 @@ with kid rotation · refresh rotation with family reuse detection · cookies + C
 DB-first idempotency + Redis replay · last-write-wins · presigned uploads · one error format with copy keys ·
 cursor pagination · Hindi via overlay JSONB · `/api` base URL so the Flutter `/v1/...` paths stay as written.
 
-Open (DECISIONS.md): D-1 hosting/region · D-2 AI provider and limits · D-3 push · D-4 payments · D-5 email ·
+Open (DECISIONS.md): D-1 hosting/region · D-2 AI provider and limits · D-3 push · D-4 payments · D-5 email provider and copy (SMTP decided) ·
 D-6 reset by code or link · D-7 Google/Apple accounts · D-8 activity data level · D-9 retention · D-10 two phones ·
 D-11 grievance contact · D-12 local object store · D-13 error tracker · D-14 upload limits · D-15 field encryption ·
 D-16 heart-rate switch final · D-17 catalogue ids · D-18 user reports from the app · D-19 free vs Premium ·

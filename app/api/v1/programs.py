@@ -3,7 +3,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request, Response
 
 from app.api.caching import catalog_response
-from app.api.deps import CatalogueServiceDep, OptionalUser, Page, rate_limit
+from app.api.deps import CatalogueServiceDep, OptionalUser, Page, PathKey, rate_limit
+from app.core.pagination import CataloguePage
 from app.schemas import catalogue as out
 
 router = APIRouter(
@@ -11,7 +12,7 @@ router = APIRouter(
 )
 
 
-@router.get("", response_model=out.Page[out.ProgramCard])
+@router.get("", response_model=CataloguePage[out.ProgramCard])
 async def programs(
     request: Request,
     catalogue: CatalogueServiceDep,
@@ -19,12 +20,17 @@ async def programs(
     page: Page,
 ) -> Response:
     """Premium programs are listed for everyone, marked `access: premium`."""
-    return await catalog_response(request, catalogue, lambda lang: catalogue.programs(filters, page, lang))
+    return await catalog_response(
+        request,
+        catalogue,
+        lambda lang: catalogue.programs(filters, page, lang),
+        (filters, page.limit, page.offset),
+    )
 
 
 @router.get("/{program_id}", response_model=out.Program)
 async def program(
-    program_id: str, request: Request, catalogue: CatalogueServiceDep, caller: OptionalUser
+    program_id: PathKey, request: Request, catalogue: CatalogueServiceDep, caller: OptionalUser
 ) -> Response:
     premium = await catalogue.check_program_access(program_id, caller)
     return await catalog_response(

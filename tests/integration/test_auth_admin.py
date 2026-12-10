@@ -133,6 +133,23 @@ async def test_admin_logout_clears_cookies(api: Api) -> None:
     assert refresh.status_code == 401
 
 
+async def test_admin_password_change_sets_new_cookies(api: Api) -> None:
+    await make_staff(api)
+    signed_in = await admin_login(api)
+    old = cookie_header(signed_in) | {"X-CSRF-Token": csrf_of(signed_in)}
+
+    changed = await api.client.post(
+        "/api/v1/auth/password/change",
+        headers=old,
+        json={"current_password": PASSWORD, "new_password": "brand-new-password-1"},
+    )
+
+    assert changed.status_code == 204
+    assert {ACCESS_COOKIE, REFRESH_COOKIE, CSRF_COOKIE} <= cookies_of(changed).keys()
+    assert (await api.client.get("/api/v1/me", headers=old)).status_code == 401
+    assert (await api.client.get("/api/v1/me", headers=cookie_header(changed))).status_code == 200
+
+
 @pytest.mark.parametrize(("role", "status"), [("admin", 200), ("support", 403), (None, 403)])
 async def test_require_perm_follows_the_matrix(api: Api, role: str | None, status: int) -> None:
     async def probe() -> dict[str, bool]:

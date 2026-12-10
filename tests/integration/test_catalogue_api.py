@@ -263,6 +263,61 @@ async def test_etag_gives_304_until_the_catalogue_changes(catalog_api: Api, seed
     assert after.headers["ETag"] != etag
 
 
+async def test_unknown_query_parameters_make_no_new_cache_entries(catalog_api: Api) -> None:
+    cache = catalog_api.app.state.cache
+    first = await catalog_api.client.get("/api/v1/exercises?junk=1")
+    entries = await cache.dbsize()
+    second = await catalog_api.client.get("/api/v1/exercises?junk=2")
+    plain = await catalog_api.client.get("/api/v1/exercises")
+
+    assert first.headers["ETag"] == second.headers["ETag"] == plain.headers["ETag"]
+    assert await cache.dbsize() == entries == 1
+
+
+async def test_free_text_searches_are_not_cached(catalog_api: Api) -> None:
+    response = await catalog_api.client.get("/api/v1/exercises/search", params={"q": "bench"})
+
+    assert response.status_code == 200
+    assert "ETag" in response.headers  # a repeat can still get its 304
+    assert await catalog_api.app.state.cache.dbsize() == 0
+
+
+async def test_if_none_match_star_is_not_a_match(catalog_api: Api) -> None:
+    star = {"If-None-Match": "*"}
+    missing = await catalog_api.client.get("/api/v1/exercises/no_such_exercise", headers=star)
+    present = await catalog_api.client.get("/api/v1/exercises/plank", headers=star)
+
+    assert missing.status_code == 404
+    assert present.status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("path", "params", "field"),
+    [
+        ("/api/v1/exercises", {"q": "bench\x00press"}, "q"),
+        ("/api/v1/exercises/search", {"q": "\x00"}, "q"),
+        ("/api/v1/exercises", {"muscle": "a" * 65}, "muscle"),
+        ("/api/v1/exercises", {"equipment": "Bar Bell"}, "equipment"),
+        ("/api/v1/programs", {"level": "x" * 65}, "level"),
+        ("/api/v1/nutrition/foods", {"category": "grain\x00"}, "category"),
+        ("/api/v1/exercises", {"cursor": "o:999999999999"}, "cursor"),
+    ],
+)
+async def test_bad_catalogue_parameters_are_422(
+    catalog_api: Api, path: str, params: dict[str, str], field: str
+) -> None:
+    response = await catalog_api.client.get(path, params=params)
+
+    assert response.status_code == 422
+    assert field in response.json()["error"]["fields"]
+
+
+async def test_a_nul_in_a_catalogue_id_is_422_not_a_server_error(catalog_api: Api) -> None:
+    response = await catalog_api.client.get("/api/v1/exercises/plank%00")
+
+    assert response.status_code == 422
+
+
 async def test_catalog_meta(catalog_api: Api) -> None:
     body = await get(catalog_api, "/api/v1/meta/catalog")
 
@@ -296,6 +351,12 @@ async def test_a_premium_program_body_needs_premium(catalog_api: Api) -> None:
 
     assert (anonymous.status_code, error_code(anonymous)) == (401, "unauthenticated")
     assert (free_member.status_code, error_code(free_member)) == (403, "premium_required")
+
+
+async def test_a_premium_body_needs_premium_even_with_an_etag(catalog_api: Api) -> None:
+    response = await catalog_api.client.get("/api/v1/programs/ppl_6day", headers={"If-None-Match": '"any"'})
+
+    assert (response.status_code, error_code(response)) == (401, "unauthenticated")
 
 
 async def test_a_premium_body_is_never_shared_cached(

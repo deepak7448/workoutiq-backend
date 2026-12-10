@@ -1,0 +1,10 @@
+{#- Plain-text layout: the same words as base.html. -#}
+{% block content %}{% endblock %}
+
+--
+You're receiving this because someone used this address with workoutIQ.
+{{ footer_note }}
+{% if app_url %}
+Open workoutIQ: {{ app_url }}
+{% endif %}
+© workoutIQ

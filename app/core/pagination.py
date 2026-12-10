@@ -1,39 +1,144 @@
-"""Catalogue lists: `?limit=&cursor=` → `{items, next_cursor, total}` (ARCHITECTURE §14).
+"""Paged lists with fastapi-pagination, in our documented shape (ARCHITECTURE §14, API.md §1):
+`?limit=&cursor=` → `{items, next_cursor}` (+ `total` on the catalogue).
 
-The catalogue is small and only changes with a new catalogue version (which changes every ETag), so the
-opaque cursor is an offset; growing personal lists (phase 3) use keyset cursors instead."""
+- Growing personal lists (history): keyset pages (fastapi-pagination's cursor flow on sqlakeyset), no COUNT.
+- The catalogue: small, and only changes with a new catalogue version (which changes every ETag), so
+  limit/offset with a total; its opaque cursor carries the offset.
+
+A bad cursor is a 422 on the `cursor` field, never a 500: everything taken from it is checked here.
+"""
 
 import base64
 import binascii
-from dataclasses import dataclass
+import re
+import uuid
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Any, Self
+
+from fastapi import Query
+from fastapi_pagination.bases import AbstractPage, AbstractParams, CursorRawParams, RawParams
+from fastapi_pagination.types import Cursor
+from pydantic import BaseModel, PrivateAttr, model_validator
+from pydantic_core import PydanticCustomError
+from sqlakeyset import BadBookmark, unserialize_bookmark
 
 from app.core.errors import field_error
+from app.core.instants import check_instant
 from app.core.messages import FieldError
 
 DEFAULT_LIMIT = 50
 CATALOGUE_MAX_LIMIT = 500
+PERSONAL_MAX_LIMIT = 200
+# Real cursors are far shorter; this keeps a junk one from being decoded at all.
+CURSOR_MAX_LENGTH = 200
 
 
-@dataclass(frozen=True)
-class PageRequest:
-    limit: int = DEFAULT_LIMIT
-    offset: int = 0
-
-    def next_cursor(self, total: int) -> str | None:
-        next_offset = self.offset + self.limit
-        return encode_cursor(next_offset) if next_offset < total else None
+def bad_cursor() -> Exception:
+    return field_error("cursor", FieldError.FIELD_INVALID)
 
 
-def encode_cursor(offset: int) -> str:
-    return base64.urlsafe_b64encode(f"o:{offset}".encode()).decode().rstrip("=")
+def to_text(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
 
 
-def decode_cursor(cursor: str) -> int:
+def from_text(cursor: str) -> str:
     try:
-        text = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
-        prefix, _, offset = text.partition(":")
-        if prefix == "o" and offset.isdigit():
-            return int(offset)
+        return base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
     except (binascii.Error, UnicodeDecodeError):
-        pass
-    raise field_error("cursor", FieldError.FIELD_INVALID)
+        raise bad_cursor() from None
+
+
+# --- the catalogue: limit/offset ---
+
+
+def encode_offset(offset: int) -> str:
+    return to_text(f"o:{offset}".encode())
+
+
+def decode_offset(cursor: str) -> int:
+    prefix, _, offset = from_text(cursor).partition(":")
+    # ASCII digits only (`isdigit` also takes "²"), and few enough that no query can be asked to skip
+    # billions of rows.
+    if prefix == "o" and re.fullmatch(r"[0-9]{1,7}", offset):
+        return int(offset)
+    raise bad_cursor()
+
+
+class CatalogueParams(BaseModel, AbstractParams):
+    limit: int = Query(DEFAULT_LIMIT, ge=1, le=CATALOGUE_MAX_LIMIT)
+    cursor: str | None = Query(None, max_length=CURSOR_MAX_LENGTH)
+    # Not a query parameter: the checked offset, also what the ETag uses (so equal pages share one).
+    _offset: int = PrivateAttr(0)
+
+    @model_validator(mode="after")
+    def read_cursor(self) -> Self:
+        self._offset = decode_offset(self.cursor) if self.cursor else 0
+        return self
+
+    @property
+    def offset(self) -> int:
+        return self._offset
+
+    def to_raw_params(self) -> RawParams:
+        return RawParams(limit=self.limit, offset=self.offset)
+
+
+class CataloguePage[T](AbstractPage[T]):
+    items: Sequence[T]
+    next_cursor: str | None
+    total: int
+
+    __params_type__ = CatalogueParams
+
+    @classmethod
+    def create(cls, items: Sequence[T], params: AbstractParams, **kwargs: Any) -> Self:
+        assert isinstance(params, CatalogueParams)  # noqa: S101  (set by __params_type__)
+        total: int = kwargs["total"]
+        next_offset = params.offset + params.limit
+        return cls(
+            items=items, next_cursor=encode_offset(next_offset) if next_offset < total else None, total=total
+        )
+
+
+# --- personal lists: keyset on (time, id), newest first ---
+
+
+def check_bookmark(bookmark: str) -> str:
+    """sqlakeyset's bookmark (">" + the last row's sort values). Only (aware time, uuid) pairs get to the
+    query, so a crafted one can't send another type to the database."""
+    try:
+        marker = unserialize_bookmark(bookmark)
+    except BadBookmark:
+        raise bad_cursor() from None
+    match marker.place:
+        case (datetime() as at, uuid.UUID()) if at.tzinfo is not None and not marker.backwards:
+            try:
+                check_instant(at)  # a crafted far-off time would overflow in the database driver
+            except PydanticCustomError:
+                raise bad_cursor() from None
+            return bookmark
+    raise bad_cursor()
+
+
+class KeysetParams(BaseModel, AbstractParams):
+    limit: int = Query(DEFAULT_LIMIT, ge=1, le=PERSONAL_MAX_LIMIT)
+    cursor: str | None = Query(None, max_length=CURSOR_MAX_LENGTH)
+
+    def to_raw_params(self) -> CursorRawParams:
+        bookmark = check_bookmark(from_text(self.cursor)) if self.cursor else None
+        return CursorRawParams(cursor=bookmark, size=self.limit, include_total=False)
+
+
+class KeysetPage[T](AbstractPage[T]):
+    items: Sequence[T]
+    next_cursor: str | None
+
+    __params_type__ = KeysetParams
+
+    @classmethod
+    def create(
+        cls, items: Sequence[T], params: AbstractParams, *, next_: Cursor | None = None, **_: Any
+    ) -> Self:
+        next_cursor = to_text(next_.encode() if isinstance(next_, str) else next_) if next_ else None
+        return cls(items=items, next_cursor=next_cursor)

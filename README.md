@@ -5,8 +5,8 @@ the admin API, and data export / deletion.
 
 **Status: Phase 1 (core and auth) built.** Register / verify (email code) / sign-in / refresh rotation / sign-out,
 password reset and change, staff cookie sign-in with CSRF, RBAC from `admin_demo.json`, `/api/v1/me`, app config,
-one error format, request ids, access logs without secrets, rate limits. Email is a dev-only console client until
-DECISIONS D-5. The phone (`../workoutiq-mobile/`) still runs without a server (`NoServerSyncApi`) and the admin
+one error format, request ids, access logs without secrets, rate limits. Email goes out over SMTP
+(provider still open, DECISIONS D-5); dev prints it to the console by default. The phone (`../workoutiq-mobile/`) still runs without a server (`NoServerSyncApi`) and the admin
 (`../workoutiq-admin/`) on sample data.
 
 ## Run locally
@@ -29,7 +29,16 @@ make check              # ruff + mypy + pytest (tests use workoutiq_test and Red
 make dev                # http://localhost:8000/readyz (API docs at /docs)
 make worker             # in a second terminal: sends queued email; dev prints sign-up codes here
 make messages           # after editing app/core/messages.py: rewrites docs/messages.md
+make email-previews     # after editing app/templates/email/: rewrites docs/email-previews/*.html
 uv run python -m scripts.create_staff --email you@example.com --role admin   # first admin; prompts for a password
+```
+
+To see real emails instead of the console print, run a local SMTP server and point the worker at it:
+
+```bash
+uv run python -m aiosmtpd -n -l localhost:1025    # prints every email it receives
+EMAIL_BACKEND=smtp SMTP_HOST=localhost SMTP_PORT=1025 SMTP_SECURITY=none \
+  SMTP_FROM="workoutIQ <no-reply@example.com>" make worker
 ```
 
 ## Stack (fixed by the master spec §2)

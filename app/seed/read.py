@@ -14,16 +14,24 @@ from app.seed.report import SeedError
 from app.seed.schemas import (
     AnatomyModelIn,
     DemoFile,
+    EquipmentHindi,
     EquipmentIn,
+    ExerciseHindi,
     ExerciseIn,
     ExerciseMuscleIn,
     FeaturedItemIn,
+    FoodHindi,
     FoodIn,
+    MealPlanHindi,
     MealPlanIn,
+    MuscleGroupHindi,
     MuscleGroupIn,
+    MuscleHindi,
     MuscleIn,
     PriceIn,
+    ProgramHindi,
     ProgramIn,
+    WorkoutCategoryHindi,
     WorkoutCategoryIn,
 )
 
@@ -68,6 +76,11 @@ def read_seed(seed_dir: Path) -> SeedData:
     def load(name: str) -> Any:
         return read_seed_json(seed_dir, name)
 
+    def overlay(name: str, items: list[dict[str, Any]], model: type[BaseModel]) -> Overlay:
+        """Checked like the English rows; the loader reads the raw rows."""
+        rows(f"{HINDI_DIR}/{name}.json", items, model)
+        return by_id(items)
+
     foods_file = load("foods.json")
     subscription_plans = load("subscription.json")["plans"]
     if any(plan.get("prices") and plan["id"] != "premium" for plan in subscription_plans):
@@ -97,14 +110,18 @@ def read_seed(seed_dir: Path) -> SeedData:
         ),
         demo=demo[0],
         hindi={
-            "muscle_groups": by_id(load(f"{HINDI_DIR}/muscle_groups.json")),
-            "muscles": by_id(load(f"{HINDI_DIR}/muscles.json")),
-            "equipment": by_id(load(f"{HINDI_DIR}/equipment.json")),
-            "workout_categories": by_id(load(f"{HINDI_DIR}/workout_categories.json")),
-            "exercises": by_id(load(f"{HINDI_DIR}/exercises.json")),
-            "programs": by_id(load(f"{HINDI_DIR}/programs.json")["programs"]),
-            "foods": by_id(hindi_foods["foods"]),
-            "meal_plans": by_id(hindi_foods["meal_plans"]["plans"]),
+            "muscle_groups": overlay(
+                "muscle_groups", load(f"{HINDI_DIR}/muscle_groups.json"), MuscleGroupHindi
+            ),
+            "muscles": overlay("muscles", load(f"{HINDI_DIR}/muscles.json"), MuscleHindi),
+            "equipment": overlay("equipment", load(f"{HINDI_DIR}/equipment.json"), EquipmentHindi),
+            "workout_categories": overlay(
+                "workout_categories", load(f"{HINDI_DIR}/workout_categories.json"), WorkoutCategoryHindi
+            ),
+            "exercises": overlay("exercises", load(f"{HINDI_DIR}/exercises.json"), ExerciseHindi),
+            "programs": overlay("programs", load(f"{HINDI_DIR}/programs.json")["programs"], ProgramHindi),
+            "foods": overlay("foods", hindi_foods["foods"], FoodHindi),
+            "meal_plans": overlay("foods meal_plans", hindi_foods["meal_plans"]["plans"], MealPlanHindi),
         },
     )
     if not problems:
@@ -115,7 +132,8 @@ def read_seed(seed_dir: Path) -> SeedData:
 
 
 def by_id(items: list[dict[str, Any]]) -> Overlay:
-    return {item["id"]: item for item in items}
+    # A row without an id was already reported by the check.
+    return {item["id"]: item for item in items if isinstance(item, dict) and "id" in item}
 
 
 def duplicates(file: str, ids: Iterable[str]) -> list[str]:
@@ -222,9 +240,28 @@ def check_overlays(data: SeedData) -> list[str]:
         "foods": {row.id for row in data.foods},
         "meal_plans": {row.id for row in data.meal_plans},
     }
-    return [
+    problems = [
         f"{HINDI_DIR}/{name}.json[{key}]: no such id in the English file"
         for name, overlay in data.hindi.items()
         for key in overlay
         if key not in known[name]
     ]
+    programs = f"{HINDI_DIR}/programs.json"
+    for program in data.programs:
+        routines = {routine.id: routine for routine in program.routines}
+        for routine in data.hindi["programs"].get(program.id, {}).get("routines") or []:
+            problems += unknown(programs, program.id, "routines.id", routine["id"], set(routines))
+            steps = (
+                {step.exercise_id for step in routines[routine["id"]].exercises}
+                if routine["id"] in routines
+                else set()
+            )
+            for step in routine.get("exercises") or []:
+                problems += unknown(
+                    programs, routine["id"], "exercises.exercise_id", step["exercise_id"], steps
+                )
+    for food in data.foods:
+        portions = {portion.id for portion in food.portions}
+        for portion in data.hindi["foods"].get(food.id, {}).get("portions") or []:
+            problems += unknown(f"{HINDI_DIR}/foods.json", food.id, "portions.id", portion["id"], portions)
+    return problems

@@ -1,4 +1,4 @@
-"""Every Phase 1 error answers with the one body (API.md §2, ARCHITECTURE §12) and the status the apps map:
+"""Every error answers with the one body (API.md §2, ARCHITECTURE §12) and the status the apps map:
 phone 401 → signed out, 403 `account_suspended` → signed out, 413 / 422 → invalid, 429 / 5xx → retry
 (API.md §4.6); admin `fields` = `{path: {key, params}}` (workoutiq-admin src/shared/lib/api/errors.ts)."""
 
@@ -142,11 +142,36 @@ async def rate_limited(api: Api) -> Response:
     return await api.client.post("/api/v1/auth/verify-email/resend", json={"email": EMAIL})
 
 
-async def premium_required(api: Api) -> Response:
+async def load_seed(api: Api) -> None:
     async with api.app.state.engine.begin() as conn:
         await load_catalogue(conn, read_seed(api.app.state.settings.seed_data_dir))
+
+
+async def premium_required(api: Api) -> Response:
+    await load_seed(api)
     tokens = (await sign_up(api, EMAIL))["tokens"]
     return await api.client.get("/api/v1/programs/ppl_6day", headers=bearer(tokens))
+
+
+async def premium_signed_out(api: Api) -> Response:
+    # API.md §7: a premium body without a token asks the phone to sign in, not to upgrade.
+    await load_seed(api)
+    return await api.client.get("/api/v1/programs/ppl_6day")
+
+
+async def session_replaced(api: Api) -> Response:
+    first_device = (await sign_up(api, EMAIL))["tokens"]
+    await login(api.client, EMAIL)  # the second device replaces the first
+    return await api.client.post(
+        "/api/v1/auth/refresh", json={"refresh_token": first_device["refresh_token"]}
+    )
+
+
+async def session_replaced_on_a_call(api: Api) -> Response:
+    # API.md §4.6 item 5: also from any authenticated call, not only from refresh.
+    first_device = (await sign_up(api, EMAIL))["tokens"]
+    await login(api.client, EMAIL)
+    return await api.client.get("/api/v1/me", headers=bearer(first_device))
 
 
 CASES: list[tuple[int, str, Callable[[Api], Awaitable[Response]]]] = [
@@ -154,6 +179,9 @@ CASES: list[tuple[int, str, Callable[[Api], Awaitable[Response]]]] = [
     (401, "unauthenticated", unauthenticated),
     (401, "token_expired", token_expired),
     (401, "token_reused", token_reused),
+    (401, "session_replaced", session_replaced),
+    (401, "session_replaced", session_replaced_on_a_call),
+    (401, "unauthenticated", premium_signed_out),
     (401, "invalid_credentials", invalid_credentials),
     # No password exists before the code screen, so this looks exactly like a wrong password (API.md §3).
     (401, "invalid_credentials", unfinished_sign_up),

@@ -1,0 +1,71 @@
+{
+  "id": "w_2026_12_08_1",
+  "client_uuid": "7b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d01",
+  "routine_id": "ul_upper_a",
+  "name": "Upper A",
+  "started_at": "2026-11-08T18:30:00+05:30",
+  "duration_s": 3840,
+  "notes": null,
+  "exercises": [
+    {
+      "exercise_id": "flat_bench_press",
+      "sets": [
+        {
+          "client_uuid": "1b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d01",
+          "kg": 60.0,
+          "reps": 8,
+          "done": true,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        },
+        {
+          "client_uuid": "1b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d02",
+          "kg": 62.5,
+          "reps": 8,
+          "done": true,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        },
+        {
+          "client_uuid": "1b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d03",
+          "kg": 62.5,
+          "reps": 6,
+          "done": true,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        }
+      ]
+    },
+    {
+      "exercise_id": "dumbbell_row",
+      "sets": [
+        {
+          "client_uuid": "1b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d04",
+          "kg": 22.5,
+          "reps": 10,
+          "done": true,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        },
+        {
+          "client_uuid": "1b0c2f1e-3a4d-4b5c-8d6e-0f1a2b3c4d05",
+          "kg": 22.5,
+          "reps": 10,
+          "done": true,
+          "method": "manual",
+          "confidence": null,
+          "corrected": false,
+          "auto_reps": null
+        }
+      ]
+    }
+  ]
+}

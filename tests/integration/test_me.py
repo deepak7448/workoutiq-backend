@@ -55,7 +55,12 @@ async def test_settings_partial_update(api: Api) -> None:
     response = await api.client.put("/api/v1/me/settings", headers=headers, json={"hr_to_account": True})
 
     assert response.status_code == 200
-    assert response.json() == {"theme": "dark", "language": "en", "hr_to_account": True}
+    assert response.json() == {
+        "theme": "dark",
+        "language": "en",
+        "hr_to_account": True,
+        "activity_to_account": False,
+    }
 
 
 async def test_consents_are_the_callers_own(api: Api) -> None:

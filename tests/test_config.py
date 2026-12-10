@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from app.clients.email import ConsoleEmailClient
+from app.clients.email import ConsoleEmail
 from app.core.config import Settings
 
 REAL_LOOKING_KEYS = '[{"kid":"k1","secret":"fake-test-secret-that-is-long-enough-0123456789"}]'
@@ -14,6 +14,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     """A complete, valid environment; each test removes or changes one thing."""
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db")
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/2")
+    monkeypatch.setenv("CACHE_REDIS_URL", "redis://localhost:6379/4")
     monkeypatch.setenv("JWT_KEYS", REAL_LOOKING_KEYS)
     monkeypatch.setenv("OTP_PEPPER", REAL_LOOKING_SECRET)
     monkeypatch.setenv("LOG_HASH_SALT", REAL_LOOKING_SECRET)
@@ -109,14 +110,109 @@ def test_placeholder_pepper_or_salt_refused_in_prod(env: pytest.MonkeyPatch, nam
         load()
 
 
-def test_console_email_refused_in_prod(env: pytest.MonkeyPatch) -> None:
-    # Real keys pass; only the missing email provider (DECISIONS D-5) stops prod today.
-    env.setenv("ENV", "prod")
+def smtp(env: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    env.setenv("EMAIL_BACKEND", "smtp")
+    env.setenv("SMTP_HOST", "smtp.example.com")
+    env.setenv("SMTP_FROM", "workoutIQ <no-reply@example.com>")
+    return env
 
-    with pytest.raises(ValidationError, match="EMAIL_PROVIDER=console"):
+
+@pytest.mark.parametrize("stage", ["staging", "prod"])
+def test_console_email_refused_online(env: pytest.MonkeyPatch, stage: str) -> None:
+    env.setenv("ENV", stage)
+
+    with pytest.raises(ValidationError, match="EMAIL_BACKEND=console"):
         load()
 
 
-def test_console_email_client_refuses_outside_dev() -> None:
+def test_prod_starts_with_smtp(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("ENV", "prod")
+
+    settings = load()
+
+    assert settings.smtp_security == "starttls"
+    assert settings.smtp_port == 587
+
+
+@pytest.mark.parametrize("missing", ["SMTP_HOST", "SMTP_FROM"])
+def test_smtp_needs_host_and_sender(env: pytest.MonkeyPatch, missing: str) -> None:
+    smtp(env).delenv(missing)
+
+    with pytest.raises(ValidationError, match="SMTP_HOST and SMTP_FROM"):
+        load()
+
+
+@pytest.mark.parametrize("only", ["SMTP_USERNAME", "SMTP_PASSWORD"])
+def test_smtp_login_needs_both_halves(env: pytest.MonkeyPatch, only: str) -> None:
+    smtp(env).setenv(only, "fake-test-value")
+
+    with pytest.raises(ValidationError, match="together"):
+        load()
+
+
+def test_plain_text_smtp_refused_in_prod(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("ENV", "prod")
+    env.setenv("SMTP_SECURITY", "none")
+
+    with pytest.raises(ValidationError, match="SMTP_SECURITY=none"):
+        load()
+
+
+def test_dev_may_use_smtp_in_plain_text(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("SMTP_SECURITY", "none")
+
+    assert load().email_backend == "smtp"
+
+
+def test_console_email_client_refuses_outside_dev(env: pytest.MonkeyPatch) -> None:
     with pytest.raises(RuntimeError, match="ENV=dev"):
-        ConsoleEmailClient("staging")
+        ConsoleEmail(load().model_copy(update={"env": "staging"}))
+
+
+@pytest.mark.parametrize("name", ["APP_PUBLIC_URL", "EMAIL_LOGO_URL"])
+def test_email_links_must_be_https(env: pytest.MonkeyPatch, name: str) -> None:
+    env.setenv(name, "http://app.example.com")
+
+    with pytest.raises(ValidationError, match="https://"):
+        load()
+
+
+def test_email_links_are_off_by_default(env: pytest.MonkeyPatch) -> None:
+    env.setenv("APP_PUBLIC_URL", "")
+
+    settings = load()
+
+    assert settings.app_public_url is None
+    assert settings.email_logo_url is None
+
+
+@pytest.mark.parametrize("name", ["SMTP_USERNAME", "SMTP_PASSWORD"])
+def test_placeholder_smtp_login_refused_in_prod(env: pytest.MonkeyPatch, name: str) -> None:
+    smtp(env).setenv("ENV", "prod")
+    env.setenv("SMTP_USERNAME", "fake-test-user")
+    env.setenv("SMTP_PASSWORD", "fake-test-password")
+    env.setenv(name, "change-me")
+
+    with pytest.raises(ValidationError, match="placeholder"):
+        load()
+
+
+def test_tls_on_the_starttls_port_is_refused(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("SMTP_SECURITY", "tls")
+
+    with pytest.raises(ValidationError, match="465"):
+        load()
+
+    env.setenv("SMTP_PORT", "465")
+    assert load().smtp_port == 465
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("SMTP_PORT", "0"), ("SMTP_PORT", "65536"), ("SMTP_TIMEOUT_S", "0.5"), ("SMTP_TIMEOUT_S", "61")],
+)
+def test_smtp_port_and_timeout_are_bounded(env: pytest.MonkeyPatch, name: str, value: str) -> None:
+    smtp(env).setenv(name, value)
+
+    with pytest.raises(ValidationError, match=name.lower()):
+        load()

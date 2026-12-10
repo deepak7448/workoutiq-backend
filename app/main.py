@@ -9,10 +9,11 @@ from arq.connections import ArqRedis
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from redis.asyncio import Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.api.v1 import MAX_JSON_BODY_BYTES, api_router
+from app.api.v1 import MAX_JSON_BODY_BYTES, api_router, workouts
 from app.clients.email import QueuedEmailClient
 from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
@@ -45,9 +46,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         # One Redis client for rate limits and the job queue (ArqRedis is a redis.asyncio.Redis).
         app.state.redis = ArqRedis.from_url(settings.redis_url)
         app.state.email = QueuedEmailClient(app.state.redis, expires=CODE_TTL)
+        # Catalogue responses live in their own Redis DB (an LRU cache in production), away from auth keys.
+        app.state.cache = Redis.from_url(settings.cache_redis_url)
         structlog.get_logger().info("app_started", env=settings.env)
         yield
         await app.state.redis.aclose()
+        await app.state.cache.aclose()
         await app.state.engine.dispose()
 
     # The API description and /docs exist only on a developer's machine.
@@ -65,7 +69,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
     # The last one added runs first. Outermost first: request id, security headers, CORS, access log, body
     # limit (ARCHITECTURE §5).
-    app.add_middleware(ContentLengthLimitMiddleware, max_bytes=MAX_JSON_BODY_BYTES)
+    app.add_middleware(
+        ContentLengthLimitMiddleware,
+        max_bytes=MAX_JSON_BODY_BYTES,
+        prefix_limits={workouts.SYNC_PREFIX: workouts.SYNC_MAX_BODY_BYTES},
+    )
     app.add_middleware(AccessLogMiddleware, log_hash_salt=settings.log_hash_salt)
     app.add_middleware(
         CORSMiddleware,

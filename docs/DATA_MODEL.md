@@ -1,7 +1,11 @@
 # workoutIQ backend: data model
 
-Status: **§1 and the `audit_logs` / `app_config` tables of §14 are built (phase 1, migration `0001`); the rest is
-plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-10.
+Status: **§1 and the `audit_logs` / `app_config` tables of §14 are built (phase 1, migration `0001`); §2, §3
+(without `favorite_exercises`), the catalogue half of §8, `subscription_products`, `featured_items` and
+`profiles.active_plan_id` are built (phase 2, migration `0002`); §4 except `heart_rate_summaries`, and
+`recovery_logs` (empty until phase 5) are built (phase 3, migration `0003`); `heart_rate_summaries`, §5 and the
+import branch of `workout_history` are built (phase 4a, migration `0004`); §6 `connected_health_sources` and §7
+are built (phase 4b, migration `0005`, D-8 option A); the rest is plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-10.
 
 Spec §22 lists 31 tables; all 31 are here under the same names (marked **§22**). Tables the other sources need are
 marked with their source. Table and column names here are the ones used in [API.md](API.md) and
@@ -17,7 +21,7 @@ marked with their source. Table and column names here are the ones used in [API.
 | Timestamps | `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()` (set on update by the ORM). Shown below only when a table differs. |
 | Foreign keys | Always declared. `ON DELETE CASCADE` from a user to their private rows; `RESTRICT` from personal data to catalogue rows (an exercise in someone's history can't be hard-deleted, see §15). |
 | Enums | `text` + `CHECK (col IN (…))`, not Postgres enum types: adding a value is a one-line migration. |
-| Catalogue ids | Catalogue rows have a UUID `id` **and** a `key text UNIQUE NOT NULL CHECK (key ~ '^[a-z0-9_]+$')` holding the id from `fitzone-design/data` (`flat_bench_press`, `pectoralis_major_clavicular`). The API shows `key` as the public `id`, because the phone, the admin and the 3D mesh names all use these ids today (AGENTS.md "Muscle IDs … One ID per structure, everywhere"). Foreign keys use the UUID. **Confirm: D-17.** |
+| Catalogue ids | Catalogue rows have a UUID `id` **and** a `key text UNIQUE NOT NULL CHECK (key ~ '^[a-z0-9_]+$')` holding the id from `fitzone-design/data` (`flat_bench_press`, `pectoralis_major_clavicular`). The API shows `key` as the public `id`, because the phone, the admin and the 3D mesh names all use these ids today (AGENTS.md "Muscle IDs … One ID per structure, everywhere"). Foreign keys use the UUID. **D-17: default taken in phase 2.** |
 | Translations | Catalogue rows have `i18n jsonb NOT NULL DEFAULT '{}'` shaped `{"hi": {"name": "…", "description": "…"}}` from `data/i18n/hi_IN/*.json`. |
 | Owner | Private rows have `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE` and an index starting with `user_id`. |
 | Extensions | `pgcrypto` (gen_random_uuid), `citext` (emails), `pg_trgm` (search), `btree_gist` (no-overlap featured dates). |
@@ -59,17 +63,19 @@ Staff roles only (everyone is a `user` without a row).
 | subject | text(255) | the provider's stable user id (`sub`) |
 UNIQUE (provider, subject); index (user_id).
 
-### `refresh_tokens` (spec §27 rotation; one row per issued refresh token)
+### `refresh_tokens` (spec §27 rotation; **one row per user**, one device at a time — ARCHITECTURE §6.2)
 | Column | Type | Notes |
 |---|---|---|
-| user_id | uuid FK CASCADE | |
-| family_id | uuid NOT NULL | all rotations of one sign-in (the `fam` claim) |
-| jti_hash | bytea UNIQUE NOT NULL | SHA-256 of the token id; the token itself is never stored |
-| client | text | CHECK in (`mobile`, `admin`) |
-| expires_at | ts NOT NULL | |
-| used_at | ts NULL | first rotation; the token is still accepted for 15 s after it (parallel refreshes, ARCHITECTURE §6.2) |
-| revoked_at | ts NULL | |
-Indexes: (user_id); (family_id). (expires_at) comes with the nightly purge job. No `updated_at`.
+| user_id | uuid UNIQUE FK CASCADE | one row per user, across clients (user decision 2026-12-10) |
+| family_id | uuid NOT NULL | new on every sign-in (the `fam` claim) |
+| client | text | CHECK in (`mobile`, `admin`); the client of the current sign-in |
+| token_hash | bytea NOT NULL | SHA-256 of the live refresh token's id; tokens are never stored. The token it replaced is recognised through its derived successor (15 s after `rotated_at`), so one hash is enough (user decision 2026-12-10) |
+| rotated_at | ts NULL | last real rotation |
+| expires_at | ts NOT NULL | the sign-in's end: 30 days after sign-in, not extended by refresh |
+| revoked_at | ts NULL | logout, reset, theft, suspension |
+| created_at | ts | the sign-in |
+| last_used_at | ts | last refresh |
+No `updated_at`. Built by the phase 1 migration `0001` (edited in place before any deploy).
 
 ### `email_codes` (the OTP codes; rules in ARCHITECTURE §6.1 "OTP codes")
 | Column | Type | Notes |
@@ -94,7 +100,7 @@ Index (user_id, purpose, created_at): verify reads the newest code.
 | anatomical_model | text NOT NULL DEFAULT 'male' | CHECK in (`male`, `female`) |
 | units | text NOT NULL DEFAULT 'kg' | CHECK in (`kg`, `lb`) (onboarding.json weight units) |
 | avatar_object_key | text NULL | private bucket |
-| active_plan_id | uuid NULL FK workout_plans SET NULL | export `active_program_id`. Added with `workout_plans` (phase 2/5), not in `0001` |
+| active_plan_id | uuid NULL FK workout_plans SET NULL, indexed | export `active_program_id`. Added with `workout_plans` (phase 2/5), not in `0001` |
 
 ### `user_goals` §22 (1 : 1; `user_id` PK) — the onboarding answers
 | goal | text | onboarding `goal` values |
@@ -114,13 +120,15 @@ Index (user_id, purpose, created_at): verify reads the newest code.
 | language | text DEFAULT 'en' | CHECK in (`en`, `hi`) |
 | hr_to_account | bool NOT NULL DEFAULT false | "Save heart rate to your account" (sync_privacy.json `hr_sync.default` false) |
 | hr_to_account_changed_at | ts NULL | |
+| activity_to_account | bool NOT NULL DEFAULT false | "Save activity to your account" (D-8 option A, phase 4b): activity is stored only while on; off deletes day totals, sessions and connections (goals stay) |
+| activity_to_account_changed_at | ts NULL | |
 
 ### `user_consents` (DPDP notice)
-| kind | text | CHECK in (`terms`, `privacy_notice`) |
+| kind | text | CHECK in (`terms`, `privacy_notice`, `heart_rate`, `activity`). `heart_rate` and `activity` are written only by their switches (C8, `activity_to_account`): on appends a row with `HEART_RATE_NOTICE_VERSION` / `ACTIVITY_NOTICE_VERSION`, off sets `withdrawn_at` on the open one; `POST /v1/me/consents` takes the first two only |
 |---|---|---|
 | version | text(20) | version of the text accepted |
 | accepted_at | ts | |
-| withdrawn_at | ts NULL | |
+| withdrawn_at | ts NULL | set when the consent is withdrawn (heart-rate switch off); the row stays as the record |
 Index (user_id, kind).
 
 ---
@@ -141,15 +149,16 @@ Index (user_id, kind).
 |---|---|---|
 | display_name, common_name | text(120) | |
 | group_id | uuid FK muscle_groups RESTRICT | |
-| location, primary_function, secondary_function | text(600) | |
+| location, primary_function | text(600) | |
+| secondary_function | text(600) NULL | NULL for 3 muscles in the data |
 | layer | text | CHECK in (`superficial`, `deep`) |
 | views | text[] | subset of (`front`, `back`, `left`, `right`) |
 | i18n | jsonb | |
 No delete endpoint: muscles are never deleted (admin `types.ts` muscles.deleteGroup note). Index (group_id).
 
 ### `muscle_related` — `muscles.json related`
-PK (muscle_id, related_muscle_id), both FK anatomical_muscles CASCADE; CHECK (muscle_id <> related_muscle_id).
-No id/timestamps.
+PK (muscle_id, related_muscle_id), both FK anatomical_muscles CASCADE; CHECK (muscle_id <> related_muscle_id);
+`position int2` (the seed's list order, which the API keeps). No id/timestamps.
 
 ### `equipment` §22 — seed `equipment.json`
 `key`, `display_name text(60)`, `i18n`.
@@ -176,10 +185,13 @@ No id/timestamps.
 | updated_by | uuid NULL FK users SET NULL | admin "updated by"; NULL = untouched seed row |
 | archived_at | ts NULL | soft delete (§15) |
 | i18n | jsonb | |
-Indexes: GIN `name gin_trgm_ops`; (status, category); (difficulty).
+Indexes: GIN `name gin_trgm_ops`; (status, category); (difficulty). Hindi name search
+(`i18n->'hi'->>'name'`) has no index: Alembic can't compare expression indexes, and 77 rows scan in well under
+a millisecond; add one in a hand-written migration if the catalogue grows a lot.
 
 ### `exercise_equipment` §22 — `exercises.json equipment_ids`
-PK (exercise_id, equipment_id); FKs CASCADE / RESTRICT. Index (equipment_id).
+PK (exercise_id, equipment_id); FKs CASCADE / RESTRICT; `position int2` (the seed's list order, which the API
+keeps). Index (equipment_id).
 
 ### `exercise_muscles` §22 — seed `exercise_muscles.json` (spec §10)
 | exercise_id | uuid FK exercises CASCADE | |
@@ -188,7 +200,8 @@ PK (exercise_id, equipment_id); FKs CASCADE / RESTRICT. Index (equipment_id).
 | role | text | CHECK in (`primary`, `secondary`) |
 | contribution | num(3,2) NULL | spec §10 "where supported by validated content"; no data has it yet, so NULL |
 PK (exercise_id, muscle_id). Index (muscle_id, role) for "exercises for this muscle". Publish rule: ≥1 primary
-(admin `exercises.publish`).
+(admin `exercises.publish`). Like the other pure link tables (`exercise_equipment`, `muscle_related`,
+`workout_plan_schedule`) it has no id or timestamps.
 
 ### `exercise_media` §22 — one row per exercise per kind (the admin's media "slot")
 | exercise_id | uuid FK CASCADE | |
@@ -290,7 +303,8 @@ helper tables are added.
 | status | text DEFAULT 'draft' | programs: draft/published; custom routines: always `published` |
 | archived_at | ts NULL | |
 | i18n | jsonb | |
-CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL`; `kind='custom_routine'` ⇒
+CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL` and `category_id`, `level`,
+`days_per_week`, `description` NOT NULL (the public ProgramCard never has them null); `kind='custom_routine'` ⇒
 `owner_user_id IS NOT NULL AND client_id IS NOT NULL`. Partial UNIQUE (owner_user_id, client_id). Index (kind, status).
 
 ### `workout_plan_routines` (+) — a routine inside a plan
@@ -300,7 +314,7 @@ CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL`; `kind=
 | name | text(80) | |
 | focus | text(60) | |
 | estimated_minutes | int2 | |
-| position | int2 | UNIQUE (plan_id, position) |
+| position | int2 | UNIQUE (plan_id, position) DEFERRABLE INITIALLY DEFERRED, so the seed can reorder routines in one transaction |
 | i18n | jsonb | |
 
 ### `workout_plan_exercises` §22
@@ -309,10 +323,11 @@ CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL`; `kind=
 | exercise_id | uuid FK exercises RESTRICT | blocks deleting an exercise a program/routine uses (PLAN.md v0.9 "Locked deletes") |
 | position | int2 | UNIQUE (routine_id, position) |
 | sets | int2 | CHECK 1–20 |
-| reps | text(20) | target as written, "5–8", "20–45 s" |
+| reps | text(40) | target as written, "5–8", "20–45 s" (two rows are 21 characters, so 40 like `recommended_reps`) |
 | rest_s | int2 | CHECK 0–900 |
 | notes | text(200) NULL | |
 | target_kg | num(6,2) NULL | custom routines carry a kg |
+| i18n | jsonb | (+) the Hindi `notes` (programs.json overlay) |
 Index (exercise_id) for usage checks.
 
 ### `workout_plan_schedule` (+) — the week
@@ -335,31 +350,32 @@ PK (user_id, exercise_id); `created_at`. Export key `favourites`.
 | routine_ref | text(64) NULL | `routine_id` from the phone: a program routine key or a custom routine `client_id`. Not a FK: a custom routine may exist only on the phone |
 | name | text(80) | |
 | started_at | ts NOT NULL | |
-| tz_offset_min | int2 NOT NULL | the offset the phone sent, for the export round-trip |
+| tz_offset_min | int2 NOT NULL | the offset the phone sent, for the export round-trip. CHECK −1080–1080 (±18 h) |
 | duration_s | int4 NOT NULL | CHECK 1–86 400 (so "end after start", gym guide §10) |
-| ended_at | ts GENERATED ALWAYS AS (started_at + duration_s * interval '1 second') STORED | |
 | notes | text(2000) NULL | |
 | received_at | ts NOT NULL DEFAULT now() | last time the phone sent it |
-UNIQUE (user_id, client_uuid). Index (user_id, started_at DESC, id DESC) for history pages.
-Merged-import link: kept on the import row (`imported_workouts.overlaps_workout_id` + `duplicate_choice='merge'`);
-export builds `merged_import_id` from it.
+UNIQUE (user_id, client_uuid). Index (user_id, started_at, id) for history pages (read backwards for newest first).
+No `ended_at` column: Postgres refuses a generated column of `timestamptz + interval` (not immutable), and nothing
+reads it yet; compute `started_at + duration_s` where needed.
+Merged-import link: kept on the import row (`imported_workouts.overlaps_workout_client_uuid` +
+`duplicate_choice='merge'`), matched with `(user_id, client_uuid)`; export builds `merged_import_id` from it.
 
 ### `workout_exercises` §22
 | user_workout_id | uuid FK user_workouts CASCADE | |
 |---|---|---|
 | exercise_id | uuid FK exercises RESTRICT | resolved from the payload's `exercise_id` key; unknown key → 422 |
-| position | int2 | order in the payload; UNIQUE (user_workout_id, position) |
+| position | int2 | order in the payload, 0-based; UNIQUE (user_workout_id, position). Index (exercise_id) for the RESTRICT check |
 
 ### `workout_sets` §22 — the per-set record (PLAN.md milestone 1, gym guide §8)
 | Column | Type | Notes |
 |---|---|---|
 | user_workout_id | uuid FK CASCADE | for the per-workout unique |
 | workout_exercise_id | uuid FK workout_exercises CASCADE | |
-| client_uuid | uuid NOT NULL | UNIQUE (user_workout_id, client_uuid) |
+| client_uuid | uuid NULL | UNIQUE (user_workout_id, client_uuid). NULL only for a skipped set (the phone sends none); CHECK (client_uuid IS NOT NULL OR NOT done) |
 | position | int2 | set number in the exercise, 1-based |
 | kg | num(6,2) NOT NULL | CHECK 0–1000. Per dumbbell; bodyweight = 0 (demo.json conventions) |
 | reps | int4 NULL | CHECK 0–3600. Seconds for timed exercises ("20–45 s"), so the upper bound is an hour |
-| done | bool NOT NULL | CHECK (done OR reps IS NULL) — a skipped set has no reps |
+| done | bool NOT NULL | CHECK (done = (reps IS NOT NULL)) — a skipped set has no reps, a done set always has them |
 | method | text NOT NULL DEFAULT 'manual' | CHECK in (`manual`, `camera`, `imu`, `watch`, `fused`) |
 | confidence | num(4,3) NULL | CHECK 0–1 |
 | corrected | bool NOT NULL DEFAULT false | |
@@ -371,19 +387,25 @@ Index (workout_exercise_id, position). No raw camera or motion data, ever (gym g
 |---|---|---|
 | user_id | uuid FK CASCADE | |
 | subject_kind | text | CHECK in (`workout`, `imported`) — the contract's `{kind}` |
-| subject_ref | text(255) | `{id}`: the workout's client_uuid, or the health app's record id |
-| user_workout_id | uuid NULL FK user_workouts CASCADE | filled when the workout is on the server |
-| imported_workout_id | uuid NULL FK imported_workouts CASCADE | filled when the import is on the server |
+| subject_ref | text(270) | `{id}`: the workout's client_uuid (lower-case text), or `{source_platform}:{source_record_id}` for an import (so one record id on two platforms is two rows) |
 | average_bpm | int2 | CHECK 25–250 |
 | max_bpm | int2 | CHECK 25–250 AND max_bpm >= average_bpm |
-| device_name | text(64) NULL | the name as shown, never the address (wearables.json) |
-UNIQUE (user_id, subject_kind, subject_ref). Stored by reference so the phone can send a summary before or after the
-workout itself (the sync pass sends workouts, then deletions, then heart rate).
+| device_name | text(248) NULL | the name as shown, never the address (wearables.json); 248 is Bluetooth's own limit |
+UNIQUE (user_id, subject_kind, subject_ref): also how a workout or an import finds its summary. Index (user_id,
+created_at, id) for `GET /v1/me/heart-rate` pages. Stored by reference only (phase 4a): the phone may send a summary
+before or after the workout or import itself (the sync pass sends workouts, then deletions, then heart rate), and
+every match includes `user_id`, so no foreign key to `user_workouts` / `imported_workouts` is needed and none can
+point at another person's row. C3 deletes a workout's summary by its ref; C5 deletes the `imported` ones and those
+of workouts an import was merged into. Retention: until the person deletes it (one workout, C5, C7, switch off) or
+the account (user decision 2026-12-10, D-16).
 
 ### `workout_history` §22 — a **view**, not a table
-`CREATE VIEW workout_history AS` the user's `user_workouts` UNION the `imported_workouts` that are shown in History
-(choice `keep_both`, or no overlap), with a `source` column (`app` / `imported`). One copy of each workout, one
-place to page through history.
+`CREATE VIEW workout_history AS` the user's `user_workouts` UNION ALL the `imported_workouts` that are shown in
+History (choice `keep_both`, or no choice and no overlap — a merged or undecided overlapping one stays out, as on the
+phone), with a `source` column (`app` / `imported`); an import's `name` is its `type` key and its counts are 0. One copy of each workout, one
+place to page through history. Built in phase 3 over `user_workouts` only (`source = 'app'`,
+`exercise_count`, `set_count` = done sets, by correlated counts that use the per-workout unique indexes); phase 4a
+adds the import branch.
 
 ### `progress_records` §22 — personal records (progress.json `strength.personal_records`)
 | user_id | uuid FK CASCADE | |
@@ -394,8 +416,10 @@ place to page through history.
 | kg, reps | num(6,2), int4 | the set that made it |
 | workout_set_id | uuid FK workout_sets CASCADE | |
 | achieved_at | ts | |
-UNIQUE (user_id, exercise_id, record_type). Rebuilt by the `refresh_progress_records` job after each workout
-change (derived data; never typed in).
+UNIQUE (user_id, exercise_id, record_type). Index (workout_set_id), index (exercise_id) for the RESTRICT check. Rebuilt by the `refresh_progress_records` job
+after each workout change (derived data; never typed in), under a per-user advisory lock. Rules mirror the phone's
+`progress_math.dart`: per exercise block of done sets; an all-0 kg block counts only `most_reps_bodyweight`; e1RM only
+for 1–12 reps (`progress.json valid_reps`); a record moves only when strictly beaten.
 
 ---
 
@@ -413,23 +437,25 @@ change (derived data; never typed in).
 | recorded_by | text(120) NULL | "Recorded by: …" app name |
 | note | text(500) NULL | the person's own note |
 | duplicate_choice | text NULL | CHECK in (`merge`, `keep_both`); NULL = not chosen (held out of History) |
-| overlaps_workout_id | uuid NULL FK user_workouts SET NULL | the logged workout it overlaps (≥50 % of the shorter one, wearables.json `duplicate_rule`) |
-UNIQUE (user_id, source_platform, source_record_id). Index (user_id, started_at DESC).
+| overlaps_workout_client_uuid | uuid NULL | the logged workout it overlaps (≥50 % of the shorter one, wearables.json `duplicate_rule`), by the phone's client_uuid. Not a FK (phase 4a): the import may reach the server before its workout; matched with `(user_id, client_uuid)`, so only ever the caller's own |
+UNIQUE (user_id, source_platform, source_record_id). Index (user_id, started_at, id) for list and History pages
+(read backwards for newest first). Retention: until the person deletes it (C5) or the account.
 Imports have no sets: they never change strength progress, PRs or recovery (`wearables.dart` ImportedWorkout doc).
 
 ---
 
 ## 6. Devices and connections
 
-### `connected_health_sources` (activity spec §6)
+### `connected_health_sources` (activity spec §6) — phase 4b
 | user_id | uuid FK CASCADE | |
 |---|---|---|
 | platform | text | CHECK in (`health_connect`, `healthkit`) |
 | status | text | CHECK in (`connected`, `disconnected`) |
-| granted_types | text[] | e.g. `workouts_read`, `heart_rate_read`, later `steps_read` … (names from wearables.json `data_types`) |
-| last_sync_at | ts NULL | |
-UNIQUE (user_id, platform). Note: today sync_privacy.json keeps "device connections" **on the phone only**. This
-table is written only when the person turns on server sync for activity (phase 4b) — see D-8.
+| granted_types | text[] | what the person allowed, wearables.json data type ids: `workouts_read`, `workouts_write`, `heart_rate_read`, and for activity `steps_read`, `distance_read`, `active_energy_read`, `exercise_duration_read`, `sleep_read`. An activity upload row of a type not in it is rejected. A disconnect without `delete_data` empties it |
+| last_sync_at | ts NULL | the last accepted activity sync from this platform |
+UNIQUE (user_id, platform) (also the index for the person's list). Written only while `activity_to_account` is on
+(`PUT /v1/health-connections/{platform}`); deleted when the switch goes off and by a disconnect with `delete_data`.
+Today the phone also keeps its own copy of the connection (sync_privacy.json "device connections").
 
 ### `push_devices` (spec §25, only if D-3 picks server push)
 | user_id | uuid FK CASCADE | |
@@ -443,56 +469,48 @@ only").
 
 ---
 
-## 7. Activity (activity spec §6, exact table names)
+## 7. Activity (activity spec §6; phase 4b, DECISIONS D-8 option A)
 
-### `activity_records`
+Option A (decided 2026-12-10): the server keeps **only daily totals and sessions**, never the health app's raw
+records, and only while `user_settings.activity_to_account` is on. Kept until the person deletes them (one
+platform with a disconnect, `DELETE /v1/activity/imported-data`, the switch off) or the account. Dropped from the
+plan for option A: `activity_records` (raw records), `health_sync_logs` (the server only sees successful uploads;
+`connected_health_sources.last_sync_at` is the last success) and `health_sync_cursors` (the phone keeps its
+platform checkpoints; a repeat upload of a day just replaces it). No worker job: the phone sends the platform's
+own daily totals, so there is nothing left to aggregate (`aggregate_activity_daily` dropped).
+
+### `activity_daily_summaries` — one metric's total for one local day
 | Column | Type | Notes |
 |---|---|---|
 | user_id | uuid FK CASCADE | |
-| source_platform | text | CHECK in (`health_connect`, `healthkit`) |
-| source_record_id | text(255) | dedupe key part |
-| activity_type | text NULL | e.g. `walking` |
-| metric_type | text | CHECK in (`steps`, `distance`, `active_energy`, `exercise_duration`, `heart_rate`, `resting_heart_rate`, `sleep_duration`) |
-| value | num(12,3) | never NULL: "no data" is a missing row, not a zero (activity spec §3) |
-| unit | text | CHECK per metric: steps `count`, distance `m`, energy `kcal`, durations `s`, heart rate `bpm` (conversion documented, activity spec §6) |
-| start_time, end_time | ts | CHECK end_time >= start_time |
-| source_device | text(120) NULL | the device/app name as the platform gives it |
-| imported_at | ts | |
-UNIQUE (user_id, source_platform, source_record_id, metric_type). Index (user_id, metric_type, start_time).
-Granularity (raw records vs daily totals only) is **D-8**.
+| day | date | the person's local day, as the phone sent it |
+| metric | text | CHECK in (`steps`, `distance`, `active_energy`, `exercise_duration`, `sleep_duration`) |
+| value | num(9,2) | CHECK ≥ 0, in the stored unit: steps count, distance m, active energy kcal, durations min (conversions in API.md §9). Never NULL: **no data is no row**, so a 0 is a real zero (activity spec §3) |
+| source_platform | text | CHECK in (`health_connect`, `healthkit`): who sent it last (attribution; what a disconnect with `delete_data` removes) |
+UNIQUE (user_id, day, metric) — the upload's dedupe key (a repeat replaces; last upload wins, also across
+platforms) and the index for daily, weekly and monthly reads. Heart rate and resting heart rate are **not** stored
+here: heart rate on the server stays under its own switch (D-16).
 
 ### `activity_sessions`
-| user_id | uuid FK | |
+| Column | Type | Notes |
 |---|---|---|
-| source_platform, source_record_id | text | UNIQUE (user_id, source_platform, source_record_id) |
-| session_type | text | CHECK in (`walking`, `running`, `cycling`, `other`) |
-| start_time, end_time | ts | |
-| duration_s | int4 | |
-| distance_m, active_energy_kcal, avg_hr_bpm | numeric NULL | NULL = not provided |
-| source_app | text(120) NULL | |
-No double counting: a health record already stored as an `imported_workouts` row is not counted again in activity
-summaries (match on `source_platform` + `source_record_id`; activity spec §9).
-
-### `activity_daily_summaries`
-| user_id | uuid FK | |
-|---|---|---|
-| day | date | local day of the person |
-| steps, distance_m, active_energy_kcal, active_minutes, resting_hr_bpm, sleep_minutes | numeric NULL | NULL = no data / not allowed (never 0 for missing) |
-| sources | text[] | attribution |
-| computed_at | ts | |
-UNIQUE (user_id, day).
+| user_id | uuid FK CASCADE | |
+| source_platform, source_record_id | text, text(255) | UNIQUE (user_id, source_platform, source_record_id): the dedupe key |
+| session_type | text | CHECK in (`walking`, `running`, `cycling`, `other`); strength workouts are imports (§5) |
+| started_at, `tz_offset_min` int2 | ts | the offset decides the session's local day. No `end_time` (started_at + duration_s; see §4 on generated columns) |
+| duration_s | int4 | CHECK 1–86 400 |
+| distance_m, active_energy_kcal | num(9,2) NULL | CHECK ≥ 0. NULL = not provided |
+| source_app | text(120) NULL | "Recorded by" |
+Index (user_id, started_at, id): the session list (newest first, keyset) and the weekly/monthly windows. No
+heart rate (D-16). No double counting: a session with the same (user, platform, record id) as an
+`imported_workouts` row is left out of the summaries (activity spec §9; matched with NOT EXISTS on the imports'
+unique key).
 
 ### `activity_goals`
-`user_id`, `metric text CHECK in (steps, active_minutes)`, `target int4 CHECK > 0`, `period text CHECK in (daily,
-weekly)`, `active bool`. Partial UNIQUE (user_id, metric, period) WHERE active.
-
-### `health_sync_logs`
-`user_id`, `platform`, `started_at`, `finished_at`, `status CHECK in (success, partial, failed)`,
-`records_received int4`, `error_code text NULL` (no health values in logs). Index (user_id, started_at DESC).
-
-### `health_sync_cursors`
-`user_id`, `platform`, `data_type`, `cursor text NULL` (opaque, from the phone), `last_record_time ts NULL`.
-UNIQUE (user_id, platform, data_type).
+`user_id`, `metric text CHECK in (steps, active_minutes)`, `target int4 CHECK 1–1 400 000` (the API checks the
+per-metric, per-period limit), `period text CHECK in (daily, weekly)`, `active bool DEFAULT true`. Partial UNIQUE
+(user_id, metric, period) WHERE active (`POST` upserts on it); index (user_id) for the list. Kept when the switch
+goes off and on disconnect (the person's own settings).
 
 ---
 
@@ -502,7 +520,7 @@ UNIQUE (user_id, platform, data_type).
 | key | text UNIQUE | `paneer` |
 |---|---|---|
 | display_name | text(80) | |
-| hindi_name | text(80) | |
+| hindi_name | text(80) NULL | a search alias in Latin letters; NULL for 3 foods in the data |
 | diet_tags | text[] | subset of (`veg`, `vegan`, `egg`, `non_veg`) |
 | category, state | text | |
 | kcal_100g, protein_g_100g, carbs_g_100g, fat_g_100g | num(6,2) | CHECK ≥ 0 |
@@ -522,7 +540,8 @@ GIN trigram on display_name and hindi_name.
 
 ### `meal_plan_items` §22
 `meal_plan_id` FK CASCADE, `meal text CHECK in (breakfast, lunch, snack, dinner)`, `food_id` FK RESTRICT,
-`portion_id` FK food_portions RESTRICT, `quantity num(6,2)`, `position int2`.
+`portion_id` FK food_portions RESTRICT, `quantity num(6,2)`, `position int2`. UNIQUE (meal_plan_id, meal,
+position) (the seed upserts by it).
 
 ### `user_meals` §22 — the food log (export `food_log`)
 | user_id | uuid FK CASCADE | |
@@ -567,7 +586,7 @@ Objects live in the private bucket under `users/{user_id}/photos/`.
 | last_trained_at | ts | latest session end with a done set for the muscle |
 | load_72h | num(6,2) | done sets × role weight (primary 1.0, secondary 0.5) in the last 72 h |
 | computed_at | ts | |
-Rules from `progress.json recovery` (an estimate, always labelled). The status (ready / recovering / fatigued) is
+No created_at / updated_at (a cache rewritten whole). Rules from `progress.json recovery` (an estimate, always labelled). The status (ready / recovering / fatigued) is
 computed at read time from these numbers and the current time, so the cache never shows a stale status.
 
 ---
@@ -711,17 +730,16 @@ data. After restoring a backup, every user id here is purged again.
 |---|---|---|
 | Catalogue: exercises, foods, programs | **Soft** (`archived_at`) once anything personal refers to them; hard delete only while unused. Admin "delete" of a used exercise is blocked (409) — PLAN.md v0.9 locked deletes | forever |
 | Muscles | never deleted | forever |
-| One workout (History delete) | **Hard** delete: workout, its sets, its heart-rate summary | — |
+| One workout (History delete) | **Hard** delete: workout, its sets, its heart-rate summary | kept until the person deletes it or the account (user decision 2026-12-10). A `workout` heart-rate summary whose workout hasn't arrived within 30 days is removed by the phase 10/11 retention job (accepted 2026-12-10, security review L2) |
 | Counting data | `auto_reps` set to NULL on every set; kg, reps, method, confidence, corrected kept (sync_privacy.json `deletion_scopes.counting_data`) | — |
-| Imported workouts | Hard delete rows + their heart-rate summaries; merged links cleared | — |
-| Heart rate (switch off) | Hard delete all `heart_rate_summaries` for the user | — |
-| Activity imported data | Hard delete activity_* rows, keep goals | while connected; see D-8 |
+| Imported workouts | Hard delete rows (notes, merge choices and overlaps go with them) + their heart-rate summaries and those of the workouts they were merged into (C5) | kept until the person deletes them or the account (user decision 2026-12-10) |
+| Heart rate (switch off, or C7) | Hard delete all `heart_rate_summaries` for the user, in the switch's own transaction | kept until the person deletes them (also: one workout, C5, switch off) or the account (user decision 2026-12-10, D-16) |
+| Activity (day totals, sessions, connections) | Hard delete; goals kept. Switch off: all; disconnect with `delete_data`: that platform's; `DELETE /v1/activity/imported-data`: day totals and sessions | kept until the person deletes them or the account (user decision 2026-12-10, D-8 option A) |
 | Account | Login blocked at once; hard purge of all rows + objects within 24 h; `deletion_log` row kept | backups age out per D-9 |
 | Refresh tokens | deleted 7 days after expiry | — |
 | Email codes | deleted 1 day after expiry | — |
 | Staging uploads | deleted after 24 h | — |
 | Data exports | file deleted after 24 h, row after 30 days | — |
-| health_sync_logs | 90 days | proposal |
 | subscription_events | 2 years | proposal (store disputes) |
 | audit_logs | 2 years (staff actions) | proposal; DPDP Rules ask for logs ≥ 1 year — confirm with legal |
 | Access logs (app logs) | 30 days hot, 1 year archived if legal says so | D-9 |
@@ -733,15 +751,23 @@ Personal data is never soft-deleted: when a person deletes something, it goes.
 
 ## 17. Seed: which tables load from `fitzone-design/data/*.json`
 
-The loader (`app/seed/`, command `python -m app.seed load`) reads the files **in place** from `SEED_DATA_DIR`
+The loader (`app/seed/`, command `make seed` = `python -m app.seed`; `--check` only validates; `--with-demo`) reads the files **in place** from `SEED_DATA_DIR`
 (default `../fitzone-design/data`; mounted read-only in Docker). It never copies them into the backend repo.
 
 Rules:
 - Validate every file first with Pydantic models; any error → nothing is written.
-- Upsert by `key`. A row that an admin has edited (`updated_by IS NOT NULL`) is **not** overwritten; the loader
-  reports it as "kept admin edit".
-- Rows are never deleted by the loader; missing ones are reported.
-- One transaction for the whole load; bumps `app_config.catalog_version`.
+- Upsert by `key`, touching only rows whose values differ, so a re-run reports "0 inserted, 0 updated, 0
+  removed". A row that an admin has edited (`updated_by IS NOT NULL`, today only `exercises` has the column) is
+  **not** overwritten, nor are its equipment and muscles; the loader reports it as "kept admin edit".
+- Catalogue rows are never deleted by the loader; ones missing from the files are reported. The child rows of a
+  seeded parent (an exercise's equipment and muscles, a muscle's related list, a program's routines, routine
+  exercises and schedule, a food's portions, a meal plan's items, a model's meshes) follow the files exactly,
+  removals included.
+- One transaction for the whole load; bumps `app_config.catalog_version` (an integer) only when something
+  changed.
+- `anatomy_models.status` is set once (`published` in the manifest → `current`); a re-run never moves it back
+  after the admin publishes a newer version. `anatomy_bodies.last_version` only goes up.
+- `featured_items` are loaded only into an empty table: once there, they belong to the admin.
 - Hindi overlays merge into `i18n.hi` by id.
 - `--with-demo` (dev and staging only, refused when `ENV=prod`) also loads the sample people and history.
 
@@ -759,7 +785,7 @@ Rules:
 | `subscription.json` | `subscription_products` | example prices flagged; store product ids come from env (D-4) |
 | `admin_demo.json` | `app_config` defaults (`app_config`), `featured_items` (real ids) | `users`, `admin_staff`, `reports`, `subscribers`, `audit_log`, `analytics` are **sample** → only with `--with-demo`. `roles.matrix` → read by `core/permissions.py` at startup; `upload_limits` → config defaults (D-14) |
 | `i18n/hi_IN/*.json` | `i18n` columns of the tables above | |
-| `demo.json` | only with `--with-demo`: the demo user (email `demo@example.com`, see below), profile, goals, settings, history as `user_workouts`/sets, measurements, custom routine, favourites | demo password from env `DEMO_PASSWORD`, never from the JSON in staging |
+| `demo.json` | only with `--with-demo`: the demo user (email `demo@example.com`, see below), profile, goals, settings, history as `user_workouts`/sets, measurements, custom routine, favourites | demo password from env `DEMO_PASSWORD`, never from the JSON. **Phase 2 loads the verified account, profile (name, units, active program) and settings**; history (phase 3), measurements, goals, custom routine and favourites (phase 5) come with their tables |
 
 Read at runtime as **rules** (not tables): `coach.json` (red-flag/safety patterns, prompts, access),
 `progress.json` (recovery and PR rules), `sync_privacy.json` (export whitelist, deletion scopes, logging never-list),
@@ -811,13 +837,13 @@ erDiagram
   workout_exercises ||--o{ workout_sets : has
   exercises ||--o{ workout_exercises : done_as
   users ||--o{ heart_rate_summaries : "if switch on"
-  user_workouts ||--o| heart_rate_summaries : summary
+  user_workouts ||--o| heart_rate_summaries : "summary (by client_uuid)"
+  imported_workouts ||--o| heart_rate_summaries : "summary (by platform:record id)"
   users ||--o{ imported_workouts : imports
-  imported_workouts }o--o| user_workouts : overlaps
+  imported_workouts }o--o| user_workouts : "overlaps (by client_uuid)"
   users ||--o{ progress_records : PRs
 
   users ||--o{ connected_health_sources : connects
-  users ||--o{ activity_records : activity
   users ||--o{ activity_sessions : activity
   users ||--o{ activity_daily_summaries : activity
   users ||--o{ activity_goals : goals
@@ -847,7 +873,7 @@ erDiagram
 
 ## 19. Table count
 
-Spec §22's 31 (with `workout_history` as a view) + 38 more = 69 tables / views (`idempotency_keys` optional),
+Spec §22's 31 (with `workout_history` as a view) + 35 more = 66 tables / views (three activity tables dropped by D-8 option A) (`idempotency_keys` optional),
 created by about one Alembic migration per build phase (BUILD_PLAN.md). Spec §22 checklist:
 
 users ✓ · profiles ✓ · user_goals ✓ · muscle_groups ✓ · anatomical_muscles ✓ · anatomy_models ✓ ·

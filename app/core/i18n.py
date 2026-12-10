@@ -4,34 +4,34 @@ Hindi comes from the `i18n` column (`{"hi": {field: text}}`, loaded from fitzone
 field the overlay doesn't have falls back to English. App UI copy is not served by the API.
 """
 
-from typing import Any, Literal
+from typing import Any, Literal, cast
+
+from babel import negotiate_locale
 
 Language = Literal["en", "hi"]
-SUPPORTED: tuple[Language, ...] = ("en", "hi")
+SUPPORTED: list[str] = ["en", "hi"]
 
 
 def language(accept_language: str | None) -> Language:
-    """The supported language the caller prefers most: `hi-IN,hi;q=0.9,en;q=0.8` → hi; anything else → en."""
-    best: tuple[float, Language] = (0.0, "en")
-    for part in (accept_language or "").split(","):
+    """The supported language the caller prefers most: `hi-IN,hi;q=0.9,en;q=0.8` → hi; anything else → en.
+    The header is ranked by its q values here; babel matches the tags (`hi-IN` → `hi`)."""
+    preferred = [tag for quality, tag in ranked(accept_language or "") if quality > 0]
+    match = negotiate_locale(preferred, SUPPORTED, sep="-")
+    return cast(Language, match.lower()) if match else "en"
+
+
+def ranked(header: str) -> list[tuple[float, str]]:
+    """`(q, tag)` best first; equal q keeps the header's order. A q that isn't a number counts as 0."""
+    entries = []
+    for part in header.split(","):
         tag, _, params = part.strip().partition(";")
-        primary = tag.split("-")[0].strip().lower()
-        if primary not in SUPPORTED:
-            continue
-        quality = quality_of(params)
-        if quality > best[0]:
-            best = (quality, "hi" if primary == "hi" else "en")
-    return best[1]
-
-
-def quality_of(params: str) -> float:
-    name, _, value = params.strip().partition("=")
-    if name.strip() != "q":
-        return 1.0
-    try:
-        return float(value)
-    except ValueError:
-        return 0.0
+        name, _, value = params.strip().partition("=")
+        try:
+            quality = float(value) if name.strip() == "q" else 1.0
+        except ValueError:
+            quality = 0.0
+        entries.append((quality, tag.strip()))
+    return sorted(entries, key=lambda entry: -entry[0])
 
 
 def localized(row: Any, lang: Language, *fields: str) -> dict[str, Any]:

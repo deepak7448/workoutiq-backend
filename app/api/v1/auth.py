@@ -103,14 +103,30 @@ async def reset_password(body: ResetPasswordRequest, auth: AuthServiceDep, ip: C
 
 @router.post(
     "/password/change",
-    status_code=204,
+    response_model=Tokens,
+    responses={204: {"description": "Admin: new cookies"}},
     # current_user first, so the limit is per person: 5 a minute.
     dependencies=[Depends(current_user), Depends(rate_limit("password_change", 5, 60))],
 )
 async def change_password(
-    body: ChangePasswordRequest, caller: CurrentUser, auth: AuthServiceDep, ip: ClientIp
-) -> None:
-    await auth.change_password(caller, body.current_password, body.new_password, ip)
+    request: Request,
+    body: ChangePasswordRequest,
+    caller: CurrentUser,
+    auth: AuthServiceDep,
+    ip: ClientIp,
+    settings: AppSettings,
+) -> Tokens | Response:
+    """This device stays signed in with a new pair. Phone (Bearer): the pair in the body. Admin (cookies):
+    new cookies, 204."""
+    phone = "Authorization" in request.headers
+    new_tokens = await auth.change_password(
+        caller, body.current_password, body.new_password, ip, "mobile" if phone else "admin"
+    )
+    if phone:
+        return new_tokens
+    response = Response(status_code=204)
+    set_session_cookies(response, new_tokens, settings)
+    return response
 
 
 def set_session_cookies(response: Response, tokens: Tokens, settings: Settings) -> None:

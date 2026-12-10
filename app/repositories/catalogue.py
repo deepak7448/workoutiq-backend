@@ -1,16 +1,17 @@
-"""Read-only catalogue queries. Lists return `(rows, total)`; relations are loaded with `selectinload` so a
-page costs a fixed number of queries, whatever its size."""
+"""Read-only catalogue queries. Lists return a page of rows (fastapi-pagination, limit/offset);
+relations are loaded with `selectinload` so a page costs a fixed number of queries, whatever its size."""
 
 import uuid
 from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
+from fastapi_pagination.ext.sqlalchemy import apaginate
 from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.core.pagination import PageRequest
+from app.core.pagination import CataloguePage, CatalogueParams
 from app.models.auth import CATALOG_VERSION_KEY, AppConfig
 from app.models.catalogue import (
     AnatomicalMuscle,
@@ -42,19 +43,19 @@ EXERCISE_CARD = (
 
 
 def text_search(q: str, *columns: Any) -> tuple[ColumnElement[bool], ColumnElement[Any]]:
-    """`q` as a substring of any column, or close to a word in it (typos), with a rank to sort by."""
+    """`q` as a substring of any column, or close to a word in it (typos), with a rank to sort by.
+    Not the indexable `q <% column`: its threshold is a session setting (default 0.6, stricter than ours), and
+    the catalogue is small enough that a scan is fast."""
     pattern = f"%{q.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')}%"
     rank = func.greatest(*(func.word_similarity(q, func.coalesce(column, "")) for column in columns))
     found = or_(*(column.ilike(pattern) for column in columns), rank >= SEARCH_MIN_SIMILARITY)
     return found, rank
 
 
-async def page[T](
-    session: AsyncSession, query: Select[T], request: PageRequest
-) -> tuple[Sequence[T], int]:
-    total = await session.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
-    rows = (await session.scalars(query.limit(request.limit).offset(request.offset))).unique().all()
-    return rows, total or 0
+async def page[T](session: AsyncSession, query: Select[T], params: CatalogueParams) -> CataloguePage[T]:
+    """One COUNT and one page query (plus the selectinloads); joined rows are de-duplicated."""
+    result: CataloguePage[T] = await apaginate(session, query, params)
+    return result
 
 
 async def catalog_version(session: AsyncSession) -> tuple[int, datetime | None]:
@@ -82,8 +83,8 @@ def muscles_query() -> Select[AnatomicalMuscle]:
 
 
 async def muscles(
-    session: AsyncSession, filters: MuscleFilters, request: PageRequest
-) -> tuple[Sequence[AnatomicalMuscle], int]:
+    session: AsyncSession, filters: MuscleFilters, request: CatalogueParams
+) -> CataloguePage[AnatomicalMuscle]:
     query = muscles_query().join(AnatomicalMuscle.group)
     order: list[Any] = [MuscleGroup.sort_order, AnatomicalMuscle.key]
     if filters.group:
@@ -139,8 +140,8 @@ def with_muscle(muscle_key: str, role: str | None = None) -> ColumnElement[bool]
 
 
 async def exercises(
-    session: AsyncSession, filters: ExerciseFilters, request: PageRequest
-) -> tuple[Sequence[Exercise], int]:
+    session: AsyncSession, filters: ExerciseFilters, request: CatalogueParams
+) -> CataloguePage[Exercise]:
     query = published_exercises()
     order: list[Any] = [Exercise.name, Exercise.key]
     if filters.muscle:
@@ -174,8 +175,8 @@ async def exercises(
 
 
 async def muscle_exercises(
-    session: AsyncSession, muscle_id: uuid.UUID, role: str | None, request: PageRequest
-) -> tuple[Sequence[tuple[Exercise, str]], int]:
+    session: AsyncSession, muscle_id: uuid.UUID, role: str | None, request: CatalogueParams
+) -> CataloguePage[tuple[Exercise, str]]:
     """The exercises working one muscle, primary first (spec §10)."""
     query = (
         published_exercises()
@@ -186,9 +187,7 @@ async def muscle_exercises(
     )
     if role:
         query = query.where(ExerciseMuscle.role == role)
-    total = await session.scalar(select(func.count()).select_from(query.order_by(None).subquery()))
-    rows = (await session.execute(query.limit(request.limit).offset(request.offset))).all()
-    return rows, total or 0
+    return await page(session, query, request)
 
 
 async def exercise(session: AsyncSession, key: str) -> Exercise | None:
@@ -275,8 +274,8 @@ def published_programs() -> Select[WorkoutPlan]:
 
 
 async def programs(
-    session: AsyncSession, filters: ProgramFilters, request: PageRequest
-) -> tuple[Sequence[WorkoutPlan], int]:
+    session: AsyncSession, filters: ProgramFilters, request: CatalogueParams
+) -> CataloguePage[WorkoutPlan]:
     query = published_programs()
     if filters.category:
         query = query.join(WorkoutPlan.category).where(WorkoutCategory.key == filters.category)
@@ -317,8 +316,8 @@ def foods_query() -> Select[NutritionFood]:
 
 
 async def foods(
-    session: AsyncSession, filters: FoodFilters, request: PageRequest
-) -> tuple[Sequence[NutritionFood], int]:
+    session: AsyncSession, filters: FoodFilters, request: CatalogueParams
+) -> CataloguePage[NutritionFood]:
     query = foods_query()
     order: list[Any] = [NutritionFood.display_name, NutritionFood.key]
     if filters.diet:

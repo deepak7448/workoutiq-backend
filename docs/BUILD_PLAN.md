@@ -19,8 +19,8 @@ your decisions: [DECISIONS.md](DECISIONS.md).
 | 1 | Core + auth | D-5 email (dev uses a fake), D-6 | 2 days |
 | 2 | Catalogue + seed | D-17 | 1.5 days |
 | 3 | Workouts sync (Flutter contract) | approve `dio` in the phone app | 1.5 days |
-| 4a | Imports + heart rate | D-16 | 0.5–1 day |
-| 4b | Activity (after the phone's Activity tab) | D-8 | 1 day |
+| 4a | Imports + heart rate (**done 2026-12-10; security PASS; fix round 1**) | D-16 (decided) | 0.5–1 day |
+| 4b | Activity (**DONE (security fix round 1) 2026-12-10**; D-8 option A, built before the phone's Activity tab) | D-8 (decided) | 1 day |
 | 5 | Profile data: routines, favourites, nutrition, measurements, progress, recovery | D-19 | 2 days |
 | 6 | AI coach | D-2 | 2 days |
 | 7 | Notifications | D-3 | 0.5–1 day |
@@ -256,9 +256,9 @@ SEED_DATA_DIR=../fitzone-design/data
 DEMO_PASSWORD=                            # dev/staging --with-demo only
 
 # --- email (phase 1; D-5) ---
-EMAIL_BACKEND=console                     # console | smtp | <provider>
-EMAIL_FROM=no-reply@example.com
-SMTP_URL=
+EMAIL_BACKEND=console                     # console | smtp (ARCHITECTURE §10.1)
+SMTP_HOST=                                # + SMTP_PORT, SMTP_USERNAME, SMTP_PASSWORD, SMTP_FROM,
+                                          #   SMTP_SECURITY, SMTP_TIMEOUT_S (.env.example)
 
 # --- social sign-in (phase 1b; D-7) ---
 GOOGLE_CLIENT_IDS=
@@ -365,7 +365,8 @@ with cookies; roles and owner-only access are enforced; errors, logs, request id
 - Migration `0001_auth`: `users`, `user_roles`, `auth_identities`, `refresh_tokens`, `email_codes`, `profiles`,
   `user_settings`, `user_consents`, `audit_logs`, `app_config`.
 - External: an email provider for real codes — **needs the user (D-5)**. Dev prints codes to the console;
-  staging needs the real one.
+  staging needs the real one. SMTP sender built 2026-12-10 (`aiosmtplib`), so the provider only needs
+  `SMTP_*` settings.
 - **1b (Google/Apple sign-in)** — needs your Google Cloud OAuth client IDs and Apple Developer Sign in with Apple
   set-up (**needs the user, D-7**). Can ship after phase 3 if the accounts aren't ready.
 
@@ -410,6 +411,8 @@ uv run pytest tests -m "integration" -k auth  # pasted output
 
 ## Phase 2 — Catalogue and seed (1.5 days)
 
+**Status 2026-12-10: DONE after fix round 1** (backend-reviewer, security-auditor, api-contract-tester findings fixed; security re-check PASS; orchestrator verify: make check 395 passed (98%), contract 150 passed + 2 xfail (admin userId, phone Exercise.media)). Verified on an isolated DB and on the test DB: `alembic` round trips (-1 and base) + `check` clean; `make seed` 1935 inserted then "0 inserted, 0 updated, 0 removed"; `make check` 395 passed + 2 xfail (admin `userId`, phone `Exercise.media`: other apps), 98%; contract 150 passed + 2 xfail; layer check OK; live smoke (single session + new-sign-in email, cache keys, 422s). Deviations: `app/seed/read.py` added; DATA_MODEL widened plan `reps` to 40 chars and made `hindi_name` nullable (data has both); no Hindi trigram index (alembic can't compare expression indexes); `popular=` not built (needs Phase 3 data). Same day: refresh tokens moved to one row per user with one hash (ARCHITECTURE §6.2, `0001` edited in place); catalogue cache in its own Redis (`CACHE_REDIS_URL`).
+
 **Goal.** The catalogue lives in Postgres, loaded from `fitzone-design/data/*.json` without copying it, and is
 served read-only to the phone in English and Hindi, fast and cached.
 
@@ -453,6 +456,22 @@ curl -s 'localhost:8000/api/v1/muscles/biceps_long_head/exercises' | head -c 400
 ---
 
 ## Phase 3 — Workouts sync, honouring the Flutter contract (1.5 days)
+
+**Status 2026-12-10: DONE.** Reviews: backend-reviewer + security-auditor CHANGES → fix round 1 → security re-check PASS; api-contract-tester drift is phone-side only (10 strict xfails, flutter-engineer). Orchestrator verify: make check 526 passed (98%), contract 185 passed + 12 xfail, layer check OK, pip-audit on the locked deps: no known vulnerabilities.
+Verified on a scratch DB (dropped afterwards) and the test DB: `alembic` round trips (base and -1) + `check` clean;
+`make check` 475 passed + 2 xfail (admin `userId`, phone `Exercise.media`: other apps), 98%; contract 157 passed +
+2 xfail; layer check OK; EXPLAIN (ANALYZE, BUFFERS) of every hot path on 1,001 users / 10,500 workouts / 210k sets
+(index scans only; history page 0.7 ms, PR rebuild read 12 ms, upload 6 statements); live smoke (upload, retry,
+edit, list, PRs, cross-user 404). Fixtures are hand-written and temporary until the Flutter step 1 lands.
+Deviations: no `ended_at` column; set `client_uuid` nullable for skipped sets; packages fastapi-pagination,
+sqlakeyset, babel and limits (user decisions 2026-12-10) replace our pagination, Accept-Language parsing and Lua
+rate limiter.
+Fix round 1 (2026-12-10, all three reviews): replay cache keeps only body hashes (answers read back from the DB);
+one lock per workout for C1/C2/C3 (redis-py `Lock`); keys from the parsed uuid; emails on their own arq queue and
+worker; progress rebuilds collapse per person (revision counter) and share an advisory lock with sync writes;
+`hide_parameters`; history times bounded to [2000, 2100); C2 keeps the 60 × 100 bounds; `progress_records
+(exercise_id)` index; rate-limit keys `rlw:`; 50 workout writes per person per day (user decision). Reviews pending
+again.
 
 **Goal.** The phone's existing sync engine works against the real server with no change to its paths, payloads or
 status rules (API.md §4), with no duplicates on retry.
@@ -502,6 +521,25 @@ uv run pytest -m contract -v           # every Flutter fixture listed and passin
 
 ## Phase 4a — Imports and heart rate (0.5–1 day)
 
+**Status 2026-12-10: DONE (security PASS; fix round 1).** Fix round 1: the switch records the heart-rate consent
+(`user_consents` kind `heart_rate`, version + time; off sets `withdrawn_at`, same transaction); C6 `imported` id
+is `{platform}:{record id}`; `health_day` (500/24 h, decided) counts only valid, allowed uploads; `sync_limit`
+shared in `deps.py`; race tests wait on `pg_stat_activity` instead of a sleep. Re-verified on a scratch DB:
+round trips + `check` clean, `make check` 616 passed + 18 xfail (98%), `-k "imports or heart_rate"` 86 passed +
+6 xfail, contract 207 passed + 18 xfail, layers OK, live smoke (consent given/withdrawn, two platforms = two
+summaries, four 422s left `rlw:health_day` unchanged). First round: D-16 decided (switch off by default, 422 `hr_sync_off`, off deletes
+the server copies; kept until the person or the account deletes them). Verified on a scratch DB (dropped
+afterwards): `alembic` round trips (base and -1) + `check` clean; `make check` 602 passed + 15 xfail (98%);
+`-k "imports or heart_rate"` 72 passed + 3 xfail (phone-side drift); contract 199 passed + 15 xfail; layer check
+OK; EXPLAIN (ANALYZE, BUFFERS) of every new hot path on 1,001 users / 10,500 workouts / 10,500 imports / 15,800
+summaries (index scans; lists 0.02–0.5 ms); p50/p95 C6 6.8/10.1 ms, C9 5.7/6.5 ms, lists ≤ 4.6/5.2 ms; live smoke
+(switch, link either order, repeats, merge ownership, switch-off, C5, cross-user 404, logs: 0 bpm values or ids).
+Deviations: summaries and imports refer to workouts and records by the phone's ids (no `user_workout_id`,
+`imported_workout_id` or `overlaps_workout_id` FKs; `overlaps_workout_client_uuid` instead), so any upload order
+works with no linking code; `device_name` text(248); C6/C9 have no replay cache or lock (single upserts); the
+switch-off race is closed by a share lock on the settings row; a 500 / 24 h `health_day` cap on C6 + C9 (default,
+cheap to change). No new packages.
+
 **Goal.** Imported workouts and heart-rate summaries reach the account under the person's switches, and the three
 deletion scopes work.
 
@@ -526,6 +564,18 @@ fixtures for `ImportedWorkout` and `HeartRateSummary` JSON; no heart-rate value 
 ---
 
 ## Phase 4b — Activity (1 day; after the phone's Activity tab, pending.md #1, #2, #4)
+
+**Status 2026-12-10: DONE (security fix round 1).** Built from the spec before the phone's tab (user decision), to the
+API.md §9 "Flutter contract". D-8 option A: migration `0005_activity` has four tables, not seven —
+`activity_daily_summaries` (one row per person, local day and metric), `activity_sessions`, `activity_goals`,
+`connected_health_sources` — plus `user_settings.activity_to_account` and the `activity` consent kind. Dropped
+for option A: `activity_records`, `health_sync_logs`, `health_sync_cursors` and the `aggregate_activity_daily`
+job (no `app/worker/jobs/activity.py`): the phone sends the platform's daily totals and the summaries are read
+in two indexed queries. Added: `GET /v1/activity/monthly-summary` (spec §8 monthly charts) in place of
+`GET /v1/activity/records`. Verified: migration round trips (base and -1) + `alembic check` on a scratch DB, dev
+and test DBs at head with `alembic check` clean; `make check`; `pytest -k activity`; contract tests; layer check;
+EXPLAIN plans and p50/p95 on 903k day rows; live smoke (switch, consent, dedupe, not granted, IST/UTC week,
+switch off, 404, log grep).
 
 **Goal.** Activity spec §6–7 tables and endpoints, storing only what the person allowed.
 

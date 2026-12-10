@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Literal, Self
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # HS256 keys and HMAC peppers shorter than this are guessable (RFC 7518 §3.2).
@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     database_url: str
     redis_url: str
+    # Catalogue response cache: a separate Redis DB (production: its own instance with maxmemory +
+    # allkeys-lru), so evictions never touch sessions, rate limits or jobs (ARCHITECTURE §19).
+    cache_redis_url: str
     # Seed files are read in place, never copied (DATA_MODEL §17).
     seed_data_dir: Path = BACKEND_DIR.parent / "fitzone-design" / "data"
     # Only `python -m app.seed --with-demo` reads it (dev and staging); never taken from demo.json.
@@ -43,12 +46,24 @@ class Settings(BaseSettings):
     # Salt for hashing user ids in logs.
     log_hash_salt: str
     admin_origin: str = "http://localhost:3000"
-    # Only a console client exists until DECISIONS D-5 picks a provider; staging and prod refuse it.
-    email_provider: Literal["console"] = "console"
+    # Email (DECISIONS D-5: provider-neutral SMTP). "console" prints codes: staging and prod refuse it.
+    email_backend: Literal["console", "smtp"] = "console"
+    smtp_host: str | None = None
+    smtp_port: int = Field(587, ge=1, le=65535)
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: str | None = None  # e.g. "workoutIQ <no-reply@example.com>"
+    # "none" sends in plain text: only for a local test server, refused in staging and prod.
+    smtp_security: Literal["starttls", "tls", "none"] = "starttls"
+    smtp_timeout_s: float = Field(10, ge=1, le=60)
+    # Optional: the "Open workoutIQ" button and a logo image in emails. Unset = text only, no links or images.
+    app_public_url: str | None = None
+    email_logo_url: str | None = None
 
     # Only the test suite reads these.
     test_database_url: str | None = None
     test_redis_url: str | None = None
+    test_cache_redis_url: str | None = None
 
     @model_validator(mode="after")
     def check_jwt_kids_unique(self) -> Self:
@@ -78,10 +93,33 @@ class Settings(BaseSettings):
                     f"{name} is a placeholder or shorter than {MIN_SECRET_BYTES} bytes; "
                     f"set a real secret before starting with ENV={self.env}"
                 )
-        if self.email_provider == "console":
-            raise ValueError(
-                f"EMAIL_PROVIDER=console prints codes; ENV={self.env} needs a real provider (D-5)"
-            )
+        if self.email_backend == "console":
+            raise ValueError(f"EMAIL_BACKEND=console prints codes; ENV={self.env} needs EMAIL_BACKEND=smtp")
+        if self.smtp_security == "none":
+            raise ValueError(f"SMTP_SECURITY=none sends in plain text; ENV={self.env} needs starttls or tls")
+        password = self.smtp_password.get_secret_value() if self.smtp_password else ""
+        if any(PLACEHOLDER_MARK in value for value in (self.smtp_username or "", password)):
+            raise ValueError(f"SMTP_USERNAME or SMTP_PASSWORD is a placeholder; set it before ENV={self.env}")
+        return self
+
+    @field_validator("app_public_url", "email_logo_url")
+    @classmethod
+    def must_be_https(cls, url: str | None) -> str | None:
+        if url and not url.startswith("https://"):
+            raise ValueError("must be a full https:// URL")
+        return url or None
+
+    @model_validator(mode="after")
+    def check_smtp_settings(self) -> Self:
+        if self.email_backend != "smtp":
+            return self
+        if not self.smtp_host or not self.smtp_from:
+            raise ValueError("EMAIL_BACKEND=smtp needs SMTP_HOST and SMTP_FROM")
+        if (self.smtp_username is None) != (self.smtp_password is None):
+            raise ValueError("SMTP_USERNAME and SMTP_PASSWORD are set together or not at all")
+        if self.smtp_security == "tls" and self.smtp_port == 587:
+            # 587 is the STARTTLS port; implicit TLS there just hangs until the timeout.
+            raise ValueError("SMTP_SECURITY=tls uses port 465 (SMTP_PORT=465); port 587 is for starttls")
         return self
 
     @property

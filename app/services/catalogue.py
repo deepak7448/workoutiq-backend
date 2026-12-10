@@ -1,7 +1,8 @@
 """The public catalogue: muscles, exercises, 3D models, programs and foods, in English or Hindi.
 
-Responses are cached in Redis as JSON per (URL, language, catalogue version), and the same three make the
-ETag, so a new seed or admin publish (which bumps the version) changes both at once (ARCHITECTURE §19).
+Responses are cached in Redis as JSON per (path, validated parameters, language, catalogue version), and the
+same make the ETag, so a new seed or admin publish (which bumps the version) changes both at once
+(ARCHITECTURE §19).
 """
 
 import hashlib
@@ -16,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError
 from app.core.i18n import Language, localized
 from app.core.messages import ErrorCode
-from app.core.pagination import PageRequest
+from app.core.pagination import CataloguePage, CatalogueParams
 from app.models.catalogue import AnatomicalMuscle, AnatomyModel, Exercise
 from app.models.nutrition import MEALS, NutritionFood
 from app.models.programs import WEEKDAYS, WorkoutPlan
@@ -37,12 +38,15 @@ class CatalogueService:
 
     # --- caching ---
 
-    async def etag(self, lang: Language, url: str) -> str:
+    async def etag(self, lang: Language, path: str, params: tuple[object, ...]) -> str:
+        """`params` are validated models and values, serialised in their fixed field order."""
         version, _ = await repo.catalog_version(self.session)
-        digest = hashlib.sha256(f"{version}|{lang}|{url}".encode()).hexdigest()[:32]
+        digest = hashlib.sha256(to_json([version, lang, path, params])).hexdigest()[:32]
         return f'"{digest}"'
 
-    async def cached_json(self, etag: str, build: Callable[[], Awaitable[Body]]) -> bytes:
+    async def cached_json(self, etag: str, build: Callable[[], Awaitable[Body]], *, store: bool) -> bytes:
+        if not store:
+            return to_json(await build())
         key = f"catalog:{etag}"
         body: bytes | None = await self.redis.get(key)
         if body is None:
@@ -65,13 +69,13 @@ class CatalogueService:
         ]
 
     async def muscles(
-        self, filters: out.MuscleFilters, request: PageRequest, lang: Language
-    ) -> out.Page[out.Muscle]:
-        rows, total = await repo.muscles(self.session, filters, request)
-        return out.Page(
-            items=[muscle_body(row, lang) for row in rows],
-            next_cursor=request.next_cursor(total),
-            total=total,
+        self, filters: out.MuscleFilters, request: CatalogueParams, lang: Language
+    ) -> CataloguePage[out.Muscle]:
+        rows = await repo.muscles(self.session, filters, request)
+        return CataloguePage(
+            items=[muscle_body(row, lang) for row in rows.items],
+            next_cursor=rows.next_cursor,
+            total=rows.total,
         )
 
     async def muscle(self, key: str, lang: Language) -> out.MuscleDetail:
@@ -82,26 +86,26 @@ class CatalogueService:
         return out.MuscleDetail(**muscle_body(row, lang).model_dump(), meshes=meshes)
 
     async def muscle_exercises(
-        self, key: str, role: str | None, request: PageRequest, lang: Language
-    ) -> out.Page[out.MuscleExercise]:
+        self, key: str, role: str | None, request: CatalogueParams, lang: Language
+    ) -> CataloguePage[out.MuscleExercise]:
         muscle = await self.find(repo.muscle(self.session, key))
-        rows, total = await repo.muscle_exercises(self.session, muscle.id, role, request)
-        return out.Page(
-            items=[out.MuscleExercise(**card(row, lang), role=role) for row, role in rows],
-            next_cursor=request.next_cursor(total),
-            total=total,
+        rows = await repo.muscle_exercises(self.session, muscle.id, role, request)
+        return CataloguePage(
+            items=[out.MuscleExercise(**card(row, lang), role=row_role) for row, row_role in rows.items],
+            next_cursor=rows.next_cursor,
+            total=rows.total,
         )
 
     # --- exercises, equipment ---
 
     async def exercises(
-        self, filters: out.ExerciseFilters, request: PageRequest, lang: Language
-    ) -> out.Page[out.ExerciseCard]:
-        rows, total = await repo.exercises(self.session, filters, request)
-        return out.Page(
-            items=[out.ExerciseCard(**card(row, lang)) for row in rows],
-            next_cursor=request.next_cursor(total),
-            total=total,
+        self, filters: out.ExerciseFilters, request: CatalogueParams, lang: Language
+    ) -> CataloguePage[out.ExerciseCard]:
+        rows = await repo.exercises(self.session, filters, request)
+        return CataloguePage(
+            items=[out.ExerciseCard(**card(row, lang)) for row in rows.items],
+            next_cursor=rows.next_cursor,
+            total=rows.total,
         )
 
     async def exercise(self, key: str, lang: Language) -> out.Exercise:
@@ -124,6 +128,7 @@ class CatalogueService:
         return out.Exercise(
             **card(row, lang),
             **texts,
+            slug=row.slug,
             recommended_sets=row.recommended_sets,
             equipment_match=row.equipment_match,
             muscles=[
@@ -177,13 +182,13 @@ class CatalogueService:
     # --- programs ---
 
     async def programs(
-        self, filters: out.ProgramFilters, request: PageRequest, lang: Language
-    ) -> out.Page[out.ProgramCard]:
-        rows, total = await repo.programs(self.session, filters, request)
-        return out.Page(
-            items=[out.ProgramCard(**program_card(row, lang)) for row in rows],
-            next_cursor=request.next_cursor(total),
-            total=total,
+        self, filters: out.ProgramFilters, request: CatalogueParams, lang: Language
+    ) -> CataloguePage[out.ProgramCard]:
+        rows = await repo.programs(self.session, filters, request)
+        return CataloguePage(
+            items=[out.ProgramCard(**program_card(row, lang)) for row in rows.items],
+            next_cursor=rows.next_cursor,
+            total=rows.total,
         )
 
     async def check_program_access(self, key: str, caller: Caller | None) -> bool:
@@ -233,11 +238,11 @@ class CatalogueService:
     # --- nutrition ---
 
     async def foods(
-        self, filters: out.FoodFilters, request: PageRequest, lang: Language
-    ) -> out.Page[out.Food]:
-        rows, total = await repo.foods(self.session, filters, request)
-        return out.Page(
-            items=[food_body(row, lang) for row in rows], next_cursor=request.next_cursor(total), total=total
+        self, filters: out.FoodFilters, request: CatalogueParams, lang: Language
+    ) -> CataloguePage[out.Food]:
+        rows = await repo.foods(self.session, filters, request)
+        return CataloguePage(
+            items=[food_body(row, lang) for row in rows.items], next_cursor=rows.next_cursor, total=rows.total
         )
 
     async def food(self, key: str, lang: Language) -> out.Food:
@@ -342,9 +347,18 @@ def food_body(row: NutritionFood, lang: Language) -> out.Food:
             fat_g=float(row.fat_g_100g),
         ),
         portions=[
-            out.Portion(id=p.key, grams=float(p.grams), approx=p.approx, **localized(p, lang, "label"))
+            out.Portion(
+                id=p.key,
+                grams=float(p.grams),
+                approx=p.approx,
+                basis=p.basis,
+                flag=p.flag,
+                **localized(p, lang, "label"),
+            )
             for p in row.portions
         ],
         estimate=row.estimate,
         source=row.source,
+        note=row.note,
+        flag=row.flag,
     )

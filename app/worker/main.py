@@ -1,43 +1,108 @@
-"""arq worker: `uv run arq app.worker.main.WorkerSettings` (ARCHITECTURE §10)."""
+"""arq workers (ARCHITECTURE §10), one process each:
+- `uv run arq app.worker.main.WorkerSettings`: the default queue (progress rebuilds);
+- `uv run arq app.worker.main.EmailWorkerSettings`: emails on their own queue, so a code never waits behind a
+  backlog of other jobs.
+"""
 
 import logging
 from typing import Any, ClassVar
 
 import structlog
 from arq.connections import RedisSettings
+from arq.worker import Retry
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.clients.email import ConsoleEmailClient, EmailMessage, Template
+from app.clients.email import (
+    EMAIL_QUEUE,
+    TEMPORARY_FAILURES,
+    EmailMessage,
+    EmailRejected,
+    Template,
+    email_client,
+)
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.core.seed_files import read_seed_json
+from app.db.session import create_engine
+from app.worker.jobs.progress import refresh_progress_records
 
 log = structlog.get_logger()
 
 
+# A failed send is tried again after 30 s, then 60 s (3 tries in all); the job still expires with the code.
+EMAIL_MAX_TRIES = 3
+RETRY_DELAY_S = 30
+
+
 class EmailSendFailed(Exception):
-    """Raised in place of the provider's error, whose message can hold the address: arq logs the job's
+    """Raised in place of the server's error, whose message can hold the address: arq logs the job's
     exception."""
 
 
 async def send_email(ctx: dict[str, Any], to: str, template: Template, params: dict[str, str]) -> None:
     try:
         await ctx["email"].send(EmailMessage(to=to, template=template, params=params))
+    except EmailRejected as exc:
+        # A permanent refusal (5xx) would only be refused again, so it isn't retried.
+        log.warning("email_rejected", template=template, smtp_code=exc.code)
+        raise EmailSendFailed(f"rejected {exc.code}") from None
+    except TEMPORARY_FAILURES as exc:
+        job_try = ctx["job_try"]
+        log.warning("email_failed", template=template, error_type=type(exc).__name__, job_try=job_try)
+        raise Retry(defer=RETRY_DELAY_S * job_try) from None
     except Exception as exc:
-        log.warning("email_failed", template=template, error_type=type(exc).__name__)
+        # A bug (template, bad header) fails the same way every time: no retry.
+        log.error("email_failed", template=template, error_type=type(exc).__name__, job_try=ctx["job_try"])
         raise EmailSendFailed(type(exc).__name__) from None
+    log.info("email_sent", template=template)
+
+
+def start_logging() -> None:
+    configure_logging(get_settings().log_level)
+    # arq logs every job's arguments at INFO, and send_email's are an address and a code.
+    logging.getLogger("arq").setLevel(logging.WARNING)
+
+
+async def email_startup(ctx: dict[str, Any]) -> None:
+    """The email worker needs no database: only the email client."""
+    start_logging()
+    ctx["email"] = email_client(get_settings())
 
 
 async def startup(ctx: dict[str, Any]) -> None:
     settings = get_settings()
-    configure_logging(settings.log_level)
-    # arq logs every job's arguments at INFO, and send_email's are an address and a code.
-    logging.getLogger("arq").setLevel(logging.WARNING)
-    # Only the console client exists until D-5; it refuses to run outside ENV=dev.
-    ctx["email"] = ConsoleEmailClient(settings.env)
+    start_logging()
+    ctx["engine"] = create_engine(settings.database_url)
+    ctx["sessionmaker"] = async_sessionmaker(ctx["engine"], expire_on_commit=False)
+    # The record rules are read in place from fitzone-design/data, like the seed.
+    low, high = read_seed_json(settings.seed_data_dir, "progress.json")["strength"]["estimated_1rm"][
+        "valid_reps"
+    ]
+    ctx["valid_reps"] = (low, high)
+
+
+async def shutdown(ctx: dict[str, Any]) -> None:
+    await ctx["engine"].dispose()
+
+
+# arq reads only a settings class's own attributes (`__dict__`), not inherited ones, so each class spells out
+# everything; a subclass would silently fall back to arq's defaults (Redis on localhost, DB 0).
+REDIS_SETTINGS = RedisSettings.from_dsn(get_settings().redis_url)
 
 
 class WorkerSettings:
-    functions: ClassVar = [send_email]
+    functions: ClassVar[list[Any]] = [refresh_progress_records]
     on_startup = startup
-    redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
-    # Job arguments hold codes; keep nothing once a job is done.
+    on_shutdown = shutdown
+    redis_settings = REDIS_SETTINGS
+    # Job arguments hold codes and user ids; keep nothing once a job is done.
     keep_result = 0
+
+
+class EmailWorkerSettings:
+    functions: ClassVar[list[Any]] = [send_email]
+    queue_name = EMAIL_QUEUE
+    on_startup = email_startup
+    redis_settings = REDIS_SETTINGS
+    keep_result = 0
+    max_tries = EMAIL_MAX_TRIES

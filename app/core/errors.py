@@ -13,6 +13,9 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic_core import PydanticCustomError
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+from sqlalchemy.exc import InterfaceError, OperationalError
 from starlette.exceptions import HTTPException
 
 from app.core.messages import ERRORS, FIELD_TEXT, ErrorCode, FieldError
@@ -34,12 +37,24 @@ PYDANTIC_FIELD_KEYS = {
 LIMIT_PARAMS = {"min_length": "min", "ge": "min", "gt": "min", "max_length": "max", "le": "max", "lt": "max"}
 # Raised by our validators through invalid_field(), so pydantic's error type is our key.
 CUSTOM_FIELD_KEYS = {
+    FieldError.FIELD_REQUIRED,
+    FieldError.TOO_LARGE,
     FieldError.PASSWORD_TOO_SHORT,
     FieldError.PASSWORD_TOO_LONG,
     FieldError.PASSWORD_COMMON,
     FieldError.AGE_UNDER_18,
     FieldError.EMAIL_INVALID,
 }
+# The database or Redis can't be reached (or the database refused for a passing reason such as a deadlock):
+# 503, which the phone retries. OSError covers refused and timed-out connections.
+OUTAGE_ERRORS: tuple[type[Exception], ...] = (
+    OSError,
+    OperationalError,
+    InterfaceError,
+    RedisConnectionError,
+    RedisTimeoutError,
+)
+OUTAGE_RETRY_AFTER_S = 5
 # Errors raised by the framework (unknown path, wrong method, …) by status.
 STATUS_CODES = {
     400: ErrorCode.BAD_REQUEST,
@@ -173,6 +188,14 @@ def install_error_handlers(app: FastAPI) -> None:
         fallback = ErrorCode.SERVER_ERROR if status >= 500 else ErrorCode.BAD_REQUEST
         code = STATUS_CODES.get(status, fallback)
         return error_response(request, AppError(code, headers=exc.headers), status)
+
+    async def on_outage(request: Request, exc: Exception) -> JSONResponse:
+        structlog.get_logger().warning("dependency_unavailable", error_type=type(exc).__name__)
+        retry = {"Retry-After": str(OUTAGE_RETRY_AFTER_S)}
+        return error_response(request, AppError(ErrorCode.UNAVAILABLE, headers=retry))
+
+    for outage in OUTAGE_ERRORS:
+        app.add_exception_handler(outage, on_outage)
 
     @app.exception_handler(Exception)
     async def on_crash(request: Request, exc: Exception) -> JSONResponse:

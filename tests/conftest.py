@@ -1,9 +1,11 @@
-from collections.abc import AsyncIterator, Callable
+import socket
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from aiosmtpd.controller import Controller
 from alembic import command
 from alembic.config import Config
 from asgi_lifespan import LifespanManager
@@ -16,12 +18,17 @@ from app.core.config import Settings, get_settings
 from app.main import create_app
 from app.seed.load import load_catalogue
 from app.seed.read import SeedData, read_seed
-from tests.fakes import FakeEmailClient
+from tests.fakes import FakeEmailClient, LocalSmtpInbox
 
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
-# TRUNCATE … CASCADE from these empties every table of phase 1 (and, through users, some catalogue tables;
-# `catalog_api` loads the catalogue again).
-ROOT_TABLES = "users, audit_logs, app_config"
+# Empties every table of phase 1 but leaves the catalogue: users are deleted row by row (their rows cascade,
+# catalogue rows they edited get `updated_by` NULL), where TRUNCATE users CASCADE would empty the catalogue
+# too. The catalogue version stays, like the catalogue.
+CLEAN_PHASE_1 = (
+    "TRUNCATE audit_logs",
+    "DELETE FROM app_config WHERE key <> 'catalog_version'",
+    "DELETE FROM users",
+)
 
 ClientFactory = Callable[[Settings], AbstractAsyncContextManager[AsyncClient]]
 
@@ -30,11 +37,45 @@ ClientFactory = Callable[[Settings], AbstractAsyncContextManager[AsyncClient]]
 def settings() -> Settings:
     """App settings pointed at the test database and Redis DB, never the dev ones."""
     base = get_settings()
-    if not base.test_database_url or not base.test_redis_url:
-        pytest.fail("Set TEST_DATABASE_URL and TEST_REDIS_URL (see .env.example)")
+    if not base.test_database_url or not base.test_redis_url or not base.test_cache_redis_url:
+        pytest.fail("Set TEST_DATABASE_URL, TEST_REDIS_URL and TEST_CACHE_REDIS_URL (see .env.example)")
     return base.model_copy(
-        update={"env": "test", "database_url": base.test_database_url, "redis_url": base.test_redis_url}
+        update={
+            "env": "test",
+            "database_url": base.test_database_url,
+            "redis_url": base.test_redis_url,
+            "cache_redis_url": base.test_cache_redis_url,
+        }
     )
+
+
+@dataclass
+class LocalSmtp:
+    inbox: LocalSmtpInbox
+    settings: Settings  # the test settings, sending to this server
+
+
+@pytest.fixture
+def local_smtp(settings: Settings) -> Iterator[LocalSmtp]:
+    """A real SMTP server on localhost (aiosmtpd), so the real SMTP client is tested without the network."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    inbox = LocalSmtpInbox()
+    controller = Controller(inbox, hostname="127.0.0.1", port=port)
+    controller.start()
+    smtp_settings = settings.model_copy(
+        update={
+            "email_backend": "smtp",
+            "smtp_host": "127.0.0.1",
+            "smtp_port": port,
+            "smtp_from": "workoutIQ <no-reply@example.com>",
+            "smtp_security": "none",
+            "smtp_timeout_s": 0.5,
+        }
+    )
+    yield LocalSmtp(inbox, smtp_settings)
+    controller.stop()
 
 
 @pytest.fixture(autouse=True)
@@ -91,8 +132,10 @@ async def api(migrated_db: None, settings: Settings) -> AsyncIterator[Api]:
     """A clean database and Redis DB per test; email goes to an in-memory outbox, never the queue."""
     async with running_app(settings) as (app, client):
         async with app.state.engine.begin() as conn:
-            await conn.execute(text(f"TRUNCATE {ROOT_TABLES} CASCADE"))
+            for statement in CLEAN_PHASE_1:
+                await conn.execute(text(statement))
         await app.state.redis.flushdb()
+        await app.state.cache.flushdb()
         outbox = FakeEmailClient()
         app.state.email = outbox
         yield Api(app=app, client=client, outbox=outbox)
@@ -105,7 +148,8 @@ def seed_data(settings: Settings) -> SeedData:
 
 @pytest.fixture
 async def catalog_api(api: Api, seed_data: SeedData) -> Api:
-    """`api` with the catalogue loaded from fitzone-design/data, read in place."""
+    """`api` with the catalogue loaded from fitzone-design/data, read in place. The catalogue survives between
+    tests, so this is a quick no-op unless the last test changed it (then it is put back)."""
     async with api.app.state.engine.begin() as conn:
         await load_catalogue(conn, seed_data)
     return api

@@ -61,6 +61,7 @@ class Settings(BaseModel):
     theme: Literal["dark", "light", "system"]
     language: Literal["en", "hi"]
     hr_to_account: bool
+    activity_to_account: bool
 
 
 class SettingsUpdate(BaseModel):
@@ -71,6 +72,7 @@ class SettingsUpdate(BaseModel):
     theme: Literal["dark", "light", "system"] = "dark"
     language: Literal["en", "hi"] = "en"
     hr_to_account: bool = False
+    activity_to_account: bool = False
 
 
 class Me(BaseModel):
@@ -86,12 +88,20 @@ class Me(BaseModel):
     settings: Settings
 
 
-ConsentKind = Literal["terms", "privacy_notice"]
+# The notices the apps show and the person accepts with POST /v1/me/consents.
+NoticeKind = Literal["terms", "privacy_notice"]
+# heart_rate and activity: given and withdrawn only by their "Save … to your account" switches (C8), never
+# posted.
+ConsentKind = Literal["terms", "privacy_notice", "heart_rate", "activity"]
 ConsentVersion = Annotated[str, Field(min_length=1, max_length=20)]
+# The wording of the switch the person agrees to (copy_app `hr_sync`); bump it when that wording changes.
+HEART_RATE_NOTICE_VERSION = "v1"
+# The same for "Save activity to your account" (copy_app, to be written; DECISIONS D-8).
+ACTIVITY_NOTICE_VERSION = "v1"
 
 
 class ConsentCreate(BaseModel):
-    kind: ConsentKind
+    kind: NoticeKind
     version: ConsentVersion
 
 

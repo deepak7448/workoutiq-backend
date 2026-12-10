@@ -11,6 +11,7 @@ from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.email import EmailClient, EmailMessage
+from app.clients.storage import Storage
 from app.core.config import Settings
 from app.core.errors import AppError, field_error
 from app.core.logging import email_key
@@ -79,13 +80,14 @@ class AuthService:
         email: EmailClient,
         settings: Settings,
         meta: MetaService,
+        storage: Storage,
     ) -> None:
         self.session = session
         self.redis = redis
         self.email = email
         self.settings = settings
         self.otp = OtpService(session, redis, email, settings)
-        self.users = UsersService(session)
+        self.users = UsersService(session, storage)
         self.meta = meta
 
     def email_key(self, email: str) -> str:

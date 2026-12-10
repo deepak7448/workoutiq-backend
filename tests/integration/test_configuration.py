@@ -69,7 +69,7 @@ def test_the_migration_keeps_saved_rows_down_and_up(migrated_db: None, settings:
 
 async def test_a_saved_change_shows_once_the_cache_expires(api: Api) -> None:
     now = [0.0]
-    cache = ConfigCache(api.app.state.configuration.rules, ttl_s=60, clock=lambda: now[0])
+    cache = ConfigCache(ttl_s=60, clock=lambda: now[0])
     async with api.db() as session:
         meta = MetaService(session, cache)
         assert (await meta.limits()).workout.max_kg == 1000
@@ -130,7 +130,7 @@ async def test_requests_at_the_end_of_the_minute_read_once(api: Api, monkeypatch
         return await real_read(session)
 
     monkeypatch.setattr(configuration, "saved_values", counted)
-    cache = ConfigCache(api.app.state.configuration.rules)
+    cache = ConfigCache()
     async with api.db() as session:
         await asyncio.gather(*(cache.get(session) for _ in range(20)))
 

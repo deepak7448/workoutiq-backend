@@ -11,6 +11,7 @@ from alembic.config import Config
 from asgi_lifespan import LifespanManager
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,7 +19,7 @@ from app.core.config import Settings, get_settings
 from app.main import create_app
 from app.seed.load import load_catalogue
 from app.seed.read import SeedData, read_seed
-from tests.fakes import FakeEmailClient, LocalSmtpInbox
+from tests.fakes import FakeEmailClient, LocalSmtpInbox, MemoryStorage
 
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 # Empties every table of phase 1 but leaves the catalogue: users are deleted row by row (their rows cascade,
@@ -45,6 +46,12 @@ def settings() -> Settings:
             "database_url": base.test_database_url,
             "redis_url": base.test_redis_url,
             "cache_redis_url": base.test_cache_redis_url,
+            # Tests use MemoryStorage, but the app still builds its S3 client at startup. Without keys,
+            # botocore looks for credentials on the network (the cloud metadata service: about 2 s per app
+            # start, and a network call); a local endpoint and test keys keep it offline.
+            "s3_endpoint_url": base.test_s3_endpoint_url or "http://127.0.0.1:9",
+            "s3_access_key_id": "test-only-key",
+            "s3_secret_access_key": SecretStr("test-only-secret"),
         }
     )
 
@@ -96,7 +103,8 @@ def migrated_db(settings: Settings) -> None:
 async def running_app(app_settings: Settings) -> AsyncIterator[tuple[FastAPI, AsyncClient]]:
     app = create_app(app_settings)
     async with (
-        LifespanManager(app),
+        # The default 5 s start-up timeout fails tests when this shared machine is busy.
+        LifespanManager(app, startup_timeout=30),
         AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
     ):
         yield app, client
@@ -116,11 +124,13 @@ def make_client(migrated_db: None) -> ClientFactory:
 
 @dataclass
 class Api:
-    """The running app, its HTTP client, the fake email outbox and a way to look into the database."""
+    """The running app, its HTTP client, the fake email outbox and storage, and a way to look into the
+    database."""
 
     app: FastAPI
     client: AsyncClient
     outbox: FakeEmailClient
+    storage: MemoryStorage
 
     def db(self) -> AsyncSession:
         session: AsyncSession = self.app.state.sessionmaker()
@@ -129,7 +139,8 @@ class Api:
 
 @pytest.fixture
 async def api(migrated_db: None, settings: Settings) -> AsyncIterator[Api]:
-    """A clean database and Redis DB per test; email goes to an in-memory outbox, never the queue."""
+    """A clean database and Redis DB per test; email goes to an in-memory outbox, never the queue, and
+    files to in-memory storage."""
     async with running_app(settings) as (app, client):
         async with app.state.engine.begin() as conn:
             for statement in CLEAN_PHASE_1:
@@ -138,7 +149,9 @@ async def api(migrated_db: None, settings: Settings) -> AsyncIterator[Api]:
         await app.state.cache.flushdb()
         outbox = FakeEmailClient()
         app.state.email = outbox
-        yield Api(app=app, client=client, outbox=outbox)
+        storage = MemoryStorage()
+        app.state.storage = storage
+        yield Api(app=app, client=client, outbox=outbox, storage=storage)
 
 
 @pytest.fixture(scope="session")

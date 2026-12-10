@@ -5,18 +5,21 @@ from typing import Literal, cast
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import AppError
-from app.core.messages import ErrorCode
+from app.clients.storage import Storage
+from app.core.errors import AppError, field_error
+from app.core.messages import ErrorCode, FieldError
 from app.core.permissions import Role, StaffRole
 from app.core.security import hash_password
 from app.models.auth import User
-from app.repositories import activity, heart_rate, users
+from app.repositories import activity, catalogue, heart_rate, users
 from app.schemas.me import (
     ACTIVITY_NOTICE_VERSION,
     HEART_RATE_NOTICE_VERSION,
+    ActiveProgram,
     Consent,
     ConsentCreate,
     ConsentList,
+    Goals,
     Me,
     Profile,
     ProfileUpdate,
@@ -39,8 +42,13 @@ LAST_ACTIVE_EVERY = timedelta(hours=1)
 
 
 def plan_of(user: User) -> Plan:
-    # Subscriptions arrive in phase 8; until then everyone is on the free plan.
+    # The one plan check. Subscriptions arrive in phase 8; until then everyone is on the free plan.
     return "free"
+
+
+def require_premium(user: User) -> None:
+    if plan_of(user) != "premium":
+        raise AppError(ErrorCode.PREMIUM_REQUIRED)
 
 
 def role_of(user: User) -> Role:
@@ -48,9 +56,14 @@ def role_of(user: User) -> Role:
     return cast(Role, user.staff_role.role) if user.staff_role else "user"
 
 
+# Presigned links to private photos live 5 minutes (ARCHITECTURE §11).
+PHOTO_LINK_TTL_S = 300
+
+
 class UsersService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, storage: Storage) -> None:
         self.session = session
+        self.storage = storage
 
     async def load(self, user_id: uuid.UUID) -> User:
         user = await users.get_with_profile(self.session, user_id)
@@ -67,16 +80,57 @@ class UsersService:
             role=role_of(user),
             plan=plan_of(user),
             status=cast(UserStatus, user.status),
-            profile=Profile.model_validate(user.profile),
+            profile=await self.profile_of(user),
+            goals=Goals.model_validate(user.goals) if user.goals else None,
             settings=Settings.model_validate(user.settings),
         )
+
+    async def profile_of(self, user: User) -> Profile:
+        profile = Profile.model_validate(user.profile)
+        if user.profile.active_plan:
+            profile.active_program_id = user.profile.active_plan.key
+        if user.profile.avatar_object_key:
+            profile.avatar_url = await self.storage.presign_get(
+                user.profile.avatar_object_key, "image/webp", PHOTO_LINK_TTL_S
+            )
+        return profile
 
     async def update_profile(self, user_id: uuid.UUID, changes: ProfileUpdate) -> Profile:
         user = await self.load(user_id)
         for field, value in changes.model_dump(exclude_unset=True).items():
             setattr(user.profile, field, value)
         await self.session.commit()
-        return Profile.model_validate(user.profile)
+        return await self.profile_of(user)
+
+    async def set_goals(self, user_id: uuid.UUID, goals: Goals) -> Goals:
+        wanted = set(goals.equipment_ids)
+        unknown = wanted - await catalogue.known_equipment(self.session, wanted)
+        if unknown:
+            index = next(i for i, key in enumerate(goals.equipment_ids) if key in unknown)
+            raise field_error(f"equipment_ids[{index}]", FieldError.FIELD_INVALID)
+        await users.save_goals(self.session, user_id, goals.model_dump())
+        await self.session.commit()
+        return goals
+
+    async def set_active_program(self, user: User, choice: ActiveProgram) -> ActiveProgram:
+        plan_id = None
+        if choice.program_id is not None:
+            found = await catalogue.program_id_and_access(self.session, choice.program_id)
+            if found is None:
+                raise field_error("program_id", FieldError.FIELD_INVALID)
+            plan_id, access = found
+            if access == "premium":
+                require_premium(user)
+        await users.set_active_plan(self.session, user.id, plan_id)
+        await self.session.commit()
+        return choice
+
+    async def delete_avatar(self, user_id: uuid.UUID) -> None:
+        old = await users.set_avatar(self.session, user_id, None)
+        if old:
+            # The object first: if that fails, nothing changed and the person can try again.
+            await self.storage.delete(old)
+        await self.session.commit()
 
     async def update_settings(self, user_id: uuid.UUID, changes: SettingsUpdate) -> Settings:
         values = changes.model_dump(exclude_unset=True)

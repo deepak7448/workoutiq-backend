@@ -3,7 +3,7 @@
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     CheckConstraint,
@@ -16,10 +16,13 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import CITEXT, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, Timestamps, UuidPk, one_of
+
+if TYPE_CHECKING:
+    from app.models.programs import WorkoutPlan
 
 
 def owner_fk() -> ForeignKey:
@@ -44,6 +47,7 @@ class User(UuidPk, Timestamps, Base):
     staff_role: Mapped["UserRole | None"] = relationship(lazy="joined", foreign_keys="UserRole.user_id")
     profile: Mapped["Profile"] = relationship(lazy="raise")
     settings: Mapped["UserSettings"] = relationship(lazy="raise")
+    goals: Mapped["UserGoals | None"] = relationship(lazy="raise")
 
 
 class UserRole(UuidPk, Timestamps, Base):
@@ -120,7 +124,9 @@ class Profile(Timestamps, Base):
     __table_args__ = (
         CheckConstraint("char_length(full_name) <= 80", name="full_name_length"),
         CheckConstraint("height_cm BETWEEN 50 AND 272", name="height_cm_range"),
-        CheckConstraint("sex_for_formulas IN ('male', 'female')", name="sex_for_formulas"),
+        CheckConstraint(
+            "sex_for_formulas IN ('male', 'female', 'prefer_not_to_say')", name="sex_for_formulas"
+        ),
         CheckConstraint("anatomical_model IN ('male', 'female')", name="anatomical_model"),
         CheckConstraint("units IN ('kg', 'lb')", name="units"),
     )
@@ -137,6 +143,50 @@ class Profile(Timestamps, Base):
     active_plan_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("workout_plans.id", ondelete="SET NULL"), index=True
     )
+
+    active_plan: Mapped["WorkoutPlan | None"] = relationship(lazy="raise")
+
+
+GOALS = (
+    "muscle_building",
+    "fat_loss",
+    "strength",
+    "general_fitness",
+    "muscle_definition",
+    "weight_maintenance",
+)
+EXPERIENCE = ("beginner", "intermediate", "advanced")
+EQUIPMENT_PRESETS = ("full_gym", "home_dumbbells", "bodyweight_only")
+DIET_TYPES = ("vegetarian", "non_vegetarian", "vegan")
+DIET_MODIFIERS = ("high_protein", "budget_friendly")
+
+
+class UserGoals(Timestamps, Base):
+    """The onboarding answers (onboarding.json fields); one row per person, written by PUT /v1/me/goals."""
+
+    __tablename__ = "user_goals"
+    __table_args__ = (
+        one_of("goal", *GOALS),
+        one_of("experience", *EXPERIENCE),
+        one_of("equipment_preset", *EQUIPMENT_PRESETS),
+        one_of("diet_type", *DIET_TYPES),
+        CheckConstraint("days_per_week BETWEEN 1 AND 7", name="days_per_week"),
+        CheckConstraint("workout_minutes BETWEEN 10 AND 240", name="workout_minutes"),
+        CheckConstraint("char_length(activity_level) <= 32", name="activity_level_length"),
+        CheckConstraint("diet_modifiers <@ ARRAY['high_protein', 'budget_friendly']", name="diet_modifiers"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(owner_fk(), primary_key=True)
+    goal: Mapped[str] = mapped_column(Text)
+    experience: Mapped[str] = mapped_column(Text)
+    activity_level: Mapped[str | None] = mapped_column(Text)
+    days_per_week: Mapped[int] = mapped_column(SmallInteger)
+    workout_minutes: Mapped[int] = mapped_column(SmallInteger)
+    equipment_preset: Mapped[str] = mapped_column(Text)
+    # Equipment keys, checked against `equipment.key` by the service (an array has no foreign key).
+    equipment_ids: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    diet_type: Mapped[str | None] = mapped_column(Text)
+    diet_modifiers: Mapped[list[str]] = mapped_column(ARRAY(Text))
 
 
 class UserSettings(Timestamps, Base):

@@ -1,16 +1,27 @@
 from fastapi import APIRouter, Depends
 
-from app.api.deps import CurrentUser, UsersServiceDep, current_user, rate_limit
+from app.api.deps import (
+    CurrentUser,
+    UploadsServiceDep,
+    UsersServiceDep,
+    current_user,
+    photo_limit,
+    rate_limit,
+    sync_limit,
+)
 from app.schemas.me import (
+    ActiveProgram,
     Consent,
     ConsentCreate,
     ConsentList,
+    Goals,
     Me,
     Profile,
     ProfileUpdate,
     Settings,
     SettingsUpdate,
 )
+from app.schemas.uploads import Upload, UploadRequest
 
 # "Other reads: 300 / min per user" (ARCHITECTURE §9). current_user runs first, so the limit is per user.
 router = APIRouter(
@@ -41,3 +52,28 @@ async def list_consents(caller: CurrentUser, users: UsersServiceDep) -> ConsentL
 @router.post("/consents", status_code=201)
 async def add_consent(body: ConsentCreate, caller: CurrentUser, users: UsersServiceDep) -> Consent:
     return await users.add_consent(caller.user.id, body)
+
+
+@router.put("/goals", dependencies=[sync_limit])
+async def set_goals(body: Goals, caller: CurrentUser, users: UsersServiceDep) -> Goals:
+    """The onboarding answers; `equipment_ids` must be catalogue equipment."""
+    return await users.set_goals(caller.user.id, body)
+
+
+@router.put("/active-program", dependencies=[sync_limit])
+async def set_active_program(
+    body: ActiveProgram, caller: CurrentUser, users: UsersServiceDep
+) -> ActiveProgram:
+    """A premium program on the free plan → 403 `premium_required`."""
+    return await users.set_active_program(caller.user, body)
+
+
+@router.post("/avatar/uploads", status_code=201, dependencies=[photo_limit])
+async def start_avatar_upload(body: UploadRequest, caller: CurrentUser, uploads: UploadsServiceDep) -> Upload:
+    """PUT the file to `upload_url` with `upload_headers`, then `POST /v1/uploads/{id}/complete`."""
+    return await uploads.start(caller.user.id, "profile_photo", body)
+
+
+@router.delete("/avatar", status_code=204, dependencies=[sync_limit])
+async def delete_avatar(caller: CurrentUser, users: UsersServiceDep) -> None:
+    await users.delete_avatar(caller.user.id)

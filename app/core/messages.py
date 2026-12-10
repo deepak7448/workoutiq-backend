@@ -32,10 +32,17 @@ class ErrorCode(StrEnum):
     NOT_STAFF = "not_staff"
     CLIENT_UUID_MISMATCH = "client_uuid_mismatch"
     WORKOUT_NOT_SYNCED = "workout_not_synced"
+    IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
+    PHOTO_LIMIT_REACHED = "photo_limit_reached"
     HR_SYNC_OFF = "hr_sync_off"
     ACTIVITY_SYNC_OFF = "activity_sync_off"
     NOT_GRANTED = "not_granted"
     OUT_OF_RANGE = "out_of_range"
+    FILE_TYPE_NOT_ALLOWED = "file_type_not_allowed"
+    FILE_TOO_LARGE = "file_too_large"
+    FILE_UNREADABLE = "file_unreadable"
+    FILE_HAS_HIDDEN_CONTENT = "file_has_hidden_content"
+    UPLOAD_FAILED = "upload_failed"
     RATE_LIMITED = "rate_limited"
     SERVER_ERROR = "server_error"
     UNAVAILABLE = "unavailable"
@@ -70,15 +77,27 @@ ERRORS: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.NOT_STAFF: ErrorInfo(422, "This account doesn't have admin access."),
     ErrorCode.CLIENT_UUID_MISMATCH: ErrorInfo(422, "This workout couldn't be saved to your account."),
     ErrorCode.WORKOUT_NOT_SYNCED: ErrorInfo(422, "This workout couldn't be saved to your account."),
+    ErrorCode.IDEMPOTENCY_KEY_REUSED: ErrorInfo(422, "This couldn't be saved. Please try again."),
     ErrorCode.HR_SYNC_OFF: ErrorInfo(
         422, "Heart rate isn't saved to your account while that setting is off."
     ),
     ErrorCode.ACTIVITY_SYNC_OFF: ErrorInfo(
         422, "Activity isn't saved to your account while that setting is off."
     ),
+    ErrorCode.PHOTO_LIMIT_REACHED: ErrorInfo(
+        422, "You have kept the most progress photos an account can hold. Delete some to add more."
+    ),
     # The next two are only inside a 200 activity sync answer's `rejected` list, one per row; never a status.
     ErrorCode.NOT_GRANTED: ErrorInfo(422, "The health app didn't allow workoutIQ to read this."),
     ErrorCode.OUT_OF_RANGE: ErrorInfo(422, "This value is outside what one day or session can hold."),
+    # Upload check results: only an `Upload`'s `reason` (GET /v1/uploads/{id}); never a response status.
+    ErrorCode.FILE_TYPE_NOT_ALLOWED: ErrorInfo(
+        422, "This file type isn't allowed. Use a JPEG, PNG or WebP photo."
+    ),
+    ErrorCode.FILE_TOO_LARGE: ErrorInfo(422, "This file is too large."),
+    ErrorCode.FILE_UNREADABLE: ErrorInfo(422, "This file couldn't be read. Try another photo."),
+    ErrorCode.FILE_HAS_HIDDEN_CONTENT: ErrorInfo(422, "This file can't be used. Try another photo."),
+    ErrorCode.UPLOAD_FAILED: ErrorInfo(503, "We couldn't check this photo. Please upload it again."),
     ErrorCode.RATE_LIMITED: ErrorInfo(429, "Too many tries. Wait {retry_after_s} seconds and try again."),
     ErrorCode.SERVER_ERROR: ErrorInfo(500, "Something went wrong on our side. Please try again."),
     ErrorCode.UNAVAILABLE: ErrorInfo(503, "We can't be reached right now. Please try again in a moment."),

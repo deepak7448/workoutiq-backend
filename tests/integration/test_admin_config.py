@@ -30,9 +30,18 @@ NEW_VALUES: list[tuple[str, Any]] = [
                 "max_exercises": 30,
                 "max_sets_per_exercise": 20,
             },
-            "daily": {"workouts": 20, "health_uploads": 100, "new_activity_sessions": 200},
+            "daily": {
+                "workouts": 20,
+                "health_uploads": 100,
+                "new_activity_sessions": 200,
+                "new_meals": 100,
+                "new_photos": 10,
+            },
         },
     ),
+    ("image_sizes", {"photo_max_side": 1024, "thumb_side": 300, "avatar_side": 256, "webp_quality": 70}),
+    ("plans", {"free_routines": 5, "free_progress_ranges": ["week", "month", "year"]}),
+    ("uploads", {"photo_max_mb": 5, "max_photos_total": 500}),
 ]
 
 
@@ -103,7 +112,9 @@ async def test_each_key_saves_audits_and_applies_at_once(api: Api, key: str, val
     public = (await api.client.get("/api/v1/meta/app-config")).json()
     if key == "limits":
         assert public["limits"] == {"workout": value["workout"]}
-    elif key != "client_names":
+    elif key == "uploads":
+        assert {name: public["uploads"][name] for name in value} == value
+    elif key in public:  # the others are server-only
         assert public[key] == value
 
 
@@ -153,6 +164,35 @@ async def test_a_limit_outside_its_range_is_422(api: Api) -> None:
     }
     async with api.db() as session:
         assert await session.get(Configuration, "limits") is None
+
+
+async def test_image_sizes_outside_their_ranges_are_422(api: Api) -> None:
+    headers = await staff_headers(api)
+    value = {"photo_max_side": 4096, "thumb_side": 100, "avatar_side": 2000, "webp_quality": 99}
+
+    response = await patch(api, headers, "image_sizes", value)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["fields"] == {
+        "image_sizes.photo_max_side": {"key": "errors.too_large", "params": {"max": 2048}},
+        "image_sizes.thumb_side": {"key": "errors.too_small", "params": {"min": 200}},
+        "image_sizes.avatar_side": {"key": "errors.too_large", "params": {"max": 1024}},
+        "image_sizes.webp_quality": {"key": "errors.too_large", "params": {"max": 95}},
+    }
+
+
+@pytest.mark.parametrize("ranges", [[], ["week", "week"], ["decade"]], ids=["empty", "repeated", "unknown"])
+async def test_free_progress_ranges_must_be_known_and_distinct(api: Api, ranges: list[str]) -> None:
+    headers = await staff_headers(api)
+
+    response = await patch(api, headers, "plans", {"free_routines": 3, "free_progress_ranges": ranges})
+
+    assert response.status_code == 422
+    assert list(response.json()["error"]["fields"]) in (
+        ["plans.free_progress_ranges"],
+        ["plans.free_progress_ranges[1]"],
+        ["plans.free_progress_ranges[0]"],
+    )
 
 
 @pytest.mark.parametrize("key", ["catalog_version", "grievance_contact", "nope"])

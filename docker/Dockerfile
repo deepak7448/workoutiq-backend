@@ -11,7 +11,9 @@ COPY alembic ./alembic
 COPY app ./app
 
 FROM python:3.12-slim
-RUN useradd --system --uid 10001 --no-create-home app
+# libmagic for python-magic (the upload pipeline sniffs file types from their bytes).
+RUN apt-get update && apt-get install -y --no-install-recommends libmagic1 && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --uid 10001 --no-create-home app
 WORKDIR /srv
 COPY --from=build /srv /srv
 ENV PATH="/srv/.venv/bin:$PATH" PYTHONUNBUFFERED=1

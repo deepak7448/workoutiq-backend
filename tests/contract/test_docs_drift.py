@@ -20,10 +20,6 @@ METHODS = "GET|POST|PUT|PATCH|DELETE"
 NOT_YET_BUILT = {
     ("POST", "/api/v1/auth/google"),  # phase 1b, D-7
     ("POST", "/api/v1/auth/apple"),  # phase 1b, D-7
-    ("PUT", "/api/v1/me/goals"),  # phase 5
-    ("PUT", "/api/v1/me/active-program"),  # phase 5
-    ("POST", "/api/v1/me/avatar/uploads"),  # phase 5
-    ("DELETE", "/api/v1/me/avatar"),  # phase 5
 }
 # Rows of API.md §6, §7 and §10 that phase 2 builds: the public catalogue reads.
 PHASE_2_SECTIONS = ("6", "7", "10")
@@ -49,6 +45,9 @@ DOCUMENTED_OBJECTS = {
     "Limits": "\nLimits ",
     "DailyLimits": "\nDailyLimits ",
     "ClientNames": "\nClientNames ",
+    "ImageSizes": "\nImageSizes ",
+    "Plans": "\nPlans ",
+    "Uploads": "\nUploads ",
     "AdminConfig": "\nAdminConfig ",
     "ConfigValues": "\nConfigValues ",
     "Range": "\nRange ",
@@ -94,6 +93,36 @@ DOCUMENTED_OBJECTS = {
     "HealthConnectionUpdate": "| `/v1/health-connections/{platform}` | U | `",
     "GoalUpdate": "| `/v1/activity/goals/{goal_id}` | U | `",
     "GoalCreate": "| POST | `/v1/activity/goals` | U | `",
+    # Phase 5
+    "Goals": "\nGoals ",
+    "ActiveProgram": "\nActiveProgram ",
+    "UploadRequest": "`UploadRequest ",
+    "PhotoUploadRequest": "`PhotoUploadRequest ",
+    "Upload": "\nUpload ",
+    "CustomRoutine": "\nCustomRoutine ",
+    "CustomRoutineExercise": "\nCustomRoutineExercise ",
+    "RoutineUpload": "`RoutineUpload ",
+    "RoutineExerciseUpload": "source_routine_id?, created_at?, exercises: [",
+    "LoggedMeal": "\nMeal ",
+    "MealUpload": "`MealUpload ",
+    "MealList": "\nMealList ",
+    "DayTotals": "\nDayTotals ",
+    "WaterDay": "\nWaterDay ",
+    "WaterUpdate": "`WaterUpdate ",
+    "NutritionSummary": "\nNutritionSummary ",
+    "MeasurementUpload": "`MeasurementUpload ",
+    "BodyMeasurement": "\nBodyMeasurement ",
+    "ProgressPhoto": "\nProgressPhoto ",
+    "Progress": "\nProgress ",
+    "WeekStats": "\nWeekStats ",
+    "Consistency": "\nConsistency ",
+    "WeightTrend": "\nWeightTrend ",
+    "WeightPoint": "\nWeightPoint ",
+    "StrengthSeries": "\nStrengthSeries ",
+    "E1rmPoint": "\nE1rmPoint ",
+    "PersonalRecord": "\nPersonalRecord ",
+    "Recovery": "\nRecovery ",
+    "MuscleRecovery": "\nMuscleRecovery ",
 }
 # Request bodies written in API.md as `Name {` blocks, one field per line: name → section.
 DOCUMENTED_REQUESTS = {
@@ -269,3 +298,14 @@ def error_example(doc: str) -> dict[str, Any]:
 )
 def test_error_example_matches_the_schema(openapi: dict[str, Any], doc: str) -> None:
     assert set(error_example(doc)) == set(openapi["components"]["schemas"]["ErrorBody"]["properties"])
+
+
+def test_every_phase_5_route_in_api_md_is_built(openapi: dict[str, Any]) -> None:
+    """API.md §11 and §12 whole, and the personal rows of §5, §7 and §10."""
+    rows = documented_routes(section(API_MD, "11")) | documented_routes(section(API_MD, "12"))
+    for number in ("5", "7", "10"):
+        personal = documented_routes(section(API_MD, number))
+        rows |= {route for route in personal if LATER_PHASES.search(route[1])}
+
+    assert len(rows) >= 30
+    assert rows - built_routes(openapi) == set()

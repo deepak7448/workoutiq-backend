@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, field_error
+from app.core.instants import local_time, offset_minutes
 from app.core.messages import ErrorCode, FieldError
 from app.core.pagination import KeysetPage, KeysetParams
 from app.models.activity import ActivitySession as SessionRow
@@ -46,7 +47,6 @@ from app.schemas.activity import (
 from app.schemas.imports import Platform
 from app.services import rate_limit
 from app.services.meta import MetaService
-from app.services.workouts import local_time, offset_minutes
 
 # Stored metric → its field in a summary.
 SUMMARY_FIELD = {

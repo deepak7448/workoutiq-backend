@@ -126,18 +126,6 @@ class ProgressRecord(UuidPk, Timestamps, Base):
     achieved_at: Mapped[datetime]
 
 
-class RecoveryLog(Base):
-    """A cache of per-muscle load (filled from phase 5); the status is worked out at read time."""
-
-    __tablename__ = "recovery_logs"
-
-    user_id: Mapped[uuid.UUID] = mapped_column(owner_fk(), primary_key=True)
-    muscle_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("anatomical_muscles.id"), primary_key=True)
-    last_trained_at: Mapped[datetime]
-    load_72h: Mapped[Decimal] = mapped_column(Numeric(6, 2))
-    computed_at: Mapped[datetime]
-
-
 # A view made by migration 0003 (imports join it in phase 4a). It sits on its own MetaData so Alembic doesn't
 # try to create it as a table.
 workout_history = Table(

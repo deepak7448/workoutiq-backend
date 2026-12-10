@@ -64,10 +64,20 @@ class Settings(BaseSettings):
     app_public_url: str | None = None
     email_logo_url: str | None = None
 
+    # Private object storage, S3 API only (ARCHITECTURE §11). Unset endpoint = AWS S3 in s3_region (D-1);
+    # local dev and tests use MinIO on localhost (D-12). No keys = the host's role (prod on AWS).
+    s3_endpoint_url: str | None = None
+    s3_region: str = "ap-south-1"
+    s3_access_key_id: str | None = None
+    s3_secret_access_key: SecretStr | None = None
+    s3_private_bucket: str = "wiq-private"
+
     # Only the test suite reads these.
     test_database_url: str | None = None
     test_redis_url: str | None = None
     test_cache_redis_url: str | None = None
+    # A local MinIO for the one test that runs the photo flow against real S3 (skipped when unset).
+    test_s3_endpoint_url: str | None = None
 
     @model_validator(mode="after")
     def check_jwt_kids_unique(self) -> Self:
@@ -104,6 +114,11 @@ class Settings(BaseSettings):
         password = self.smtp_password.get_secret_value() if self.smtp_password else ""
         if any(is_placeholder(value) for value in (self.smtp_username or "", password)):
             raise ValueError(f"SMTP_USERNAME or SMTP_PASSWORD is a placeholder; set it before ENV={self.env}")
+        s3_secret = self.s3_secret_access_key.get_secret_value() if self.s3_secret_access_key else ""
+        if any(is_placeholder(value) for value in (self.s3_access_key_id or "", s3_secret)):
+            raise ValueError(
+                f"S3_ACCESS_KEY_ID or S3_SECRET_ACCESS_KEY is a placeholder; set it before ENV={self.env}"
+            )
         return self
 
     @field_validator("app_public_url", "email_logo_url")
@@ -126,6 +141,13 @@ class Settings(BaseSettings):
         if self.smtp_security == "tls" and self.smtp_port == 587:
             # 587 is the STARTTLS port; implicit TLS there just hangs until the timeout.
             raise ValueError("SMTP_SECURITY=tls uses port 465 (SMTP_PORT=465); port 587 is for starttls")
+        return self
+
+    @model_validator(mode="after")
+    def check_s3_keys(self) -> Self:
+        # One without the other would sign with half a credential; neither = the host's role.
+        if bool(self.s3_access_key_id) != bool(self.s3_secret_access_key):
+            raise ValueError("S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY are set together or not at all")
         return self
 
     @property

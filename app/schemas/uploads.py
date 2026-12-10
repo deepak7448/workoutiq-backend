@@ -1,0 +1,50 @@
+"""Photo uploads (API.md §5 avatar, §11 progress photos): presigned PUT → complete → checked by the worker."""
+
+import uuid
+from datetime import date, datetime
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, Field
+
+from app.core.instants import LoggedDay
+
+MB = 1024 * 1024
+# DECISIONS D-14 (user, 2026-12-10): photos up to 10 MB in. The hard ceiling; `uploads.photo_max_mb` (an admin
+# setting) may only lower it.
+MAX_PHOTO_BYTES = 10 * MB
+# The declared type; the worker checks the bytes against it (services/file_checks.py).
+ImageType = Literal["image/jpeg", "image/png", "image/webp"]
+UploadStatus = Literal["awaiting_upload", "pending", "ready", "rejected", "expired"]
+
+
+class UploadRequest(BaseModel):
+    """No file name: only the file's bytes decide what it is (user rule 2026-12-10)."""
+
+    content_type: ImageType
+    size: Annotated[int, Field(ge=1, le=MAX_PHOTO_BYTES)]
+
+
+class PhotoUploadRequest(UploadRequest):
+    taken_on: LoggedDay
+
+
+class Upload(BaseModel):
+    id: uuid.UUID
+    status: UploadStatus
+    # Only while awaiting the file: PUT it there with exactly these headers (the type and size are signed).
+    upload_url: str | None = None
+    upload_headers: dict[str, str] | None = None
+    expires_at: datetime
+    # Why it was rejected: `file_type_not_allowed`, `file_too_large`, `file_unreadable`,
+    # `file_has_hidden_content`. The apps show `errors.<reason>`.
+    reason: str | None = None
+    # When ready: `{"photo_id": …}` for a progress photo.
+    result: dict[str, Any] | None = None
+
+
+class ProgressPhoto(BaseModel):
+    id: uuid.UUID
+    taken_on: date
+    # 5-minute links made for the owner only.
+    thumb_url: str
+    url: str

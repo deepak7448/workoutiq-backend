@@ -256,19 +256,19 @@ class MediaUpload(UuidPk, Timestamps, Base):
         one_of(
             "purpose", "exercise_image", "exercise_video", "anatomy_glb", "progress_photo", "profile_photo"
         ),
-        one_of("status", "awaiting_upload", "checking", "ready", "failed", "expired"),
+        one_of("status", "awaiting_upload", "pending", "ready", "rejected", "expired"),
         Index("ix_media_uploads_status_expires_at", "status", "expires_at"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
     purpose: Mapped[str] = mapped_column(Text)
     target_ref: Mapped[dict[str, Any]] = mapped_column(JSONB)
-    declared_name: Mapped[str] = mapped_column(Text)
     declared_type: Mapped[str] = mapped_column(Text)
     declared_size: Mapped[int] = mapped_column(BigInteger)
     staging_key: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text)
-    failure_key: Mapped[str | None] = mapped_column(Text)
+    # An ErrorCode value: why it was rejected.
+    reason: Mapped[str | None] = mapped_column(Text)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     expires_at: Mapped[datetime]
 

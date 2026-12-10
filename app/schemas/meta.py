@@ -1,23 +1,33 @@
 """The `configuration` values (ARCHITECTURE §15): what the phone reads at start, the server-only settings, and
 the admin's Config screen.
 
-Each default and each rule (the limits' floors and ceilings, the text lengths, the version pattern) is in
-admin_demo.json `app_config`, which the admin reads too, so no number is written twice. The rules are read at
-startup and passed to validation as its context (`validate_python(…, context=rules)`)."""
+Each default and each rule (the limits' floors and ceilings, the text lengths, the patterns) is defined once,
+here (user decision 2026-12-10). The admin gets the rules from `GET /v1/admin/config`; admin_demo.json
+`app_config` repeats them only for the admin's demo mode, and a test keeps the two equal. The rules are passed
+to validation as its context (`validate_python(…, context=rules)`)."""
 
 import re
 from typing import Annotated, Any
 
 import regex
-from pydantic import AfterValidator, BaseModel, ConfigDict, JsonValue, StringConstraints, ValidationInfo
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    StringConstraints,
+    ValidationInfo,
+)
 from pydantic_core import PydanticCustomError
 
 from app.core.errors import invalid_field
 from app.core.messages import FieldError
 from app.models.configuration import ConfigKey as ConfigKey  # the admin route types its path with it
+from app.schemas.progress import ProgressRange
 from app.schemas.workouts import MAX_DURATION_S, MAX_EXERCISES, MAX_KG, MAX_REPS, MAX_SETS_PER_EXERCISE
 
-Rules = dict[str, Any]  # admin_demo.json `app_config`
+Rules = dict[str, Any]  # CONFIG_RULES
 
 
 def rules_of(info: ValidationInfo) -> Rules:
@@ -52,7 +62,7 @@ def version(value: str, info: ValidationInfo) -> str:
 
 
 def maintenance_message(value: str, info: ValidationInfo) -> str:
-    """`maintenance_message_forbidden_pattern` (admin_demo.json, the admin checks the same): C0 controls but
+    """`maintenance_message_forbidden_pattern` (the admin checks the same): C0 controls but
     the newline, DEL, C1 controls, bidi overrides and line/paragraph separators, which could hide or reorder
     text on the phone (NUL also breaks Postgres jsonb)."""
     value = at_most_chars(value, info, "maintenance_message_max_chars")
@@ -62,7 +72,7 @@ def maintenance_message(value: str, info: ValidationInfo) -> str:
 
 
 def client_name(value: str, info: ValidationInfo) -> str:
-    """`client_name_pattern` (admin_demo.json): letters, marks (Hindi vowel signs), digits, space and a few
+    """`client_name_pattern`: letters, marks (Hindi vowel signs), digits, space and a few
     marks of punctuation only, so no URL, domain or address inside our email and no format or separator
     characters. It uses `\\p{…}`, which the admin's `RegExp(…, "u")` and the `regex` package read the same
     way (the standard `re` has no `\\p`)."""
@@ -78,6 +88,32 @@ def workout_limit(value: int, info: ValidationInfo) -> int:
 
 def daily_limit(value: int, info: ValidationInfo) -> int:
     return in_range(value, info, "daily")
+
+
+def image_setting(value: int, info: ValidationInfo) -> int:
+    return in_range(value, info, "image_sizes")
+
+
+def plan_limit(value: int, info: ValidationInfo) -> int:
+    return in_range(value, info, "plans")
+
+
+def upload_limit(value: int, info: ValidationInfo) -> int:
+    return in_range(value, info, "uploads")
+
+
+def no_repeats(values: list[str]) -> list[str]:
+    if len(set(values)) != len(values):
+        raise invalid_field(FieldError.FIELD_INVALID)
+    return values
+
+
+def thumb_side(value: int, info: ValidationInfo) -> int:
+    value = image_setting(value, info)
+    photo_max_side = info.data.get("photo_max_side")  # absent when it failed its own check
+    if photo_max_side is not None and value >= photo_max_side:
+        raise invalid_field(FieldError.TOO_LARGE, max=photo_max_side - 1)
+    return value
 
 
 WorkoutLimit = Annotated[int, AfterValidator(workout_limit)]
@@ -106,6 +142,8 @@ class DailyLimits(BaseModel):
     workouts: DailyLimit  # C1 + C2 writes (`sync_day`)
     health_uploads: DailyLimit  # C6 + C9 + activity syncs (`health_day`)
     new_activity_sessions: DailyLimit  # (`activity_sessions_day`)
+    new_meals: DailyLimit  # food log entries (`food_day`)
+    new_photos: DailyLimit  # progress photo upload starts (`photo_day`); avatars don't count
 
 
 class Limits(BaseModel):
@@ -113,6 +151,38 @@ class Limits(BaseModel):
 
     workout: WorkoutLimits
     daily: DailyLimits
+
+
+class ImageSizes(BaseModel):
+    """`image_sizes` (server-only), in px: the longest side the worker stores. A change applies to new uploads
+    only; stored images keep their size."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    photo_max_side: Annotated[int, AfterValidator(image_setting)]  # progress photos
+    thumb_side: Annotated[int, AfterValidator(thumb_side)]  # their thumbnails; below photo_max_side
+    avatar_side: Annotated[int, AfterValidator(image_setting)]
+    webp_quality: Annotated[int, AfterValidator(image_setting)]  # of every stored WebP
+
+
+class Plans(BaseModel):
+    """`plans` (server-only; DECISIONS D-19): what the free plan gets. Premium has no limit."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    free_routines: Annotated[int, AfterValidator(plan_limit)]  # custom routines kept
+    # `/v1/progress?range=` values the free plan may read; the others (and the strength series) are Premium.
+    # Measurement and record history is never limited.
+    free_progress_ranges: Annotated[list[ProgressRange], Field(min_length=1), AfterValidator(no_repeats)]
+
+
+class Uploads(BaseModel):
+    """`uploads` (server-only): checked when an upload starts; the schema's 10 MB stays the hard ceiling."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    photo_max_mb: Annotated[int, AfterValidator(upload_limit)]
+    max_photos_total: Annotated[int, AfterValidator(upload_limit)]  # progress photos kept per person
 
 
 # The upload schema's bounds, which a range may not pass (the database CHECKs hold the same numbers).
@@ -131,7 +201,7 @@ def check_rules(rules: Rules) -> None:
     for name, ceiling in UPLOAD_CEILINGS.items():
         if rules["limits_ranges"]["workout"][name]["max"] > ceiling:
             raise ValueError(
-                f"admin_demo.json limits_ranges.workout.{name} goes past the upload bound {ceiling}"
+                f"CONFIG_RULES limits_ranges.workout.{name} goes past the upload bound {ceiling}"
             )
 
 
@@ -139,6 +209,14 @@ class PublicLimits(BaseModel):
     """The part of `limits` the phone reads, to check a workout before saving it."""
 
     workout: WorkoutLimits
+
+
+class PublicUploads(BaseModel):
+    """The photo limits the phone shows before uploading."""
+
+    photo_max_mb: int
+    max_photos_total: int
+    new_photos: int  # per person in any 24 h
 
 
 class AppConfig(BaseModel):
@@ -150,6 +228,8 @@ class AppConfig(BaseModel):
     min_app_version: str
     grievance_contact: str | None
     limits: PublicLimits
+    plans: Plans  # so the phone can show "3 of 3" and lock the Premium ranges
+    uploads: PublicUploads
 
 
 # A name the "new sign-in" email puts in its text (the HTML part also escapes it).
@@ -167,16 +247,92 @@ class ClientNames(BaseModel):
     admin: ClientName
 
 
-# Each key's value type. A key with no default in admin_demo.json is None until saved.
+# Each key's value type.
 CONFIG_TYPES: dict[ConfigKey, Any] = {
     ConfigKey.COACH_ENABLED: bool,
     ConfigKey.FORM_CHECK_ENABLED: bool,
     ConfigKey.MAINTENANCE_MESSAGE: Annotated[str, AfterValidator(maintenance_message)],
     ConfigKey.MIN_APP_VERSION: Annotated[str, AfterValidator(version)],
     ConfigKey.GRIEVANCE_CONTACT: str | None,  # still open (DECISIONS D-11)
-    ConfigKey.CATALOG_VERSION: int | None,
+    ConfigKey.CATALOG_VERSION: int,
     ConfigKey.CLIENT_NAMES: ClientNames,
     ConfigKey.LIMITS: Limits,
+    ConfigKey.IMAGE_SIZES: ImageSizes,
+    ConfigKey.PLANS: Plans,
+    ConfigKey.UPLOADS: Uploads,
+}
+# Each key's default, as JSON: seeded as its row (services/meta.py ensure_config_defaults) and used when a row
+# is missing or invalid. The defaults must pass CONFIG_RULES (checked at startup).
+CONFIG_DEFAULTS: dict[ConfigKey, JsonValue] = {
+    ConfigKey.COACH_ENABLED: True,
+    ConfigKey.FORM_CHECK_ENABLED: True,
+    ConfigKey.MAINTENANCE_MESSAGE: "",
+    ConfigKey.MIN_APP_VERSION: "1.0.0",  # a placeholder: the app has no released version yet
+    ConfigKey.GRIEVANCE_CONTACT: None,
+    ConfigKey.CATALOG_VERSION: 0,  # 0 = the catalogue was never seeded; the seed counts up from here
+    ConfigKey.CLIENT_NAMES: {"mobile": "the app", "admin": "the admin site"},
+    ConfigKey.LIMITS: {
+        "workout": {
+            "max_kg": 1000,
+            "max_reps": 3600,
+            "max_duration_s": 86400,
+            "max_exercises": 60,
+            "max_sets_per_exercise": 100,
+        },
+        "daily": {
+            "workouts": 50,
+            "health_uploads": 500,
+            "new_activity_sessions": 1000,
+            "new_meals": 200,
+            "new_photos": 20,
+        },
+    },
+    ConfigKey.IMAGE_SIZES: {
+        "photo_max_side": 2048,
+        "thumb_side": 400,
+        "avatar_side": 512,
+        "webp_quality": 85,
+    },
+    ConfigKey.PLANS: {"free_routines": 3, "free_progress_ranges": ["week", "month"]},
+    ConfigKey.UPLOADS: {"photo_max_mb": 10, "max_photos_total": 1000},
+}
+# What the admin may choose, checked by the server and shown to the admin's form.
+CONFIG_RULES: Rules = {
+    "maintenance_message_max_chars": 160,
+    "maintenance_message_forbidden_pattern": (
+        "[\\x00-\\x09\\x0b-\\x1f\\x7f-\\x9f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]"
+    ),
+    "min_app_version_pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$",
+    "client_name_max_chars": 40,
+    "client_name_pattern": "^[\\p{L}\\p{M}\\p{N} ()'\u2019-]+$",
+    "limits_ranges": {
+        "workout": {
+            "max_kg": {"min": 100, "max": 1000},
+            "max_reps": {"min": 600, "max": 3600},
+            "max_duration_s": {"min": 3600, "max": 86400},
+            "max_exercises": {"min": 10, "max": 60},
+            "max_sets_per_exercise": {"min": 10, "max": 100},
+        },
+        "daily": {
+            "workouts": {"min": 10, "max": 100},
+            "health_uploads": {"min": 50, "max": 1000},
+            "new_activity_sessions": {"min": 100, "max": 2000},
+            "new_meals": {"min": 40, "max": 400},
+            "new_photos": {"min": 5, "max": 40},
+        },
+        # 2048 is the user's ceiling for stored photos (DECISIONS D-14).
+        "image_sizes": {
+            "photo_max_side": {"min": 1024, "max": 2048},
+            "thumb_side": {"min": 200, "max": 800},
+            "avatar_side": {"min": 256, "max": 1024},
+            "webp_quality": {"min": 60, "max": 95},
+        },
+        "plans": {
+            "free_routines": {"min": 1, "max": 20},
+        },
+        # 10 MB is the user's ceiling for photos in (DECISIONS D-14) and the upload schema's bound.
+        "uploads": {"photo_max_mb": {"min": 1, "max": 10}, "max_photos_total": {"min": 100, "max": 2000}},
+    },
 }
 # What PATCH /v1/admin/config/{key} may change: catalog_version is the seed's; grievance_contact waits for
 # D-11.
@@ -188,6 +344,9 @@ EDITABLE_KEYS = frozenset(
         ConfigKey.MIN_APP_VERSION,
         ConfigKey.CLIENT_NAMES,
         ConfigKey.LIMITS,
+        ConfigKey.IMAGE_SIZES,
+        ConfigKey.PLANS,
+        ConfigKey.UPLOADS,
     }
 )
 
@@ -207,6 +366,9 @@ class ConfigValues(BaseModel):
     min_app_version: str
     client_names: ClientNames
     limits: Limits
+    image_sizes: ImageSizes
+    plans: Plans
+    uploads: Uploads
 
 
 class Range(BaseModel):

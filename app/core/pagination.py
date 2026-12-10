@@ -13,18 +13,17 @@ import binascii
 import re
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Self
 
 from fastapi import Query
 from fastapi_pagination.bases import AbstractPage, AbstractParams, CursorRawParams, RawParams
 from fastapi_pagination.types import Cursor
 from pydantic import BaseModel, PrivateAttr, model_validator
-from pydantic_core import PydanticCustomError
 from sqlakeyset import BadBookmark, unserialize_bookmark
 
 from app.core.errors import field_error
-from app.core.instants import check_instant
+from app.core.instants import day_in_range, instant_in_range
 from app.core.messages import FieldError
 
 DEFAULT_LIMIT = 50
@@ -105,19 +104,20 @@ class CataloguePage[T](AbstractPage[T]):
 
 
 def check_bookmark(bookmark: str) -> str:
-    """sqlakeyset's bookmark (">" + the last row's sort values). Only (aware time, uuid) pairs get to the
-    query, so a crafted one can't send another type to the database."""
+    """sqlakeyset's bookmark (">" + the last row's sort values). Only (aware time or day, uuid) pairs get to
+    the query, so a crafted one can't send another type to the database."""
     try:
         marker = unserialize_bookmark(bookmark)
     except BadBookmark:
         raise bad_cursor() from None
     match marker.place:
         case (datetime() as at, uuid.UUID()) if at.tzinfo is not None and not marker.backwards:
-            try:
-                check_instant(at)  # a crafted far-off time would overflow in the database driver
-            except PydanticCustomError:
-                raise bad_cursor() from None
-            return bookmark
+            # A crafted far-off time would overflow in the database driver.
+            if instant_in_range(at):
+                return bookmark
+        case (date() as day, uuid.UUID()) if not isinstance(day, datetime) and not marker.backwards:
+            if day_in_range(day):
+                return bookmark
     raise bad_cursor()
 
 

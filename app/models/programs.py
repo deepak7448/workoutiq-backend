@@ -1,4 +1,4 @@
-"""Programs from the catalogue and (phase 5) people's custom routines (DATA_MODEL §3).
+"""Programs from the catalogue, people's custom routines and favourite exercises (DATA_MODEL §3).
 
 A plan holds routines, a routine holds exercises, and the schedule says which routine runs on which
 weekday."""
@@ -7,7 +7,17 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, SmallInteger, Text, UniqueConstraint, text
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    Numeric,
+    SmallInteger,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, Timestamps, Translated, UuidPk, max_length, one_of
@@ -34,6 +44,8 @@ class WorkoutPlan(UuidPk, Timestamps, Translated, Base):
             name="routine_has_owner",
         ),
         max_length("client_id", 64),
+        max_length("source_routine_ref", 64),
+        CheckConstraint("tz_offset_min BETWEEN -1080 AND 1080", name="tz_offset_min"),
         max_length("name", 80),
         max_length("description", 600),
         Index(
@@ -51,6 +63,11 @@ class WorkoutPlan(UuidPk, Timestamps, Translated, Base):
     key: Mapped[str | None] = mapped_column(Text, unique=True)
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     client_id: Mapped[str | None] = mapped_column(Text)
+    # A custom routine copied from a program routine ("Save as my routine"): that routine's key. The phone's
+    # history of the copy uses it (Routine.sourceRoutineId).
+    source_routine_ref: Mapped[str | None] = mapped_column(Text)
+    # Custom routines: the offset the phone sent `created_at` with, so it comes back as sent (like workouts).
+    tz_offset_min: Mapped[int | None] = mapped_column(SmallInteger)
     name: Mapped[str] = mapped_column(Text)
     category_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("workout_categories.id"))
     level: Mapped[str | None] = mapped_column(Text)
@@ -133,3 +150,14 @@ class WorkoutPlanSchedule(Base):
     )
 
     routine: Mapped[WorkoutPlanRoutine | None] = relationship(lazy="joined")
+
+
+class FavoriteExercise(Base):
+    __tablename__ = "favorite_exercises"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    # RESTRICT (and indexed for its check): an exercise someone kept can't be hard-deleted.
+    exercise_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("exercises.id", ondelete="RESTRICT"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

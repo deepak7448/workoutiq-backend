@@ -41,6 +41,22 @@ EMAIL_BACKEND=smtp SMTP_HOST=localhost SMTP_PORT=1025 SMTP_SECURITY=none \
   SMTP_FROM="workoutIQ <no-reply@example.com>" make worker
 ```
 
+### Photo storage (MinIO, local only)
+
+Progress photos and avatars go to an S3 bucket through presigned links (ARCHITECTURE §11). Locally that is the
+native MinIO binary (`/usr/local/bin/minio`, RELEASE.2025-09-07; DECISIONS D-12). Set the `S3_*` lines in `.env`
+(placeholders in `.env.example`; pick your own local user and password), then:
+
+```bash
+make minio              # MinIO on 127.0.0.1:9000 (console :9001), data in .minio-data/
+make bucket             # once: makes S3_PRIVATE_BUCKET
+make worker             # the upload checks run in the worker (python-magic needs libmagic: apt's libmagic1)
+TEST_S3_ENDPOINT_URL=http://127.0.0.1:9000 uv run pytest tests/integration/test_storage_s3.py   # live check
+```
+
+Uploaded files are checked in the worker by the shared pipeline (ARCHITECTURE §11a): real type from the bytes,
+no hidden content, safe decode, re-encode to WebP with no metadata. There is no antivirus engine (D-14).
+
 ## Stack (fixed by the master spec §2)
 
 Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2 (async) · Alembic · PostgreSQL 16 · Redis 7 · arq (background

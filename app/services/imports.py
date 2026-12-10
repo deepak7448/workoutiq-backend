@@ -8,6 +8,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import field_error
+from app.core.instants import local_time, offset_minutes
 from app.core.messages import FieldError
 from app.core.pagination import KeysetPage, KeysetParams
 from app.models.imports import HeartRateSummary as SummaryRow
@@ -17,7 +18,6 @@ from app.schemas.imports import DuplicateChoice, ImportedUpload, ImportedWorkout
 from app.services import rate_limit
 from app.services.heart_rate import import_ref, summary_of
 from app.services.meta import MetaService
-from app.services.workouts import local_time, offset_minutes
 
 
 def imported_of(row: ImportRow, summary: SummaryRow | None) -> ImportedWorkout:

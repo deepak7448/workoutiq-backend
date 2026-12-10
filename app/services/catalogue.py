@@ -24,7 +24,7 @@ from app.models.programs import WEEKDAYS, WorkoutPlan
 from app.repositories import catalogue as repo
 from app.schemas import catalogue as out
 from app.services.auth import Caller
-from app.services.users import plan_of
+from app.services.users import require_premium
 
 # Versions change the key, so old entries are never read again; the TTL only frees the memory.
 CACHE_TTL_S = 3600
@@ -201,8 +201,7 @@ class CatalogueService:
             return False
         if caller is None:
             raise AppError(ErrorCode.UNAUTHENTICATED)
-        if plan_of(caller.user) != "premium":
-            raise AppError(ErrorCode.PREMIUM_REQUIRED)
+        require_premium(caller.user)
         return True
 
     async def program(self, key: str, lang: Language) -> out.Program:

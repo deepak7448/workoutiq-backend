@@ -9,11 +9,14 @@ from app.api.v1 import (
     exercises,
     heart_rate,
     imports,
+    measurements,
     meta,
     muscles,
     nutrition,
     privacy,
     programs,
+    progress,
+    recovery,
     users,
     workouts,
 )
@@ -35,9 +38,14 @@ api_router.include_router(anatomy.router)
 api_router.include_router(exercises.router)
 api_router.include_router(equipment.router)
 api_router.include_router(programs.router)
+api_router.include_router(programs.me_router)
 api_router.include_router(nutrition.router)
+api_router.include_router(nutrition.log_router)
 api_router.include_router(workouts.router)
 api_router.include_router(privacy.router)
 api_router.include_router(heart_rate.router)
 api_router.include_router(imports.router)
 api_router.include_router(activity.router)
+api_router.include_router(measurements.router)
+api_router.include_router(progress.router)
+api_router.include_router(recovery.router)

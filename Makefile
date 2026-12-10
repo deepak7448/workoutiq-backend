@@ -1,4 +1,4 @@
-.PHONY: up down dev worker migrate seed revision lint fmt type test check messages email-previews openapi
+.PHONY: up down dev worker minio bucket migrate seed revision lint fmt type test check messages email-previews openapi
 
 # Postgres and Redis run natively on this machine for now (user decision 2026-12-10);
 # docker/docker-compose.yml is kept for later.
@@ -11,6 +11,17 @@ dev:
 # Sends queued email (dev: prints it, codes included, to this terminal).
 worker:
 	uv run arq app.worker.main.WorkerSettings & uv run arq app.worker.main.EmailWorkerSettings; wait
+
+# Local photo storage: the native MinIO binary (DECISIONS D-12), on localhost only. The user and password come
+# from S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY in .env; data stays in MINIO_DATA.
+MINIO_DATA ?= .minio-data
+minio:
+	set -a; . ./.env; set +a; MINIO_ROOT_USER=$$S3_ACCESS_KEY_ID MINIO_ROOT_PASSWORD=$$S3_SECRET_ACCESS_KEY \
+	  minio server $(MINIO_DATA) --address 127.0.0.1:9000 --console-address 127.0.0.1:9001
+
+# Once, with `make minio` running: makes S3_PRIVATE_BUCKET (private; no public policy).
+bucket:
+	uv run python -m scripts.create_bucket
 
 migrate:
 	uv run alembic upgrade head

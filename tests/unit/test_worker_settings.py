@@ -39,4 +39,7 @@ def test_emails_have_their_own_queue_and_worker() -> None:
     assert email["max_tries"] == 3  # the spec's retry budget for an email
     assert "queue_name" not in progress  # arq's default queue
     assert [job.__name__ for job in email["functions"]] == ["send_email"]
-    assert [job.__name__ for job in progress["functions"]] == ["refresh_progress_records"]
+    assert [job.__name__ for job in progress["functions"]] == [
+        "refresh_progress_records",
+        "process_upload",
+    ]

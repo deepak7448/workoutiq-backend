@@ -1,4 +1,5 @@
-"""The `configuration` table (ARCHITECTURE §15): admin_demo.json defaults, overridden by rows the admin saves.
+"""The `configuration` table (ARCHITECTURE §15): one row per key, seeded with the code's default
+(`ensure_config_defaults`) and changed by the admin. A missing or invalid row falls back to the default.
 
 Many requests need it (the workout limits, the daily caps), so each API process reads all rows at most once
 a minute and keeps them checked and typed. A saved change shows at once in the process that saved it, and in
@@ -11,7 +12,7 @@ from typing import Any
 
 import structlog
 from pydantic import BaseModel, TypeAdapter, ValidationError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.errors import AppError, field_error, fields_of
 from app.core.messages import ErrorCode, FieldError
@@ -19,15 +20,21 @@ from app.models.auth import User
 from app.models.configuration import ConfigKey
 from app.repositories import configuration
 from app.schemas.meta import (
+    CONFIG_DEFAULTS,
+    CONFIG_RULES,
     CONFIG_TYPES,
     EDITABLE_KEYS,
     AdminConfig,
     AppConfig,
     ClientNames,
     ConfigValues,
+    ImageSizes,
     Limits,
+    Plans,
     PublicLimits,
+    PublicUploads,
     Rules,
+    Uploads,
     check_rules,
 )
 from app.services import audit
@@ -58,9 +65,16 @@ def checked_model[M: BaseModel](
             clean = False
             continue
         values[name] = fields[name]
+    try:
+        checked_values = model.model_validate(values, context=rules)
+    except ValidationError:
+        # Each field passed beside the defaults, but not together (image_sizes: a thumbnail as big as a
+        # saved smaller photo side): keep every default.
+        warn_invalid(key)
+        return model.model_validate(default, context=rules)
     if not clean:
         warn_invalid(key)
-    return model.model_validate(values, context=rules)
+    return checked_values
 
 
 def checked(value_type: Any, saved: Any, default: Any, key: str, rules: Rules) -> Any:
@@ -79,19 +93,21 @@ def warn_invalid(key: str) -> None:
     log.warning("configuration_invalid", key=key)
 
 
-class ConfigCache:
-    """One per API process (app.state.configuration). `rules` is admin_demo.json `app_config`: the defaults
-    and the rules the values are checked against."""
+async def ensure_config_defaults(conn: AsyncConnection) -> None:
+    """A row with its default for every key that has none (`make seed`, API startup). Saved values stay."""
+    await configuration.add_missing(conn, CONFIG_DEFAULTS)
 
-    def __init__(
-        self, rules: Rules, ttl_s: float = CACHE_TTL_S, clock: Callable[[], float] = time.monotonic
-    ) -> None:
-        check_rules(rules)
-        self.rules = rules
-        self.defaults = {key: rules.get(key) for key in ConfigKey}
+
+class ConfigCache:
+    """One per API process (app.state.configuration), with the code's defaults and rules."""
+
+    def __init__(self, ttl_s: float = CACHE_TTL_S, clock: Callable[[], float] = time.monotonic) -> None:
+        check_rules(CONFIG_RULES)
+        self.rules: Rules = CONFIG_RULES
+        self.defaults: dict[ConfigKey, Any] = CONFIG_DEFAULTS
         self.ttl_s = ttl_s
         self.clock = clock
-        # Checks the defaults now, so a bad admin_demo.json fails at startup and not on a request.
+        # Checks the defaults now, so a bad default fails at startup and not on a request.
         self.values = self.checked_values({})
         self.loaded_at: float | None = None
         # One read at a time: a slow read that started before an admin's save can't land after the fresh one
@@ -140,11 +156,29 @@ class MetaService:
             min_app_version=values[ConfigKey.MIN_APP_VERSION],
             grievance_contact=values[ConfigKey.GRIEVANCE_CONTACT],
             limits=PublicLimits(workout=values[ConfigKey.LIMITS].workout),
+            plans=values[ConfigKey.PLANS],
+            uploads=PublicUploads(
+                photo_max_mb=values[ConfigKey.UPLOADS].photo_max_mb,
+                max_photos_total=values[ConfigKey.UPLOADS].max_photos_total,
+                new_photos=values[ConfigKey.LIMITS].daily.new_photos,
+            ),
         )
 
     async def limits(self) -> Limits:
         limits: Limits = (await self.cache.get(self.session))[ConfigKey.LIMITS]
         return limits
+
+    async def image_sizes(self) -> ImageSizes:
+        sizes: ImageSizes = (await self.cache.get(self.session))[ConfigKey.IMAGE_SIZES]
+        return sizes
+
+    async def plans(self) -> Plans:
+        plans: Plans = (await self.cache.get(self.session))[ConfigKey.PLANS]
+        return plans
+
+    async def uploads(self) -> Uploads:
+        uploads: Uploads = (await self.cache.get(self.session))[ConfigKey.UPLOADS]
+        return uploads
 
     async def client_names(self) -> ClientNames:
         names: ClientNames = (await self.cache.get(self.session))[ConfigKey.CLIENT_NAMES]

@@ -1,0 +1,109 @@
+"""Custom routines and favourite exercises (API.md §7). A routine is created or replaced whole by its phone id
+(like C1); the free plan keeps up to 3 (DECISIONS D-19)."""
+
+import uuid
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError, field_error
+from app.core.instants import local_time, offset_minutes
+from app.core.messages import ErrorCode, FieldError
+from app.models.auth import User
+from app.models.programs import WEEKDAYS, WorkoutPlan
+from app.repositories import routines as repo
+from app.repositories import workouts
+from app.schemas.routines import CustomRoutine, CustomRoutineExercise, RoutineUpload
+from app.services.meta import MetaService
+from app.services.users import plan_of
+
+
+def routine_of(plan: WorkoutPlan) -> CustomRoutine:
+    routine = plan.routines[0]
+    return CustomRoutine(
+        id=plan.client_id or "",
+        name=plan.name,
+        focus=routine.focus,
+        estimated_minutes=routine.estimated_minutes,
+        days=sorted((day.weekday for day in plan.schedule), key=WEEKDAYS.index),
+        source_routine_id=plan.source_routine_ref,
+        created_at=local_time(plan.created_at, plan.tz_offset_min or 0),
+        exercises=[
+            CustomRoutineExercise(
+                exercise_id=row.exercise.key,
+                sets=row.sets,
+                reps=row.reps,
+                rest_s=row.rest_s,
+                notes=row.notes,
+                kg=float(row.target_kg) if row.target_kg is not None else None,
+            )
+            for row in routine.exercises
+        ],
+    )
+
+
+class RoutinesService:
+    def __init__(self, session: AsyncSession, meta: MetaService) -> None:
+        self.session = session
+        self.meta = meta
+
+    async def routines(self, user_id: uuid.UUID) -> list[CustomRoutine]:
+        return [routine_of(plan) for plan in await repo.routines(self.session, user_id)]
+
+    async def save(self, user: User, client_id: str, upload: RoutineUpload) -> tuple[CustomRoutine, bool]:
+        """Create or replace. Returns (routine, created). A new routine past the free plan's
+        `plans.free_routines` → 403 `premium_required`; replacing one always works."""
+        keys = {exercise.exercise_id for exercise in upload.exercises}
+        ids = await workouts.exercise_ids(self.session, keys)
+        for i, exercise in enumerate(upload.exercises):
+            if exercise.exercise_id not in ids:
+                raise field_error(f"exercises[{i}].exercise_id", FieldError.FIELD_INVALID)
+        await repo.lock_routines(self.session, user.id)
+        plan_values: dict[str, object] = {"name": upload.name, "source_routine_ref": upload.source_routine_id}
+        if upload.created_at:
+            plan_values["created_at"] = upload.created_at
+            plan_values["tz_offset_min"] = offset_minutes(upload.created_at)
+        plan_id, created = await repo.upsert_routine(self.session, user.id, client_id, plan_values)
+        # Counted after the insert, under the lock, so two creates at once can't both pass.
+        if created and plan_of(user) != "premium":
+            free_routines = (await self.meta.plans()).free_routines
+            if await repo.routine_count(self.session, user.id) > free_routines:
+                raise AppError(ErrorCode.PREMIUM_REQUIRED)
+        await repo.replace_content(
+            self.session,
+            plan_id,
+            {"name": upload.name, "focus": upload.focus, "estimated_minutes": upload.estimated_minutes},
+            [
+                {
+                    "exercise_id": ids[exercise.exercise_id],
+                    "sets": exercise.sets,
+                    "reps": exercise.reps,
+                    "rest_s": exercise.rest_s,
+                    "notes": exercise.notes,
+                    "target_kg": exercise.kg,
+                }
+                for exercise in upload.exercises
+            ],
+            upload.days,
+        )
+        (plan,) = await repo.routines(self.session, user.id, client_id)
+        await self.session.commit()
+        return routine_of(plan), created
+
+    async def delete(self, user_id: uuid.UUID, client_id: str) -> None:
+        await repo.delete_routine(self.session, user_id, client_id)
+        await self.session.commit()
+
+    async def favorites(self, user_id: uuid.UUID) -> list[str]:
+        return await repo.favorite_keys(self.session, user_id)
+
+    async def add_favorite(self, user_id: uuid.UUID, exercise_key: str) -> None:
+        ids = await workouts.exercise_ids(self.session, {exercise_key})
+        if exercise_key not in ids:
+            # A sync route: never 404 (ARCHITECTURE §7.2).
+            raise field_error("exercise_id", FieldError.FIELD_INVALID)
+        await repo.add_favorite(self.session, user_id, ids[exercise_key])
+        await self.session.commit()
+
+    async def remove_favorite(self, user_id: uuid.UUID, exercise_key: str) -> None:
+        await repo.remove_favorite(self.session, user_id, exercise_key)
+        await self.session.commit()

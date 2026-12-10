@@ -3,7 +3,7 @@ from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.models.configuration import ConfigKey, Configuration
 
@@ -29,3 +29,10 @@ async def save(session: AsyncSession, key: ConfigKey, value: Any, updated_by: uu
             set_={"value": statement.excluded.value, "updated_by": updated_by, "updated_at": func.now()},
         )
     )
+
+
+async def add_missing(conn: AsyncConnection, defaults: dict[ConfigKey, Any]) -> None:
+    """One INSERT for every key without a row; a saved value is never touched, so any number of processes
+    can run it at once."""
+    rows = [{"key": key, "value": value} for key, value in defaults.items()]
+    await conn.execute(insert(Configuration).values(rows).on_conflict_do_nothing(index_elements=["key"]))

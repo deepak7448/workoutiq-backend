@@ -106,7 +106,7 @@ async def test_seed_list_order_is_kept(catalog_api: Api) -> None:
 
 @each_language
 async def test_programs_are_the_seed(catalog_api: Api, lang: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("app.services.catalogue.plan_of", lambda user: "premium")  # plans arrive in phase 8
+    monkeypatch.setattr("app.services.users.plan_of", lambda user: "premium")  # plans arrive in phase 8
     premium = bearer((await sign_up(catalog_api, "asha@example.com"))["tokens"])
     seed = by_id(read(lang, "programs.json")["programs"])
 

@@ -294,6 +294,21 @@ async def program_access(session: AsyncSession, key: str) -> str | None:
     return await session.scalar(query)
 
 
+async def program_id_and_access(session: AsyncSession, key: str) -> tuple[uuid.UUID, str] | None:
+    """A published program's id and access, for the person's active program."""
+    query = (
+        published_programs()
+        .with_only_columns(WorkoutPlan.id, WorkoutPlan.access)
+        .where(WorkoutPlan.key == key)
+    )
+    row = (await session.execute(query)).first()
+    return (row.id, row.access) if row else None
+
+
+async def known_equipment(session: AsyncSession, keys: set[str]) -> set[str]:
+    return set(await session.scalars(select(Equipment.key).where(Equipment.key.in_(keys))))
+
+
 async def program(session: AsyncSession, key: str) -> WorkoutPlan | None:
     query = (
         published_programs()

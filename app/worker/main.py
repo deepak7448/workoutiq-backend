@@ -1,10 +1,11 @@
 """arq workers (ARCHITECTURE §10), one process each:
-- `uv run arq app.worker.main.WorkerSettings`: the default queue (progress rebuilds);
+- `uv run arq app.worker.main.WorkerSettings`: the default queue (progress rebuilds, photo checks);
 - `uv run arq app.worker.main.EmailWorkerSettings`: emails on their own queue, so a code never waits behind a
   backlog of other jobs.
 """
 
 import logging
+from contextlib import AsyncExitStack
 from typing import Any, ClassVar
 
 import structlog
@@ -20,11 +21,15 @@ from app.clients.email import (
     Template,
     email_client,
 )
+from app.clients.storage import s3_storage
 from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.seed_files import read_seed_json
 from app.db.session import create_engine
+from app.services.meta import ConfigCache
+from app.services.progress import ProgressRules
 from app.worker.jobs.progress import refresh_progress_records
+from app.worker.jobs.uploads import process_upload
 
 log = structlog.get_logger()
 
@@ -75,13 +80,16 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["engine"] = create_engine(settings.database_url)
     ctx["sessionmaker"] = async_sessionmaker(ctx["engine"], expire_on_commit=False)
     # The record rules are read in place from fitzone-design/data, like the seed.
-    low, high = read_seed_json(settings.seed_data_dir, "progress.json")["strength"]["estimated_1rm"][
-        "valid_reps"
-    ]
-    ctx["valid_reps"] = (low, high)
+    rules = ProgressRules.from_json(read_seed_json(settings.seed_data_dir, "progress.json"))
+    ctx["valid_reps"] = rules.valid_reps
+    ctx["resources"] = AsyncExitStack()
+    ctx["storage"] = await ctx["resources"].enter_async_context(s3_storage(settings))
+    # The upload check reads `image_sizes` like the API reads its settings (once a minute at most).
+    ctx["configuration"] = ConfigCache()
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
+    await ctx["resources"].aclose()
     await ctx["engine"].dispose()
 
 
@@ -91,7 +99,7 @@ REDIS_SETTINGS = RedisSettings.from_dsn(get_settings().redis_url)
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [refresh_progress_records]
+    functions: ClassVar[list[Any]] = [refresh_progress_records, process_upload]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = REDIS_SETTINGS

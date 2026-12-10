@@ -1,6 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import structlog
@@ -11,10 +11,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1 import MAX_JSON_BODY_BYTES, api_router, workouts
 from app.clients.email import QueuedEmailClient
+from app.clients.storage import s3_storage
 from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
@@ -25,8 +27,9 @@ from app.middleware.access_log import AccessLogMiddleware
 from app.middleware.body_limit import ContentLengthLimitMiddleware
 from app.middleware.request_id import RequestIdMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
-from app.services.meta import ConfigCache
+from app.services.meta import ConfigCache, ensure_config_defaults
 from app.services.otp import CODE_TTL
+from app.services.progress import ProgressRules
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "alembic"
 # A readiness probe must answer quickly even when a dependency hangs.
@@ -49,8 +52,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.email = QueuedEmailClient(app.state.redis, expires=CODE_TTL)
         # Catalogue responses live in their own Redis DB (an LRU cache in production), away from auth keys.
         app.state.cache = Redis.from_url(settings.cache_redis_url)
-        structlog.get_logger().info("app_started", env=settings.env)
-        yield
+        try:
+            async with app.state.engine.begin() as conn:
+                await ensure_config_defaults(conn)
+        except (OSError, SQLAlchemyError) as exc:
+            # Still serves: a missing row reads as its default, and the next start or `make seed` adds it.
+            structlog.get_logger().warning("configuration_defaults_not_seeded", error_type=type(exc).__name__)
+        async with AsyncExitStack() as resources:
+            # Private photos (presigned links only; nothing is uploaded through the API).
+            app.state.storage = await resources.enter_async_context(s3_storage(settings))
+            structlog.get_logger().info("app_started", env=settings.env)
+            yield
         await app.state.redis.aclose()
         await app.state.cache.aclose()
         await app.state.engine.dispose()
@@ -66,7 +78,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.rbac = parse_matrix(admin_demo)
-    app.state.configuration = ConfigCache(admin_demo["app_config"])
+    app.state.configuration = ConfigCache()
+    app.state.progress_rules = ProgressRules.from_json(
+        read_seed_json(settings.seed_data_dir, "progress.json")
+    )
     install_error_handlers(app)
     # The last one added runs first. Outermost first: request id, security headers, CORS, access log, body
     # limit (ARCHITECTURE §5).

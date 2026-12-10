@@ -38,6 +38,7 @@ async def test_patch_profile_changes_only_sent_fields(api: Api) -> None:
         ),
         ({"height_cm": 300}, "height_cm", "errors.too_large"),
         ({"plan": "premium"}, "plan", "errors.field_invalid"),
+        ({"sex_for_formulas": "other"}, "sex_for_formulas", "errors.field_invalid"),
     ],
 )
 async def test_patch_profile_validation(api: Api, body: dict[str, object], field: str, key: str) -> None:
@@ -82,3 +83,15 @@ async def test_me_needs_a_token(api: Api) -> None:
 
     assert response.status_code == 401
     assert error_code(response) == "unauthenticated"
+
+
+async def test_prefer_not_to_say_is_kept_as_the_answer(api: Api) -> None:
+    """onboarding.json stores the answer as given; formulas treat it as not known."""
+    headers = await signed_in(api)
+
+    response = await api.client.patch(
+        "/api/v1/me/profile", headers=headers, json={"sex_for_formulas": "prefer_not_to_say"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["sex_for_formulas"] == "prefer_not_to_say"

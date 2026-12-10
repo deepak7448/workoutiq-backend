@@ -3,11 +3,13 @@
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated
 
-from fastapi import Depends, Path, Request
+from fastapi import Depends, Header, Path, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.idempotency import IDEMPOTENCY_KEY_PATTERN
 from app.clients.email import EmailClient
+from app.clients.storage import Storage
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.messages import ErrorCode
@@ -15,13 +17,20 @@ from app.core.pagination import CatalogueParams
 from app.core.permissions import can
 from app.core.security import same_secret
 from app.schemas.catalogue import KEY_MAX_LENGTH, KEY_PATTERN
+from app.schemas.routines import CLIENT_ID_PATTERN
 from app.services import rate_limit as limits
 from app.services.activity import ActivityService
 from app.services.auth import AuthService, Caller
 from app.services.catalogue import CatalogueService
 from app.services.heart_rate import HeartRateService
 from app.services.imports import ImportsService
+from app.services.measurements import MeasurementsService
 from app.services.meta import MetaService
+from app.services.nutrition import NutritionService
+from app.services.progress import ProgressService
+from app.services.recovery import RecoveryService
+from app.services.routines import RoutinesService
+from app.services.uploads import UploadsService
 from app.services.users import UsersService
 from app.services.workouts import WorkoutsService
 
@@ -55,6 +64,11 @@ def get_email(request: Request) -> EmailClient:
     return email
 
 
+def get_storage(request: Request) -> Storage:
+    storage: Storage = request.app.state.storage
+    return storage
+
+
 def client_ip(request: Request) -> str:
     # Behind the load balancer, uvicorn's --proxy-headers puts the real client address here.
     return request.client.host if request.client else "unknown"
@@ -63,6 +77,7 @@ def client_ip(request: Request) -> str:
 AppSettings = Annotated[Settings, Depends(app_settings)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 RedisDep = Annotated[Redis, Depends(get_redis)]
+StorageDep = Annotated[Storage, Depends(get_storage)]
 ClientIp = Annotated[str, Depends(client_ip)]
 
 
@@ -79,12 +94,13 @@ def get_auth_service(
     email: Annotated[EmailClient, Depends(get_email)],
     settings: AppSettings,
     meta: MetaServiceDep,
+    storage: StorageDep,
 ) -> AuthService:
-    return AuthService(db, redis, email, settings, meta)
+    return AuthService(db, redis, email, settings, meta, storage)
 
 
-def get_users_service(db: Db) -> UsersService:
-    return UsersService(db)
+def get_users_service(db: Db, storage: StorageDep) -> UsersService:
+    return UsersService(db, storage)
 
 
 def get_catalogue_service(db: Db, request: Request) -> CatalogueService:
@@ -108,6 +124,33 @@ def get_activity_service(db: Db, redis: RedisDep, meta: MetaServiceDep) -> Activ
     return ActivityService(db, redis, meta)
 
 
+def get_routines_service(db: Db, meta: MetaServiceDep) -> RoutinesService:
+    return RoutinesService(db, meta)
+
+
+def get_nutrition_service(db: Db, redis: RedisDep, meta: MetaServiceDep) -> NutritionService:
+    return NutritionService(db, redis, meta)
+
+
+def get_measurements_service(db: Db) -> MeasurementsService:
+    return MeasurementsService(db)
+
+
+def get_uploads_service(
+    db: Db, storage: StorageDep, request: Request, meta: MetaServiceDep
+) -> UploadsService:
+    # app.state.redis is an ArqRedis: the job queue too.
+    return UploadsService(db, storage, request.app.state.redis, meta)
+
+
+def get_progress_service(db: Db, request: Request, meta: MetaServiceDep) -> ProgressService:
+    return ProgressService(db, request.app.state.progress_rules, meta)
+
+
+def get_recovery_service(db: Db, request: Request) -> RecoveryService:
+    return RecoveryService(db, request.app.state.progress_rules)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CatalogueServiceDep = Annotated[CatalogueService, Depends(get_catalogue_service)]
 UsersServiceDep = Annotated[UsersService, Depends(get_users_service)]
@@ -115,6 +158,12 @@ WorkoutsServiceDep = Annotated[WorkoutsService, Depends(get_workouts_service)]
 HeartRateServiceDep = Annotated[HeartRateService, Depends(get_heart_rate_service)]
 ImportsServiceDep = Annotated[ImportsService, Depends(get_imports_service)]
 ActivityServiceDep = Annotated[ActivityService, Depends(get_activity_service)]
+RoutinesServiceDep = Annotated[RoutinesService, Depends(get_routines_service)]
+NutritionServiceDep = Annotated[NutritionService, Depends(get_nutrition_service)]
+MeasurementsServiceDep = Annotated[MeasurementsService, Depends(get_measurements_service)]
+UploadsServiceDep = Annotated[UploadsService, Depends(get_uploads_service)]
+ProgressServiceDep = Annotated[ProgressService, Depends(get_progress_service)]
+RecoveryServiceDep = Annotated[RecoveryService, Depends(get_recovery_service)]
 
 
 def session_token(request: Request) -> str:
@@ -165,6 +214,10 @@ OptionalUser = Annotated[Caller | None, Depends(optional_user)]
 Page = Annotated[CatalogueParams, Depends()]
 # A catalogue id in the path (`/exercises/{exercise_id}`): the same rule as in the filters.
 PathKey = Annotated[str, Path(max_length=KEY_MAX_LENGTH, pattern=KEY_PATTERN)]
+# The phone's own id of a routine or food log entry.
+ClientId = Annotated[str, Path(pattern=CLIENT_ID_PATTERN)]
+# Required on the POSTs marked IK in API.md (ARCHITECTURE §8).
+IdempotencyKey = Annotated[str, Header(alias="Idempotency-Key", pattern=IDEMPOTENCY_KEY_PATTERN)]
 
 
 def require_perm(area: str, action: str) -> Callable[..., Awaitable[Caller]]:
@@ -197,3 +250,7 @@ sync_limit = Depends(rate_limit("sync", 120, 60))
 # ARCHITECTURE §9: admin, 120 / min per staff member. List it after the route's require_perm, so it counts per
 # person.
 admin_limit = Depends(rate_limit("admin", 120, 60))
+# ARCHITECTURE §9: other reads, 300 / min per user.
+personal_reads = Depends(rate_limit("reads", 300, 60))
+# Photo uploads started (avatar and progress photos): 20 / hour per user, a bound on storage work.
+photo_limit = Depends(rate_limit("photos", 20, 3600))

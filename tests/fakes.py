@@ -48,3 +48,35 @@ class LocalSmtpInbox:
         if self.data_reply.startswith("250"):
             self.received.append(message_from_bytes(cast(bytes, envelope.content), policy=default))
         return self.data_reply
+
+
+class MemoryStorage:
+    """The `Storage` interface in memory. A "presigned" link is only a readable marker: tests put the file
+    with `write`, as the phone's PUT would."""
+
+    def __init__(self) -> None:
+        self.objects: dict[str, bytes] = {}
+
+    async def presign_put(self, key: str, content_type: str, size: int, expires_s: int) -> str:
+        return f"memory://put/{key}?type={content_type}&size={size}&expires={expires_s}"
+
+    async def presign_get(self, key: str, content_type: str, expires_s: int) -> str:
+        return f"memory://get/{key}?type={content_type}&expires={expires_s}"
+
+    async def size_of(self, key: str) -> int | None:
+        data = self.objects.get(key)
+        return None if data is None else len(data)
+
+    async def read(self, key: str) -> bytes:
+        return self.objects[key]
+
+    async def write(self, key: str, data: bytes, content_type: str) -> None:
+        self.objects[key] = data
+
+    async def delete(self, *keys: str) -> None:
+        for key in keys:
+            self.objects.pop(key, None)
+
+
+# The anti-virus test file (eicar.org): harmless text that every scanner flags.
+EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"

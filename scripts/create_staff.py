@@ -12,6 +12,7 @@ import sys
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.clients.storage import s3_storage
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.core.permissions import STAFF_ROLES, StaffRole
@@ -21,10 +22,11 @@ from app.services.users import UsersService
 
 
 async def create_staff(email: str, password: str, role: StaffRole, name: str | None) -> None:
-    engine = create_engine(get_settings().database_url)
+    settings = get_settings()
+    engine = create_engine(settings.database_url)
     try:
-        async with AsyncSession(engine, expire_on_commit=False) as session:
-            user = await UsersService(session).create_staff(email, password, role, name)
+        async with AsyncSession(engine, expire_on_commit=False) as session, s3_storage(settings) as storage:
+            user = await UsersService(session, storage).create_staff(email, password, role, name)
     finally:
         await engine.dispose()
     print(f"Created {role} {user.id}")

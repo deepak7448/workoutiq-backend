@@ -21,8 +21,8 @@ your decisions: [DECISIONS.md](DECISIONS.md).
 | 3 | Workouts sync (Flutter contract) | approve `dio` in the phone app | 1.5 days |
 | 4a | Imports + heart rate (**done 2026-12-10; security PASS; fix round 1**) | D-16 (decided) | 0.5–1 day |
 | 4b | Activity (**DONE (security fix round 1) 2026-12-10**; D-8 option A, built before the phone's Activity tab) | D-8 (decided) | 1 day |
-| 5 | Profile data: routines, favourites, nutrition, measurements, progress, recovery | D-19 | 2 days |
-| 6 | AI coach | D-2 | 2 days |
+| 5 | Profile data: routines, favourites, nutrition, measurements, progress, recovery (**DONE** 2026-12-11: reviews + fix round 1, admin Config sections) | D-19 (decided) | 2 days |
+| 6 | AI coach (**in progress** 2026-12-11; D-2 decided: Groq via LangChain) | D-2 (decided) | 2 days |
 | 7 | Notifications | D-3 | 0.5–1 day |
 | 8 | Subscriptions | D-4, store accounts | 2–2.5 days |
 | 9 | Admin API | D-14 | 3–4 days |
@@ -108,7 +108,6 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-media = ["pillow>=11.0"]                     # phase 5/9 (worker image only)
 auth-social = ["google-auth>=2.36"]          # phase 1b
 coach = ["sse-starlette>=2.1"]               # phase 6
 
@@ -598,6 +597,14 @@ switch off, 404, log grep).
 ---
 
 ## Phase 5 — Profile data: routines, favourites, nutrition, measurements, progress, recovery (2 days)
+
+**Status 2026-12-10: DONE; fix round 1 done (review, security and contract findings, user decisions on the photo caps, `webp_quality`, `free_progress_ranges` and dropping `recovery_logs`).** Built with the user's D-19, D-14 and D-12 decisions; shared upload
+pipeline without ClamAV (ARCHITECTURE §11a); configuration defaults in code (`ensure_config_defaults`); product
+settings moved into the table (`image_sizes`, `plans`, `uploads`, `limits.daily.new_meals`; docs/CONFIGURATION.md
+plus a guard test). Pillow moved to the main dependencies (no `media` extra); `python-magic` added (needs
+`libmagic1`). Recovery is computed on read (`recovery_logs` dropped by `0007`). Deviations in DATA_MODEL (`equipment_ids`,
+`user_meals.quantity` ≤ 1000, `progress_photos` keys without `media_files`, `media_uploads` statuses / `reason` /
+no `declared_name`).
 
 **Goal.** Everything in the privacy page's "Saved to your account" group (sync_privacy.json storage `account`)
 has a server home, so a second phone or a reinstall gets it back.

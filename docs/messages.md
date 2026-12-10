@@ -28,10 +28,17 @@ filled from the error's `params`.
 | `not_staff` | 422 | This account doesn't have admin access. |
 | `client_uuid_mismatch` | 422 | This workout couldn't be saved to your account. |
 | `workout_not_synced` | 422 | This workout couldn't be saved to your account. |
+| `idempotency_key_reused` | 422 | This couldn't be saved. Please try again. |
 | `hr_sync_off` | 422 | Heart rate isn't saved to your account while that setting is off. |
 | `activity_sync_off` | 422 | Activity isn't saved to your account while that setting is off. |
+| `photo_limit_reached` | 422 | You have kept the most progress photos an account can hold. Delete some to add more. |
 | `not_granted` | 422 | The health app didn't allow workoutIQ to read this. |
 | `out_of_range` | 422 | This value is outside what one day or session can hold. |
+| `file_type_not_allowed` | 422 | This file type isn't allowed. Use a JPEG, PNG or WebP photo. |
+| `file_too_large` | 422 | This file is too large. |
+| `file_unreadable` | 422 | This file couldn't be read. Try another photo. |
+| `file_has_hidden_content` | 422 | This file can't be used. Try another photo. |
+| `upload_failed` | 503 | We couldn't check this photo. Please upload it again. |
 | `rate_limited` | 429 | Too many tries. Wait {retry_after_s} seconds and try again. |
 | `server_error` | 500 | Something went wrong on our side. Please try again. |
 | `unavailable` | 503 | We can't be reached right now. Please try again in a moment. |

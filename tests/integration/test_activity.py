@@ -21,6 +21,7 @@ from app.services.activity import ActivityService
 from app.services.meta import MetaService
 from app.services.users import UsersService
 from tests.conftest import Api
+from tests.fakes import MemoryStorage
 from tests.helpers import (
     activity_ready,
     activity_session,
@@ -140,7 +141,9 @@ async def test_an_upload_in_flight_finishes_before_the_switch_goes_off(api: Api)
     async with api.db() as upload, api.db() as settings:
         assert await users.switch_is_on(upload, user_id, UserSettings.activity_to_account)
         switch_off = asyncio.create_task(
-            UsersService(settings).update_settings(user_id, SettingsUpdate(activity_to_account=False))
+            UsersService(settings, MemoryStorage()).update_settings(
+                user_id, SettingsUpdate(activity_to_account=False)
+            )
         )
         await wait_until_blocked_on(api)
         waited = not switch_off.done()
@@ -899,7 +902,9 @@ async def test_switch_changes_wait_for_each_other(api: Api) -> None:
             update(UserSettings).where(UserSettings.user_id == user_id).values(activity_to_account=False)
         )
         turn_on = asyncio.create_task(
-            UsersService(other).update_settings(user_id, SettingsUpdate(activity_to_account=True))
+            UsersService(other, MemoryStorage()).update_settings(
+                user_id, SettingsUpdate(activity_to_account=True)
+            )
         )
         await wait_until_blocked_on(api)
         await holder.commit()

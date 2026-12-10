@@ -1,11 +1,13 @@
 import uuid
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, joinedload
 
-from app.models.auth import Profile, User, UserConsent, UserRole, UserSettings
+from app.models.auth import Profile, User, UserConsent, UserGoals, UserRole, UserSettings
 
 
 async def get_by_email(session: AsyncSession, email: str) -> User | None:
@@ -17,11 +19,16 @@ async def get_by_id(session: AsyncSession, user_id: uuid.UUID) -> User | None:
 
 
 async def get_with_profile(session: AsyncSession, user_id: uuid.UUID) -> User | None:
-    """The user with role, profile and settings in one query (everything `Me` shows)."""
+    """The user with role, profile (and its active program), settings and goals in one query (everything `Me`
+    shows)."""
     query = (
         select(User)
         .where(User.id == user_id)
-        .options(joinedload(User.profile), joinedload(User.settings))
+        .options(
+            joinedload(User.profile).joinedload(Profile.active_plan),
+            joinedload(User.settings),
+            joinedload(User.goals),
+        )
         .execution_options(populate_existing=True)
     )
     return await session.scalar(query)
@@ -88,3 +95,31 @@ async def switch_is_on(
     for a switch change in flight (and then sees it): nothing is ever left behind after a switch went off."""
     query = select(switch).where(UserSettings.user_id == user_id).with_for_update(read=True)
     return bool(await session.scalar(query))
+
+
+async def save_goals(session: AsyncSession, user_id: uuid.UUID, values: dict[str, Any]) -> None:
+    new = insert(UserGoals).values(user_id=user_id, **values)
+    await session.execute(
+        new.on_conflict_do_update(index_elements=["user_id"], set_={**values, "updated_at": func.now()})
+    )
+
+
+async def set_avatar(session: AsyncSession, user_id: uuid.UUID, object_key: str | None) -> str | None:
+    """Returns the key it replaced, whose object the caller deletes."""
+    old = await session.scalar(
+        select(Profile.avatar_object_key).where(Profile.user_id == user_id).with_for_update()
+    )
+    await session.execute(
+        update(Profile)
+        .where(Profile.user_id == user_id)
+        .values(avatar_object_key=object_key, updated_at=func.now())
+    )
+    return old
+
+
+async def set_active_plan(session: AsyncSession, user_id: uuid.UUID, plan_id: uuid.UUID | None) -> None:
+    await session.execute(
+        update(Profile)
+        .where(Profile.user_id == user_id)
+        .values(active_plan_id=plan_id, updated_at=func.now())
+    )

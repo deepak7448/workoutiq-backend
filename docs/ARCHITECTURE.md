@@ -548,24 +548,76 @@ Jobs:
 
 ## 11. Files and media (spec §2 "S3-compatible", §27 "secure file upload", "private media access")
 
-- **Local:** an S3-compatible store, chosen in the first phase that stores files (the MinIO image is gone; see
-  DECISIONS D-12). **Prod:** S3 or any
-  S3-compatible store in the chosen region (D-1).
-- **Uploads never pass through the API.** The flow:
-  1. client asks to upload (`POST …/uploads` with name, type, size) → server checks against limits
-     (admin `upload_limits`, D-14), creates a `media_uploads` row (`pending`) and returns a **presigned PUT URL**
-     (5 min, exact content-type and content-length bound) to the `staging/` prefix of `wiq-private`;
-  2. client PUTs the file (the admin shows progress);
-  3. client calls `…/uploads/{id}/complete` → the `process_upload` job checks the real bytes (magic number, not the
-     file name), size, pixels / length, and for GLB the mesh names; on success it moves the object to its final key
-     and marks the row `ready`; on failure `failed` with a reason key (the admin's `onChecking` state).
+- **Local:** the native MinIO binary on localhost (`make minio`; DECISIONS D-12). **Prod:** AWS S3 in Mumbai
+  (D-1). The app uses only the S3 API (`app/clients/storage.py`, `aioboto3`, behind the `Storage` interface; tests
+  use `MemoryStorage`, one test runs against MinIO).
+- **Uploads never pass through the API.** The flow (phase 5: progress photos and the avatar; phase 9: admin media):
+  1. the client asks to upload (`POST …/uploads` with `content_type` and `size`, **no file name**) → the server
+     checks the size limit, creates a `media_uploads` row (`awaiting_upload`, 1 h) and returns a **presigned PUT
+     URL** (5 min) to `staging/{upload_id}` in the private bucket. Content-Type and the exact Content-Length are
+     signed, so the PUT can't send another size (a stricter form of a content-length range);
+  2. the client PUTs the file;
+  3. the client calls `/v1/uploads/{id}/complete` → `pending`, and the worker's `process_upload` job runs the
+     pipeline (§11a): `ready` (the clean copy stored under a random key, `result` filled) or `rejected` with a
+     `reason`. The outcome is committed first; then the staging object (and a replaced avatar) is deleted, so a
+     failed commit never leaves a row pointing at a deleted file. A temporary storage or database failure is
+     retried (arq `Retry`, 10 s then 20 s); after the 3rd try the upload is `rejected` with `upload_failed`, so it
+     never stays `pending`. `complete` again while `pending` queues the check again (one job id per upload).
+- **Bucket lifecycle:** the private bucket expires `staging/` objects after 1 day (`scripts/create_bucket.py`,
+  checked by `tests/integration/test_storage_s3.py`), which removes any staging file the worker couldn't. Phase 11
+  sets the same rule on the production bucket, with **S3 Block Public Access on and Object Ownership
+  `BucketOwnerEnforced`** (no ACLs; D-5 security review note).
 - **Public** objects (published exercise images/videos, published GLB): `wiq-public`, served via CDN with long cache
-  headers and content-hashed keys (spec §28 "CDN delivery", "asset caching").
-- **Private** objects (progress photos, profile photos, exports): `wiq-private`, never public; read through
-  **short presigned GET URLs** (5 min) issued only to the owner (spec §18 "private progress photos").
-- Images are re-encoded (WebP, max 2048 px, EXIF/GPS stripped) and get a thumbnail (spec §28 "image compression").
-  Pillow in the worker.
-- Antivirus scanning: not planned for images/video/GLB that are re-encoded or parsed; noted as an option in D-14.
+  headers and content-hashed keys (spec §28 "CDN delivery", "asset caching"). Phase 9.
+- **Private** objects (progress photos, profile photos, exports): the private bucket, never public; read through
+  **short presigned GET URLs** (5 min) issued only to the owner (spec §18 "private progress photos"); another
+  person gets 404. Keys are `users/{user_id}/photos/{uuid}.webp` (random, never a user-supplied name).
+- **Serving.** Stored objects get a fixed `Content-Type` (`image/webp`) and `Content-Disposition: inline;
+  filename="file.webp"`; presigned GETs also fix both (`ResponseContentType`, `ResponseContentDisposition`). S3
+  can't add `X-Content-Type-Options: nosniff` to a presigned GET: production adds it with a CloudFront response
+  headers policy (phase 11); the fixed image type already keeps browsers from sniffing a script.
+
+### 11a. File uploads: the shared pipeline (user rules 2026-12-10)
+
+Every uploaded file goes through `app/services/file_checks.py` in the worker before anything of it is visible.
+Admin media and GLB (phase 9) reuse it and add their own type checks (GLB gets a parser check).
+
+1. **Size**: the upload start refuses a `size` over the `uploads.photo_max_mb` setting (default 10 MB), the PUT is
+   signed for that exact length, and the worker checks it again with a HEAD request against the 10 MB ceiling
+   before downloading.
+2. **Real type from the bytes only.** `python-magic` (libmagic) sniffs the MIME type; allowed: `image/jpeg`,
+   `image/png`, `image/webp` (HEIC/HEIF would need `pillow-heif`; the phone converts to JPEG). The API never
+   takes or stores a file name, and no code looks at one; the declared Content-Type only signs the PUT. Pillow
+   may then read the file only as the sniffed format. Anything else → `file_type_not_allowed`.
+3. **No hidden content** → `file_has_hidden_content`:
+   - nothing after the image's real end beyond 16 bytes of padding: PNG after `IEND` (chunk walk), JPEG after
+     the EOI that ends the image (segment walk, so FFD9 bytes inside an appended payload don't fool it), WebP
+     after the RIFF length;
+   - no markers where text can hide: XMP, ICC, PNG `tEXt`/`iTXt`/`zTXt` (decompressed), JPEG COM and APPn
+     segments, **every other PNG chunk** (all but IHDR, PLTE, IDAT, IEND, and the ones read decoded above) and
+     **every other WebP chunk** (all but VP8, VP8L, VP8X, ALPH, ANIM, ANMF and EXIF), the EXIF **text** tags, and
+     the trailing padding. EXIF text is read as text: ASCII tags as they are, the Windows XP* tags as UTF-16, and
+     UserComment by its charset (`UNICODE` as UTF-16 in either byte order); binary tags such as MakerNote are
+     not searched. Markers (case-insensitive): `<script`, `<?php`, `<?=`, `<%`, `<html`, `<svg`, `<iframe`,
+     `javascript:`, `#!/`, the EICAR test string; and as written: `\x7fELF`, `PK\x03\x04`, `%PDF-`, and `MZ`
+     whose header points to a `PE\0\0` signature.
+   - Never searched: compressed pixel data, the raw EXIF block (it holds a compressed thumbnail) and binary EXIF
+     tags. In near-random bytes a 3-byte marker turns up about once per 16 MB and a 4-byte one once per 4 GB, so
+     searching them would refuse real photos; whatever hides there is gone after the re-encode. Encoded payloads
+     (base64, hex, compressed) are not looked for by markers at all: the re-encode is what covers them (D3
+     security review note).
+4. **Safe decode.** `Image.MAX_IMAGE_PIXELS` = 40 MP and the pixel count is checked before decoding
+   (`file_too_large`); one frame only (animated → `file_type_not_allowed`); `verify()`, then a fresh open and
+   `load()` (truncated or corrupt → `file_unreadable`). **Memory:** at most 2 images are decoded at once per
+   worker process (`CHECKS_AT_ONCE`), a JPEG is decoded with libjpeg's draft mode already reduced towards the
+   stored size, and the resize and EXIF rotation work in place. Ten 40 MP JPEGs checked at once peaked at 619 MB
+   RSS (5032 MB before the change); a PNG has no draft mode, so a 40 MP PNG still decodes whole.
+5. **Re-encode** from pixels only: WebP at `image_sizes.webp_quality` (default 85) and the sizes in force when
+   the check runs
+   (default ≤2048 px with a 400 px thumbnail, avatar 512 px, no thumbnail; images already stored keep their size), upright from the EXIF orientation, with no EXIF, GPS, XMP, ICC or comments; transparent images are laid on white. This is the main
+   protection: only pixels survive. Only the re-encoded files are kept.
+6. **Refusals** log `upload_refused` with the reason and a sha256 prefix only (a security event; no content,
+   name or person). No antivirus engine (user decision 2026-12-10, D-14); revisit for video and GLB.
 
 ---
 
@@ -668,13 +720,21 @@ for by the sources.
 - **Limits.** `limits.workout` (heaviest set, most reps or seconds, longest workout / import / activity
   session, most exercises, most sets per exercise) and `limits.daily` (workout writes, health uploads, new
   activity sessions per person per 24 h; §9; ceilings 2× the defaults, user decision 2026-12-10). Each value
-  can only be set inside `limits_ranges` in
-  `admin_demo.json`; a workout range's ceiling may not pass the upload schema's bound (the database CHECKs hold
+  can only be set inside `limits_ranges` (`CONFIG_RULES`, `app/schemas/meta.py`); a workout range's ceiling may not pass the upload schema's bound (the database CHECKs hold
   the same numbers; startup refuses a range over it). The upload schemas keep the ceilings, so parsing stays
   bounded; the services check the configured value and answer the same 422 `validation_failed` with the same
   `fields` paths (`exercises[0].sets[3].kg`, `{max}` = the configured value). Activity sessions keep their
   per-row `out_of_range`.
-- **Ranges** (`admin_demo.json limits_ranges`; the admin shows the same numbers):
+- **What is a setting** (user rule 2026-12-10): every product setting is a key here; security and protocol
+  bounds stay code. docs/CONFIGURATION.md lists each constant with its reason, and a test fails on a new number in
+  `app/services` or `app/api` that isn't listed. Phase 5 added `image_sizes`, `plans`, `uploads` and
+  `limits.daily.new_meals`; the upload worker keeps its own `ConfigCache`.
+- **Defaults and rules in code** (user decision 2026-12-10): `CONFIG_DEFAULTS` and `CONFIG_RULES` beside
+  `CONFIG_TYPES` in `app/schemas/meta.py` are the only definition. `ensure_config_defaults` gives every
+  `ConfigKey` a row with its default at API startup and in `make seed` (insert-if-missing, so admin values
+  stay; a failure at startup is logged and the cache falls back to the code defaults). `admin_demo.json
+  app_config` is for the admin's demo mode only and must equal the code (a test checks it).
+- **Ranges** (`CONFIG_RULES limits_ranges`; the admin gets them from `GET /v1/admin/config`):
 
   | Limit | Floor | Ceiling | Default |
   |---|---|---|---|

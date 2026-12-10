@@ -3,8 +3,9 @@
 Status: **§3 (except Google/Apple, phase 1b), §5 `/v1/me`, `/profile`, `/settings`, `/consents` and §17
 `/v1/meta/app-config` are built (phase 1); §6, §7 `GET /v1/programs*`, §10 `GET /v1/nutrition/foods*` and
 `/meal-plans`, and `/v1/meta/catalog` are built (phase 2); §4 C1–C4 and the first two §4.5 reads are built
-(phase 3); §4 C5–C9, the third §4.5 read and §8 are built (phase 4a); §9 is built (phase 4b, security fix round 1 done); the
-rest is plan.** Date: 2026-12-10. Tables are in [DATA_MODEL.md](DATA_MODEL.md); design reasons in
+(phase 3); §4 C5–C9, the third §4.5 read and §8 are built (phase 4a); §9 is built (phase 4b, security fix round 1 done);
+§5 goals, active program and avatar, §7 routines and favourites, §10 the food log and water, §11 and §12 are built
+(phase 5, fix round 1 done); the rest is plan.** Date: 2026-12-10. Tables are in [DATA_MODEL.md](DATA_MODEL.md); design reasons in
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
@@ -73,7 +74,7 @@ table and the enum differ.
 | 403 | `forbidden` | role can't do it | — (admin only) |
 | 403 | `account_suspended` | suspended account | **signedOut (new, §4.6)** |
 | 403 | `csrf_failed` | admin write without the CSRF header | — |
-| 403 | `premium_required` | a Premium-only part, e.g. a premium program's body, read on the free plan | — |
+| 403 | `premium_required` | a Premium-only part on the free plan: a premium program's body, a 4th custom routine, `/v1/progress` beyond `plans.free_progress_ranges` or with `strength=true` | **show the upgrade prompt and don't retry; keep the item local** (a refused routine stays on the phone and syncs after an upgrade) |
 | 404 | `not_found` | missing, or another person's record | — (sync endpoints don't return 404, §4.4) |
 | 405 | `method_not_allowed` | the path exists, not with this method | invalid |
 | 409 | `conflict` | a business rule blocks it; `details` says why (e.g. `{"programs": ["full_body_3day"]}`) | — (admin only) |
@@ -84,16 +85,22 @@ table and the enum differ.
 | 422 | `not_staff` | admin sign-in by a non-staff account | — (admin only) |
 | 422 | `client_uuid_mismatch` | C1: the body's `client_uuid` isn't the one in the path | invalid |
 | 422 | `workout_not_synced` | C2 before the workout's C1 (the phone always sends C1 first) | invalid |
+| 422 | `idempotency_key_reused` | an IK POST (food log, measurements) whose `Idempotency-Key` came within 24 h with a different body (ARCHITECTURE §8) | invalid (a bug: the phone makes a new key per new write) |
 | 422 | `hr_sync_off` | C6 while the person's "Save heart rate to your account" switch is off on the server (C8, D-16) | invalid (the phone turns the switch on with C8 before it sends heart rate) |
 | 422 | `activity_sync_off` | an activity write (`POST /v1/activity/sync`, `PUT /v1/health-connections/{platform}`) while the person's "Save activity to your account" switch is off (§9, D-8) | — (the Activity tab turns the switch on with `PUT /v1/me/settings` first) |
 | 422 | `not_granted` | **never a response status**: only as a row's `code` in a 200 `POST /v1/activity/sync` answer (`rejected`), for a metric or session the person didn't allow (`granted_types`) | — (the row is dropped; the phone should stop sending that type) |
 | 422 | `out_of_range` | **never a response status**: only as a row's `code` in a 200 `POST /v1/activity/sync` answer (`rejected`), for a day total or session whose values are outside what a day or session can hold (§9 ranges) | — (the row is dropped; the others are stored) |
+| 422 | `file_type_not_allowed` | **never a response status**: an `Upload`'s `reason` when rejected: the type sniffed from the bytes isn't JPEG, PNG or WebP (the declared `content_type` and any name are ignored), or the image is animated | — (show the copy; pick another photo) |
+| 422 | `file_too_large` | **never a response status**: an `Upload`'s `reason`: the stored file is over 10 MB or 40 megapixels | — |
+| 422 | `file_unreadable` | **never a response status**: an `Upload`'s `reason`: nothing was uploaded, or the image is truncated or corrupt | — |
+| 422 | `photo_limit_reached` | `POST /v1/progress-photos/uploads` when the person already keeps `uploads.max_photos_total` progress photos (user decision 2026-12-10; avatars don't count) | — (show the copy: delete some photos to add more) |
+| 422 | `file_has_hidden_content` | **never a response status**: an `Upload`'s `reason`: data after the image's end (a second file appended) or script / executable markers in its metadata (ARCHITECTURE §11a); the file is deleted | — (re-save the photo on the phone and try again) |
 | 429 | `rate_limited` | too many requests; `params.retry_after_s` and `Retry-After` | server (retry) |
 | 500 | `server_error` | bug | server (retry) |
 | 503 | `unavailable` | the database or Redis can't be reached (or refused for a passing reason, e.g. a deadlock); `Retry-After: 5` | server (retry) |
+| 503 | `upload_failed` | **never a response status**: an `Upload`'s `reason` when the worker couldn't check the file after 3 tries (storage or database down) | — (upload the photo again) |
 
-Planned, added to `ErrorCode` by the phase that first sends them: `idempotency_key_reused` (422, the first
-phase with an IK POST; phase 3 has none), `coach_disabled`, `coach_quota_reached` (503).
+Planned, added to `ErrorCode` by the phase that first sends them: `coach_disabled`, `coach_quota_reached` (503).
 
 `message_key` is always `errors.<code>`. One `code_invalid` for every code failure, so the answer tells a
 guesser nothing.
@@ -292,6 +299,12 @@ with PUT, decision 2026-12-09); `PATCH /v1/workouts/{id}`, `POST/PATCH/DELETE /v
    client_uuid. **The server follows the engine (PUT).** The JSON wording should be updated by content-curator.
 7. **C6 `imported` id is `{platform}:{record id}`** (security review L1, 2026-12-10), the same two parts as the C9
    path, so a record id seen on Health Connect and on HealthKit stays two summaries. The path shape is unchanged.
+8. **Photos are always plain JPEG or WebP (mandatory, user decision 2026-12-10).** Before any progress photo or
+   avatar upload the phone re-saves the picked image as one plain JPEG or WebP. Motion photos (MPF / MPO) and
+   Ultra HDR gain-map JPEGs carry a second image after the first one's end and are refused with
+   `file_has_hidden_content`; the server never accepts them. HEIC is converted the same way (§11).
+9. **`403 premium_required`** on a sync write (a 4th custom routine): show the upgrade prompt, don't retry, keep
+   the item on the phone (it syncs after an upgrade).
 
 Nothing else changes: same paths (under the `/api` base URL), same Idempotency-Key values, same payloads, same
 status semantics.
@@ -303,12 +316,12 @@ status semantics.
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
 | GET | `/v1/me` | U | → 200 `Me` `{id, email, email_verified, role, plan, status, profile, goals, settings}` | also the admin's `auth.verify()` (FEATURES.md) |
-| PATCH | `/v1/me/profile` | U | partial `Profile` → 200 `Profile` | name, dob (18+), height (50–272 cm), sex_for_formulas, anatomical_model, units (`kg`/`lb`). Unknown fields → 422 |
-| PUT | `/v1/me/goals` | U | `Goals` (onboarding answers) → 200 `Goals` | equipment keys checked |
+| PATCH | `/v1/me/profile` | U | partial `Profile` → 200 `Profile` | name, dob (18+), height (50–272 cm), sex_for_formulas (`male`/`female`/`prefer_not_to_say`, or null; kept as answered (onboarding.json); formulas use only male/female and treat the rest as not known), anatomical_model, units (`kg`/`lb`). Unknown fields → 422 |
+| PUT | `/v1/me/goals` | U | `Goals` (onboarding answers) → 200 `Goals` | each of `equipment_ids` must be catalogue equipment, else 422 on `equipment_ids[i]`. Write limit 120 / min |
 | PUT | `/v1/me/settings` | U | partial `{theme, language, hr_to_account, activity_to_account}` → 200 `Settings` | C8; `activity_to_account` is the activity switch (§9), with the same consent and delete rules |
-| PUT | `/v1/me/active-program` | U | `{program_id: key | null}` → 200 | premium program while free → 403 `premium_required` |
-| POST | `/v1/me/avatar/uploads` | U | `{file_name, content_type, size}` → 201 `Upload` (presigned PUT) | image limits; then `POST /v1/uploads/{id}/complete` |
-| DELETE | `/v1/me/avatar` | U | → 204 | |
+| PUT | `/v1/me/active-program` | U | `ActiveProgram {program_id: key|null}` → 200 `ActiveProgram` | unknown program → 422 on `program_id`; a premium program on the free plan → 403 `premium_required`. `Profile.active_program_id` shows it |
+| POST | `/v1/me/avatar/uploads` | U | `UploadRequest {content_type: image/jpeg|image/png|image/webp, size}` → 201 `Upload` (presigned PUT) | **no file name** is taken: only the file's bytes decide its type (ARCHITECTURE §11a). `size` ≤ 10 MB. 20 / hour per user. Then PUT the file, then `POST /v1/uploads/{id}/complete`; when `ready`, `Profile.avatar_url` (5-minute link) shows it, re-encoded to 512 px WebP |
+| DELETE | `/v1/me/avatar` | U | → 204 | deletes the stored file too |
 | GET | `/v1/me/consents` / POST `/v1/me/consents` | U | GET → 200 `{items: [Consent]}`; POST `{kind, version}` → 201 `Consent` `{kind, version, accepted_at, withdrawn_at}` | DPDP notice versions |
 
 ---
@@ -361,11 +374,11 @@ cron; until there is enough data it returns the curated order.
 |---|---|---|---|---|
 | GET | `/v1/programs` | P | `?category=&level=&access=` → 200 Pg `[ProgramCard]` | premium programs listed with `access: premium` |
 | GET | `/v1/programs/{program_id}` | P / U★ | → 200 `Program` (routines, schedule) | premium program body needs U★ (spec §26 "limited plans"): no token → 401 `unauthenticated`, free plan → 403 `premium_required`; a premium body is sent `Cache-Control: private` (D-19 proposal, default taken in phase 2) |
-| GET | `/v1/me/routines` | U | → 200 `[Routine]` | custom routines (export `routines`) |
-| PUT | `/v1/me/routines/{client_id}` | U | `RoutineUpload {name, focus, estimated_minutes, scheduled_day?, exercises:[{exercise_id, sets, reps, rest_s, notes?, kg?}]}` → 201/200 `Routine` | create-or-replace (same pattern as C1). Free-plan limits: D-19 |
+| GET | `/v1/me/routines` | U | → 200 `[CustomRoutine]` | custom routines (export `routines`), newest first by `created_at`, which keeps the offset the phone sent (like `Workout.started_at`) |
+| PUT | `/v1/me/routines/{client_id}` | U | `RoutineUpload {name, focus, estimated_minutes, days: [mon…sun], source_routine_id?, created_at?, exercises: [{exercise_id, sets, reps, rest_s, notes?, kg?}]}` → **201** `CustomRoutine` when new, **200** when replaced | create-or-replace by the phone's id (same pattern as C1; `client_id` printable ASCII, ≤ 64, no `/`). Unknown exercise → 422 on `exercises[i].exercise_id`. **Free plan: 3 custom routines** (D-19): a 4th → 403 `premium_required`; replacing one always works |
 | DELETE | `/v1/me/routines/{client_id}` | U | → 204 (also when gone) | |
 | GET | `/v1/me/favorites` | U | → 200 `[exercise_id]` | |
-| PUT | `/v1/me/favorites/{exercise_id}` | U | → 204 | idempotent |
+| PUT | `/v1/me/favorites/{exercise_id}` | U | → 204 | idempotent. An id not in the catalogue → 422 on `exercise_id` (a sync route never 404s) |
 | DELETE | `/v1/me/favorites/{exercise_id}` | U | → 204 | |
 
 ---
@@ -502,13 +515,13 @@ A weekly or monthly total is the sum over the days that have data, null when non
 | GET | `/v1/nutrition/foods` | P | `?q=&diet=&category=` Pg → `[Food]` (per 100 g, portions, `estimate: true`) | spec §23. `diet` = one diet tag (`veg`, `vegan`, `egg`, `non_veg`); `q` over the name and `hindi_name` (typos allowed) |
 | GET | `/v1/nutrition/foods/{food_id}` | P | → 200 `Food` | |
 | GET | `/v1/nutrition/meal-plans` | P / U★ | → 200 `[MealPlan]` (sample days, labelled) | "Personalized nutrition" is Premium (spec §26); which parts are free: D-19. Phase 2: the sample days are public (D-19 proposal); personalised plans aren't built |
-| GET | `/v1/nutrition/meals` | U | `?date=` or `?from=&to=` → 200 `[Meal]` + `day_totals` | |
-| POST | `/v1/nutrition/meals` | U | `{client_id, eaten_on, meal, food_id, portion_id, quantity, logged_at?}` → 201 `Meal` | spec §23 example. IK (= client_id is enough; header still required). Repeat → 200 same |
-| PUT | `/v1/nutrition/meals/{client_id}` | U | same body → 200 `Meal` | edit quantity / portion |
+| GET | `/v1/nutrition/meals` | U | `?date=` or `?from=&to=` (inclusive, ≤ 31 days) → 200 `MealList {items: [Meal], day_totals: [DayTotals], estimate}` | by day, then logging order. Missing both → 422 on `date` |
+| POST | `/v1/nutrition/meals` | U | `MealUpload {client_id, eaten_on, meal, food_id, portion_id, quantity, logged_at?}` → **201** `Meal` | spec §23 example. **IK** (required): the same key with another body within 24 h → 422 `idempotency_key_reused`. A replay with the same key and body → the first answer's status (201) with the entry as stored now, nothing written; a `client_id` already logged under another key → **200** with the entry as stored (unchanged; edits go through PUT). `quantity` = units of the portion (grams for the `g` portion), ≤ 1000 and ≤ 10 kg in all. Unknown food or portion → 422 on `food_id` / `portion_id`. At most 200 new entries per person in any 24 h (`food_day`, 429). Amounts are worked out when saved, from the food as it is then |
+| PUT | `/v1/nutrition/meals/{client_id}` | U | `MealEdit` (the POST body without `client_id`) → 200 `Meal`, **201** if it didn't exist | edit quantity / portion / meal; recomputes the amounts |
 | DELETE | `/v1/nutrition/meals/{client_id}` | U | → 204 | |
-| GET | `/v1/nutrition/water` | U | `?from=&to=` → 200 `[WaterDay]` | |
-| PUT | `/v1/nutrition/water/{date}` | U | `{glass_ml, glasses}` → 200 `WaterDay` | |
-| GET | `/v1/nutrition/summary` | U | `?date=` → 200 `{kcal, protein_g, carbs_g, fat_g, water_ml, estimate: true}` | spec §16 daily summary |
+| GET | `/v1/nutrition/water` | U | `?from=&to=` (inclusive, ≤ 366 days) → 200 `[WaterDay]` | days with a log |
+| PUT | `/v1/nutrition/water/{day}` | U | `WaterUpdate {glass_ml: 50–1000, glasses: 0–40}` → 200 `WaterDay` | the day's whole count (last write wins) |
+| GET | `/v1/nutrition/summary` | U | `?date=` → 200 `NutritionSummary` | spec §16 daily summary; estimates |
 
 ---
 
@@ -516,16 +529,16 @@ A weekly or monthly total is the sum over the days that have data, null when non
 
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| GET | `/v1/progress` | U | `?range=week|month|year` → 200 `{volume, frequency, consistency, weight_trend, strength: [{exercise_id, e1rm_series}], prs}` | spec §23 example; spec §18 charts. "Detailed analytics" Premium split: D-19 |
-| GET | `/v1/progress/records` | U | → 200 `[PersonalRecord]` | |
-| GET | `/v1/measurements` | U | `?from=&to=` Pg → `[BodyMeasurement]` | |
-| POST | `/v1/measurements` | U | `{measured_on, weight_kg?, chest_cm?, waist_cm?, arm_cm?, thigh_cm?, hip_cm?}` → 201/200 `BodyMeasurement` | spec §23 example. Upsert by date. IK |
-| DELETE | `/v1/measurements/{measured_on}` | U | → 204 | |
-| POST | `/v1/progress-photos/uploads` | U | `{taken_on, file_name, content_type, size}` → 201 `Upload` | private; spec §18 |
-| GET | `/v1/progress-photos` | U | Pg → `[{id, taken_on, thumb_url, url}]` | URLs are 5-minute presigned, owner only |
-| DELETE | `/v1/progress-photos/{id}` | U | → 204 | deletes the objects too |
-| POST | `/v1/uploads/{upload_id}/complete` | U | → 202 `Upload` (status `checking`) | shared by avatar and photos |
-| GET | `/v1/uploads/{upload_id}` | U | → 200 `Upload` | poll until `ready` / `failed` |
+| GET | `/v1/progress` | U | `?range=week|month|year` (default `month` = the last 4 weeks), `?today=YYYY-MM-DD` (the person's local day; default the server's UTC day; must be within 1 day of the server's UTC day, else 422 `field_invalid` on `today`), `?strength=true` → 200 `Progress` | spec §23 example; spec §18 charts; progress.json rules. **D-19:** a range not in `plans.free_progress_ranges` (default week and month) or `strength=true` on the free plan → 403 `premium_required`. Measurements, weight history and records stay whole on the free plan |
+| GET | `/v1/progress/records` | U | → 200 `[PersonalRecord]` | current records, newest first (rebuilt by the worker after each workout write); `achieved_at` is the workout's start in the offset the phone sent |
+| GET | `/v1/measurements` | U | `?from=&to=` Pg → `[BodyMeasurement]` | newest first |
+| POST | `/v1/measurements` | U | `MeasurementUpload {measured_on, weight_kg?, chest_cm?, waist_cm?, arm_cm?, thigh_cm?, hip_cm?}` → **201** new day / **200** updated `BodyMeasurement` | spec §23 example. Upsert by date, changing only the fields sent (null clears one); at least one value. weight 20–400 kg, tape 10–300 cm. **IK** (required, as for meals): a replay with the same key and body returns the first answer's status and the day as stored now, without writing again |
+| DELETE | `/v1/measurements/{measured_on}` | U | → 204 (also when gone) | |
+| POST | `/v1/progress-photos/uploads` | U | `PhotoUploadRequest {taken_on, content_type, size}` → 201 `Upload` | private; spec §18. No file name (as for the avatar). 20 / hour per user (shared with the avatar). **Photo caps** (user decision 2026-12-10; avatars don't count): `limits.daily.new_photos` new photos per 24 h (default 20) → 429 `rate_limited` + `Retry-After`; `uploads.max_photos_total` kept photos (default 1000) → 422 `photo_limit_reached`. **The phone must always convert the photo to a plain JPEG or WebP before uploading**: motion photos (MPF/MPO) and Ultra HDR gain-map JPEGs carry a second image after the first one's end and are refused with `file_has_hidden_content` |
+| GET | `/v1/progress-photos` | U | Pg → `[ProgressPhoto]` | newest first; URLs are 5-minute presigned, owner only |
+| DELETE | `/v1/progress-photos/{photo_id}` | U | → 204 | deletes the objects too; already gone, or another person's id → 204 and nothing happens (a sync delete, ARCHITECTURE §7.2) |
+| POST | `/v1/uploads/{upload_id}/complete` | U | → 202 `Upload` (status `pending`) | shared by avatar and photos. After the hour → `expired`. Again while `pending` queues the check again (after a worker outage). The worker tries a check 3 times (10 s, then 20 s apart) when storage or the database fails, then sets `rejected` with `upload_failed` |
+| GET | `/v1/uploads/{upload_id}` | U | → 200 `Upload` | poll until `ready` / `rejected` (`reason`); another person's → 404 |
 
 ---
 
@@ -533,7 +546,7 @@ A weekly or monthly total is the sum over the days that have data, null when non
 
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| GET | `/v1/recovery` | U | → 200 `{estimate: true, as_of, muscles: [{muscle_id, status: no_data|ready|recovering|fatigued, last_trained_at, hours_since, load_72h}], suggestions: [group_id]}` | progress.json recovery rules; spec §19 "label as an estimate" |
+| GET | `/v1/recovery` | U | → 200 `Recovery` | progress.json recovery rules; spec §19 "label as an estimate" |
 
 ---
 
@@ -670,7 +683,7 @@ and return `total`. 409 `conflict` carries `details` for locked deletes and over
 | `reports.saveNote` | PUT `/v1/admin/reports/{id}/note` | `reports.edit` |
 | `subscriptions.get` | GET `/v1/admin/subscriptions` (plans, premium programs, subscribers — read only; no refunds from the admin) | `subscriptions.view` |
 | `config.get` | GET `/v1/admin/config` → `AdminConfig` (§20): the editable values in force (read fresh) and the rules the form checks | `config.view` |
-| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`; `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only), `grievance_contact` (D-11) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
+| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`, `image_sizes`, `plans`, `uploads`; `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `image_sizes.thumb_side` `too_large {max}` when not below `photo_max_side`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only), `grievance_contact` (D-11) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
 
 Response shapes are the TypeScript types in `workoutiq-admin/src/shared/types/admin.ts` and `api/types.ts`
 (`AdminExercise`, `ModelState`, `MediaRow`, `ReportView`, `DashboardData`, …). A contract test compares the
@@ -686,24 +699,40 @@ today; the real API returns `false`, so the admin type changes to `boolean` (adm
 Me            {id, email, email_verified, role: user|admin|content_editor|support, plan: free|premium,
                status, profile: Profile, goals: Goals|null, settings: Settings}
                (phase 1: plan is always free until phase 8; goals is null until PUT /v1/me/goals)
-Profile       {full_name, date_of_birth, height_cm, sex_for_formulas, anatomical_model, units}
+Profile       {full_name, date_of_birth, height_cm, sex_for_formulas: male|female|prefer_not_to_say|null,
+               anatomical_model, units, active_program_id|null, avatar_url|null}   (avatar_url: a 5-minute link, owner only)
+Goals         {goal, experience, activity_level|null, days_per_week, workout_minutes, equipment_preset, equipment_ids,
+               diet_type|null, diet_modifiers}   (onboarding.json names and values)
+ActiveProgram {program_id|null}
 Settings      {theme, language, hr_to_account, activity_to_account}
 AppConfig     {coach_enabled, form_check_enabled, maintenance_message, min_app_version, grievance_contact|null,
-               limits: PublicLimits}   (GET /v1/meta/app-config; the daily caps and client_names stay server-side)
+               limits: PublicLimits, plans: Plans, uploads: PublicUploads}   (GET /v1/meta/app-config; every
+               setting the phone acts on is public; the daily caps, image sizes and client_names stay server-side)
+PublicUploads {photo_max_mb, max_photos_total, new_photos}   (the photo limits the phone checks before starting
+               an upload; new_photos is limits.daily.new_photos)
 PublicLimits  {workout: WorkoutLimits}
 WorkoutLimits {max_kg, max_reps, max_duration_s, max_exercises, max_sets_per_exercise}   (all integers; reps
                or seconds for a timed set; max_duration_s also bounds imports and activity sessions)
 Limits        {workout: WorkoutLimits, daily: DailyLimits}
-DailyLimits   {workouts, health_uploads, new_activity_sessions}   (per person in any 24 h)
+DailyLimits   {workouts, health_uploads, new_activity_sessions, new_meals, new_photos}   (per person in any 24 h)
+ImageSizes    {photo_max_side, thumb_side, avatar_side, webp_quality}   (px, integers; the longest side the worker
+               stores for new uploads; stored images keep their size; thumb_side < photo_max_side; webp_quality
+               60–95, the stored WebP's quality)
+Plans         {free_routines, free_progress_ranges: [week|month|year]}   (what the free plan gets, DECISIONS D-19;
+               free_progress_ranges: at least one, no repeats)
+Uploads       {photo_max_mb, max_photos_total}   (integer MB: POST …/uploads with a larger `size` → 422 `size`
+               `too_large {max}` in bytes; max_photos_total: progress photos kept per person)
 ClientNames   {mobile, admin}   (what the "new sign-in" email calls each client)
-AdminConfig   {values: ConfigValues, limits_ranges: {workout: {max_kg: Range, …}, daily: {workouts: Range, …}},
+AdminConfig   {values: ConfigValues, limits_ranges: {workout: {max_kg: Range, …}, daily: {workouts: Range, …},
+               image_sizes: {photo_max_side: Range, thumb_side: Range, avatar_side: Range, webp_quality: Range},
+               plans: {free_routines: Range}, uploads: {photo_max_mb: Range, max_photos_total: Range}},
                maintenance_message_max_chars, maintenance_message_forbidden_pattern, client_name_max_chars,
                client_name_pattern, min_app_version_pattern}
-               (GET /v1/admin/config and the PATCH answer; the rules come from admin_demo.json app_config.
+               (GET /v1/admin/config and the PATCH answer; the rules are defined in the server's code.
                Read both patterns with `new RegExp(pattern, "u")`; client_name_pattern uses \p{…}, and a message
                matching maintenance_message_forbidden_pattern anywhere is refused; client names are trimmed first)
 ConfigValues  {coach_enabled, form_check_enabled, maintenance_message, min_app_version, client_names: ClientNames,
-               limits: Limits}
+               limits: Limits, image_sizes: ImageSizes, plans: Plans, uploads: Uploads}
 Range         {min, max}
 ConfigUpdate  {value}   (PATCH /v1/admin/config/{key} body: the key's whole value)
 Workout       {id (server uuid), client_uuid, local_id, routine_id, name, started_at, duration_s, notes,
@@ -765,7 +794,37 @@ Food          {id, display_name, hindi_name, diet_tags, category, state, per_100
                per_100g = {kcal, protein_g, carbs_g, fat_g}; portions = [{id, label, grams, approx, basis, flag|null}]
 MealPlan      {id, name, diet_type, modifiers, sample, meals: {breakfast|lunch|snack|dinner: [{food_id,
                portion_id, quantity}]}}
-Meal          {client_id, eaten_on, meal, food_id, portion_id, quantity, grams, kcal, protein_g, carbs_g, fat_g}
-Upload        {id, status, upload_url?, upload_headers?, expires_at, failure_key?, result?}
+CustomRoutine {id (the phone's client_id), name, focus, estimated_minutes, days: [mon…sun], source_routine_id|null,
+               created_at, exercises: [CustomRoutineExercise]}   (created_at in the offset the phone sent)
+CustomRoutineExercise {exercise_id, sets, reps (text such as 8-12), rest_s, notes|null, kg|null}
+Meal          {client_id, eaten_on, meal, food_id, portion_id, quantity, grams, kcal, protein_g, carbs_g, fat_g,
+               logged_at|null}   (schema `LoggedMeal`; amounts to 0.01, estimates)
+MealList      {items: [Meal], day_totals: [DayTotals], estimate}
+DayTotals     {day, kcal, protein_g, carbs_g, fat_g}   (sums of the stored amounts; the apps round for display)
+WaterDay      {day, glass_ml, glasses, water_ml}
+NutritionSummary {day, kcal, protein_g, carbs_g, fat_g, water_ml, estimate}
+BodyMeasurement {id, measured_on, weight_kg|null, chest_cm|null, waist_cm|null, arm_cm|null, thigh_cm|null, hip_cm|null}
+ProgressPhoto {id, taken_on, thumb_url, url}   (5-minute links, owner only; WebP)
+Upload        {id, status: awaiting_upload|pending|ready|rejected|expired, upload_url|null, upload_headers|null,
+               expires_at, reason|null, result|null}
+               (upload_url and upload_headers only in the 201: PUT the file there with exactly those headers —
+               Content-Type and Content-Length are signed. reason: `file_type_not_allowed`, `file_too_large`,
+               `file_unreadable`, `file_has_hidden_content` when rejected. result when ready:
+               `{"photo_id": …}` for a progress photo)
+Progress      {range: week|month|year, first_day, last_day, estimate, weeks: [WeekStats], consistency: Consistency,
+               weight_trend: WeightTrend, strength: [StrengthSeries]|null, prs: [PersonalRecord]}
+               (strength only with ?strength=true; prs = current records set within the range)
+WeekStats     {week_start, current, workouts, sets, volume_kg, minutes}   (local Monday weeks from the first
+               workout on; current = the week of last_day, not finished)
+Consistency   {consistent_weeks, finished_weeks}   (of the last 8 finished weeks in range)
+WeightTrend   {entries: [WeightPoint], change_kg|null, change_since|null}   (change: the latest weight minus the
+               latest entry ≥ 28 days before it)
+WeightPoint   {measured_on, weight_kg}
+StrengthSeries {exercise_id, e1rm_series: [E1rmPoint]}
+E1rmPoint     {day, e1rm}   (Epley, an estimate; the best of each workout)
+PersonalRecord {exercise_id, record_type: heaviest_set|best_e1rm|most_reps_bodyweight, value, kg, reps,
+               workout_set_id, achieved_at}   (achieved_at: the workout's start, in its local offset)
+Recovery      {estimate, as_of, muscles: [MuscleRecovery], suggestions: [group_id]}
+MuscleRecovery {muscle_id, status: no_data|ready|recovering|fatigued, last_trained_at|null, hours_since|null, load_72h}
 DataExport    {id, status, download_url?, expires_at?}
 ```

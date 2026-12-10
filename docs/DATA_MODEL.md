@@ -3,9 +3,11 @@
 Status: **§1 and the `audit_logs` / `configuration` (then `app_config`) tables of §14 are built (phase 1, migration `0001`); §2, §3
 (without `favorite_exercises`), the catalogue half of §8, `subscription_products`, `featured_items` and
 `profiles.active_plan_id` are built (phase 2, migration `0002`); §4 except `heart_rate_summaries`, and
-`recovery_logs` (empty until phase 5) are built (phase 3, migration `0003`); `heart_rate_summaries`, §5 and the
+`recovery_logs` are built (phase 3, migration `0003`; `recovery_logs` dropped again by `0007`); `heart_rate_summaries`, §5 and the
 import branch of `workout_history` are built (phase 4a, migration `0004`); §6 `connected_health_sources` and §7
-are built (phase 4b, migration `0005`, D-8 option A); the rest is plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-10.
+are built (phase 4b, migration `0005`, D-8 option A); `favorite_exercises`, `user_goals`, `user_meals`,
+`water_logs`, §9 and the phase 5 `configuration` keys are built (phase 5, migrations `0006`–`0007`); the rest is
+plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-10.
 
 Spec §22 lists 31 tables; all 31 are here under the same names (marked **§22**). Tables the other sources need are
 marked with their source. Table and column names here are the ones used in [API.md](API.md) and
@@ -96,7 +98,7 @@ Index (user_id, purpose, created_at): verify reads the newest code.
 | full_name | text(80) NULL | onboarding `full_name` |
 | date_of_birth | date NULL | 18+ check at register |
 | height_cm | num(4,1) NULL | CHECK 50–272 |
-| sex_for_formulas | text NULL | CHECK in (`male`, `female`); optional, formulas only (PLAN.md decision 9) |
+| sex_for_formulas | text NULL | CHECK in (`male`, `female`, `prefer_not_to_say`) (`0007`); optional, the answer as given (onboarding.json); formulas use only male/female and treat the rest as not known (PLAN.md decision 9) |
 | anatomical_model | text NOT NULL DEFAULT 'male' | CHECK in (`male`, `female`) |
 | units | text NOT NULL DEFAULT 'kg' | CHECK in (`kg`, `lb`) (onboarding.json weight units) |
 | avatar_object_key | text NULL | private bucket |
@@ -110,7 +112,7 @@ Index (user_id, purpose, created_at): verify reads the newest code.
 | days_per_week | int2 | CHECK 1–7 |
 | workout_minutes | int2 | CHECK 10–240 |
 | equipment_preset | text | |
-| equipment_keys | text[] | equipment keys; checked against `equipment.key` by the service |
+| equipment_ids | text[] | equipment keys (the API's name; built in phase 5 as `equipment_ids`, not `equipment_keys`); checked against `equipment.key` by the service |
 | diet_type | text | CHECK in (`vegetarian`, `non_vegetarian`, `vegan`) (three options, pending.md decision 8) |
 | diet_modifiers | text[] | e.g. `high_protein`, `budget` |
 
@@ -231,11 +233,11 @@ CHECK exactly one of (exercise_media_id, anatomy_model_id) is set. UNIQUE (exerc
 |---|---|---|
 | purpose | text | CHECK in (`exercise_image`, `exercise_video`, `anatomy_glb`, `progress_photo`, `profile_photo`) |
 | target_ref | jsonb | e.g. `{"exercise": "face_pull", "kind": "video"}` / `{"body": "male"}` |
-| declared_name, declared_type | text | |
+| declared_type | text | only signs the presigned PUT; the bytes decide (ARCHITECTURE §11a). No file name is stored (`declared_name` dropped in `0007`) |
 | declared_size | int8 | |
 | staging_key | text | `staging/{uuid}` in the private bucket |
-| status | text | CHECK in (`awaiting_upload`, `checking`, `ready`, `failed`, `expired`) |
-| failure_key | text NULL | copy key (`media.too_long`, …) |
+| status | text | CHECK in (`awaiting_upload`, `pending`, `ready`, `rejected`, `expired`) (`0007`) |
+| reason | text NULL | why it was rejected, an `ErrorCode` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `upload_failed`); was `failure_key`, whose `errors.` prefix `0007` strips |
 | result | jsonb NULL | checks done (type, size, pixels, length, mesh names, duplicates) |
 | expires_at | ts | 1 h for `awaiting_upload` |
 Index (status, expires_at).
@@ -293,6 +295,8 @@ helper tables are added.
 | key | text NULL UNIQUE | catalogue programs: `full_body_3day` |
 | owner_user_id | uuid NULL FK users CASCADE | custom routines only |
 | client_id | text(64) NULL | the phone's id for a custom routine (`custom_my_arm_day`) |
+| source_routine_ref | text(64) NULL | a routine copied from a program routine: that routine's key (`0007`) |
+| tz_offset_min | int2 NULL | custom routines: the offset the phone sent `created_at` with, so it is returned as sent; CHECK −1080…1080 (`0007`) |
 | name | text(80) | |
 | category_id | uuid NULL FK workout_categories | |
 | level | text NULL | |
@@ -551,8 +555,8 @@ position) (the seed upserts by it).
 | meal | text | CHECK in (`breakfast`, `lunch`, `snack`, `dinner`) |
 | food_id | uuid FK nutrition_foods RESTRICT | |
 | portion_id | uuid FK food_portions RESTRICT | |
-| quantity | num(6,2) | CHECK > 0 and ≤ 50 |
-| grams, kcal, protein_g, carbs_g, fat_g | num(8,2) | computed on save from the food at that time (so an admin edit doesn't rewrite history) |
+| quantity | num(6,2) | CHECK > 0 and ≤ 1000 (units of the portion; grams for the `g` portion, up to 1000 g; phase 5 widened it from ≤ 50) |
+| grams, kcal, protein_g, carbs_g, fat_g | num(8,2) | computed on save from the food at that time (so an admin edit doesn't rewrite history); grams CHECK > 0 and ≤ 10000 |
 | logged_at | ts NULL | |
 Index (user_id, eaten_on).
 
@@ -572,22 +576,20 @@ Index (user_id, eaten_on).
 CHECK at least one value is not NULL.
 
 ### `progress_photos` (+) — private (spec §18 "optional private progress photos"; pending.md #16)
-`user_id`, `taken_on date`, `file_id uuid FK media_files`, `thumb_object_key text`. Index (user_id, taken_on DESC).
-Objects live in the private bucket under `users/{user_id}/photos/`.
+`user_id`, `taken_on date`, `object_key text`, `thumb_object_key text`, `width_px`, `height_px`, `size_bytes`.
+Index (user_id, taken_on, id) (keyset, newest first). Objects live in the private bucket under
+`users/{user_id}/photos/{uuid}.webp`. Built in phase 5 without the planned `file_id FK media_files`: that table's
+one-owner CHECK fits catalogue media, and a photo needs only its two keys.
 
 ---
 
 ## 10. Recovery (spec §19)
 
-### `recovery_logs` §22 — a **cache**, not user input
-| user_id | uuid FK CASCADE | PK (user_id, muscle_id) |
-|---|---|---|
-| muscle_id | uuid FK anatomical_muscles | |
-| last_trained_at | ts | latest session end with a done set for the muscle |
-| load_72h | num(6,2) | done sets × role weight (primary 1.0, secondary 0.5) in the last 72 h |
-| computed_at | ts | |
-No created_at / updated_at (a cache rewritten whole). Rules from `progress.json recovery` (an estimate, always labelled). The status (ready / recovering / fatigued) is
-computed at read time from these numbers and the current time, so the cache never shows a stale status.
+No table. `GET /v1/recovery` works the status out on each read with one SQL aggregate over the person's
+workouts (`repositories/progress.py muscle_loads`), because `load_72h` depends on the time of the read and a
+stored value goes stale as hours pass. Spec §22's `recovery_logs` cache was made by `0003` and, never filled,
+dropped by `0007` (user decision 2026-12-10); a cache comes back only if the read gets slow. Rules from
+`progress.json recovery` (an estimate, always labelled).
 
 ---
 
@@ -701,8 +703,11 @@ Index (status, created_at DESC).
 
 ### `configuration` (was `app_config`; renamed by migration `0006`, rows kept)
 `key text PRIMARY KEY CHECK (key IN (…))` (`ck_configuration_key`), `value jsonb`, `updated_by uuid NULL`,
-`updated_at ts`. The keys are `ConfigKey` (`app/models/configuration.py`), the single list in code; a test
-compares it with the CHECK, and a new key needs a one-line migration:
+`updated_at ts`. Which settings are keys and which stay code: docs/CONFIGURATION.md. The keys are `ConfigKey` (`app/models/configuration.py`), the single list in code; a test
+compares it with the CHECK, and a new key needs a one-line migration. **Every key has a row** (user decision
+2026-12-10): seeded with its default by `ensure_config_defaults` (one `INSERT … ON CONFLICT (key) DO NOTHING`, at
+API startup and in `make seed`; `updated_by` NULL), and admin edits update it. A saved value is never overwritten;
+a deleted row comes back on the next start; a new key gets its row on the next deploy.
 
 | Key | Value | Who reads it |
 |---|---|---|
@@ -710,13 +715,17 @@ compares it with the CHECK, and a new key needs a one-line migration:
 | `maintenance_message` | text, ≤ `maintenance_message_max_chars`, no hidden characters (ARCHITECTURE §15) | phone |
 | `min_app_version` | text matching `min_app_version_pattern` | phone |
 | `grievance_contact` | text or null (D-11; not editable yet) | phone |
-| `catalog_version` | int, bumped by the seed only (never the admin) | catalogue ETags |
+| `catalog_version` | int (default 0 = never seeded), bumped by the seed only (never the admin) | catalogue ETags |
 | `client_names` | `{mobile, admin}`, each 1 to `client_name_max_chars` characters matching `client_name_pattern` (letters, marks, digits, space and `( ) ' ’ -`) | server only: the "new sign-in" email |
-| `limits` | `{workout: {max_kg, max_reps, max_duration_s, max_exercises, max_sets_per_exercise}, daily: {workouts, health_uploads, new_activity_sessions}}`, each inside `limits_ranges` | `workout`: server and phone; `daily`: server only |
+| `limits` | `{workout: {max_kg, max_reps, max_duration_s, max_exercises, max_sets_per_exercise}, daily: {workouts, health_uploads, new_activity_sessions, new_meals, new_photos}}`, each inside `limits_ranges` (`0007` adds `new_meals` 200 and `new_photos` 20 to a saved row) | `workout`: server and phone; `daily`: server only, except `new_photos` (public, for the phone's photo check) |
+| `image_sizes` | `{photo_max_side, thumb_side, avatar_side, webp_quality}`, inside `limits_ranges.image_sizes`, thumb below photo; default 2048 / 400 / 512 px, quality 85 (60–95) | the upload worker (new uploads only) |
+| `plans` | `{free_routines, free_progress_ranges}`: `free_routines` inside `limits_ranges.plans` (default 3); `free_progress_ranges` a list of `week` / `month` / `year`, at least one, no repeats (default week, month) (D-19) | routines and progress; public |
+| `uploads` | `{photo_max_mb, max_photos_total}`, inside `limits_ranges.uploads` (1–10 MB, 100–2000 photos); default 10 / 1000 | upload start; public |
 
 Defaults and rules (`limits_ranges` `{min, max}` per limit, the max-chars values, the version and client-name
-patterns) are in
-`admin_demo.json app_config`, read in place at startup; the admin reads the same file. A saved row wins when it
+patterns) are defined once in code, `CONFIG_DEFAULTS` and `CONFIG_RULES` in `app/schemas/meta.py`; the admin
+reads the rules from `GET /v1/admin/config`. `admin_demo.json app_config` repeats them only for the admin's demo
+mode, and a test fails if the two differ (the code wins; content-curator updates the file). A saved row wins when it
 passes its type (`CONFIG_TYPES` in `app/schemas/meta.py`); a saved value that doesn't (or an object's missing,
 unknown or failing field) keeps the default and logs `configuration_invalid` with the key, never the value. Each
 API process caches the checked values for 60 s. Each admin change is audited (`config.set`, old and new value:
@@ -800,7 +809,7 @@ Rules:
 | `foods.json` | `nutrition_foods`, `food_portions`, `meal_plans`, `meal_plan_items` | estimates flag kept |
 | `anatomy_manifest.json` | `anatomy_bodies`, `anatomy_models` (placeholder v1, `current`), `anatomy_meshes`, `anatomy_model_structures` | `placeholder=true`, no GLB file |
 | `subscription.json` | `subscription_products` | example prices flagged; store product ids come from env (D-4) |
-| `admin_demo.json` | `configuration` defaults and rules (`app_config`), `featured_items` (real ids) | `users`, `admin_staff`, `reports`, `subscribers`, `audit_log`, `analytics` are **sample** → only with `--with-demo`. `roles.matrix` → read by `core/permissions.py` at startup; `upload_limits` → config defaults (D-14) |
+| `admin_demo.json` | `featured_items` (real ids); `app_config` only repeats the code's configuration defaults and rules (a test keeps them equal) | `users`, `admin_staff`, `reports`, `subscribers`, `audit_log`, `analytics` are **sample** → only with `--with-demo`. `roles.matrix` → read by `core/permissions.py` at startup; `upload_limits` → config defaults (D-14) |
 | `i18n/hi_IN/*.json` | `i18n` columns of the tables above | |
 | `demo.json` | only with `--with-demo`: the demo user (email `demo@example.com`, see below), profile, goals, settings, history as `user_workouts`/sets, measurements, custom routine, favourites | demo password from env `DEMO_PASSWORD`, never from the JSON. **Phase 2 loads the verified account, profile (name, units, active program) and settings**; history (phase 3), measurements, goals, custom routine and favourites (phase 5) come with their tables |
 
@@ -872,7 +881,6 @@ erDiagram
   users ||--o{ water_logs : drinks
   users ||--o{ body_measurements : measures
   users ||--o{ progress_photos : photos
-  users ||--o{ recovery_logs : cache
 
   users ||--o{ coach_conversations : chats
   coach_conversations ||--o{ coach_messages : messages
@@ -897,5 +905,5 @@ users ✓ · profiles ✓ · user_goals ✓ · muscle_groups ✓ · anatomical_m
 anatomy_meshes ✓ · anatomy_model_structures ✓ · exercises ✓ · exercise_muscles ✓ · exercise_equipment ✓ ·
 exercise_media ✓ · equipment ✓ · workout_plans ✓ · workout_plan_exercises ✓ · user_workouts ✓ ·
 workout_exercises ✓ · workout_sets ✓ · workout_history ✓ (view) · favorite_exercises ✓ · nutrition_foods ✓ ·
-meal_plans ✓ · meal_plan_items ✓ · user_meals ✓ · body_measurements ✓ · progress_records ✓ · recovery_logs ✓ ·
+meal_plans ✓ · meal_plan_items ✓ · user_meals ✓ · body_measurements ✓ · progress_records ✓ · recovery_logs (dropped, computed on read) ·
 notifications ✓ · subscriptions ✓ · user_roles ✓ · audit_logs ✓

@@ -1,7 +1,7 @@
 """Times with an offset, as the phone sends them ("2026-12-08T18:30:00+05:30"), and calendar days, checked to
 a sane range. Used by request bodies, query parameters and the history cursor."""
 
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Annotated
 
 from pydantic import AfterValidator, AwareDatetime
@@ -44,3 +44,38 @@ def check_day(day: date) -> date:
 
 
 Day = Annotated[date, AfterValidator(check_day)]
+
+
+def check_logged_day(day: date) -> date:
+    """A day the person logged something on (a meal, water, a measurement, a photo): in range and not after
+    tomorrow (UTC), which zones ahead of UTC can already be in."""
+    if not day_in_range(day) or day > datetime.now(UTC).date() + timedelta(days=1):
+        raise invalid_field(FieldError.FIELD_INVALID)
+    return day
+
+
+LoggedDay = Annotated[date, AfterValidator(check_logged_day)]
+
+
+def utc_today() -> date:
+    return datetime.now(UTC).date()
+
+
+def check_today(day: date) -> date:
+    """The person's local day now: within a day of the server's UTC day (zones run from -12 h to +14 h).
+    Anything else is a bug or an attempt to read a window the plan doesn't cover."""
+    if abs(day - utc_today()) > timedelta(days=1):
+        raise invalid_field(FieldError.FIELD_INVALID)
+    return day
+
+
+Today = Annotated[date, AfterValidator(check_today)]
+
+
+def offset_minutes(moment: datetime) -> int:
+    return int((moment.utcoffset() or timedelta()).total_seconds() // 60)
+
+
+def local_time(moment: datetime, offset_min: int) -> datetime:
+    """A stored UTC time back in the offset the phone sent."""
+    return moment.astimezone(timezone(timedelta(minutes=offset_min)))

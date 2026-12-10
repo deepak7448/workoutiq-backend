@@ -17,6 +17,7 @@ from app.schemas.me import SettingsUpdate
 from app.services import rate_limit
 from app.services.users import UsersService
 from tests.conftest import Api
+from tests.fakes import MemoryStorage
 from tests.helpers import (
     error_code,
     heart_rate_body,
@@ -150,7 +151,9 @@ async def test_an_upload_in_flight_finishes_before_the_switch_goes_off(api: Api)
     async with api.db() as upload, api.db() as settings:
         assert await users.switch_is_on(upload, user_id, UserSettings.hr_to_account)
         switch_off = asyncio.create_task(
-            UsersService(settings).update_settings(user_id, SettingsUpdate(hr_to_account=False))
+            UsersService(settings, MemoryStorage()).update_settings(
+                user_id, SettingsUpdate(hr_to_account=False)
+            )
         )
         await wait_until_blocked_on(api)
         waited = not switch_off.done()
@@ -168,7 +171,7 @@ async def test_an_upload_after_a_switch_off_in_flight_is_refused(api: Api) -> No
     user_id = uuid.UUID(await my_id(api, headers))
 
     async with api.db() as settings:
-        user = await UsersService(settings).load(user_id)
+        user = await UsersService(settings, MemoryStorage()).load(user_id)
         user.settings.hr_to_account = False
         await settings.flush()  # the switch-off's UPDATE, not committed yet
         upload = asyncio.create_task(put_heart_rate(api.client, headers, "imported", HC_REF))

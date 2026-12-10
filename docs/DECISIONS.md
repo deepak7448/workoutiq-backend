@@ -35,6 +35,8 @@ and it keeps latency low for Indian users.
 
 ## D-2. AI provider, model and limits — **account**
 
+**Decided (user, 2026-12-11):** Groq through LangChain (`langchain-groq`, `ChatGroq`), behind `app/clients/ai.py` so it can change. Model name from env `AI_MODEL`, key `AI_API_KEY` (server env only). Limits: 30 messages per Premium user per day, answers up to 800 tokens, monthly budget cap ₹5,000; all three are config keys editable in the admin. Built and tested with `FakeAI`; the one live streamed answer waits for the user's key.
+
 Why: cost per message, answer quality in English and Hindi, and what data leaves the server (only the message and
 a small context, ARCHITECTURE §16).
 
@@ -167,6 +169,11 @@ running natively on this machine (Postgres 5432, databases `workoutiq` / `workou
 and DB 2 for tests). `make up` / `make down` only print a note; `docker/docker-compose.yml` and `docker/Dockerfile`
 are kept for later (CI, staging, D-1).
 
+**Decided (user, 2026-12-10, phase 5):** local storage is the native MinIO binary (`/usr/local/bin/minio`,
+RELEASE.2025-09-07) on a free localhost port, data in a scratch folder (`make minio`, README "Photo storage").
+The app talks only the S3 API through `aioboto3`; production is AWS S3 in Mumbai (`ap-south-1`) later (D-1).
+Credentials are placeholders in `.env.example` only.
+
 ## D-13. Error tracker
 
 Options: none (logs only), Sentry (hosted, has a free tier), self-hosted GlitchTip. If used, request bodies,
@@ -179,6 +186,16 @@ Today's admin limits are "prototype choices" (admin_demo.json `upload_limits`): 
 ≤60 s; GLB ≤50 MB. The 50 MB GLB size is also flagged as too big for a phone download (pending.md "3D / anatomy").
 **Recommendation:** keep image/video limits; GLB ≤25 MB after compression; progress photos ≤10 MB in, stored
 re-encoded ≤2048 px. Antivirus scanning not needed because every file is re-encoded or parsed (say if you want it).
+
+**Decided (user, 2026-12-10, phase 5), photos:** ≤10 MB in; Pillow re-encodes in the worker to WebP ≤2048 px with
+a 400 px thumbnail (avatar 512 px), all three the `image_sizes` setting and 10 MB the `uploads.photo_max_mb`
+setting (the admin may lower them; 2048 px and 10 MB are the ceilings); every EXIF/GPS/XMP/ICC tag dropped; presigned PUT → `complete` → presigned
+GET (5 minutes) for the owner only, anyone else gets 404. **One shared upload pipeline** for every upload
+(ARCHITECTURE §11a): the real MIME type sniffed from the bytes (`python-magic`, never a name or extension: the
+API takes no file name), no hidden content (nothing after the image's end, no script/executable/test-virus markers
+in metadata or text chunks), a decompression-bomb limit (40 MP), one frame, `verify()` + `load()`, then the
+re-encode. **Malware: Python content checks plus re-encode; no ClamAV (user, 2026-12-10).** Revisit for video and
+GLB uploads (phase 9), which can't be re-encoded the same way.
 
 ## D-15. Extra encryption for sensitive fields
 
@@ -238,6 +255,18 @@ enforce the same lines, so they need to be exact:
 **Defaults taken in Phase 2 (2026-12-10), cheap to change:** premium program bodies need Premium (no token →
 401, free plan → 403 `premium_required`; everyone is on the free plan until phase 8), names and cards visible to
 all; meal plan sample days are public. The rest of this table waits for the phases that build it.
+
+**Decided (user, 2026-12-10, built in phase 5):** everyone is on the free plan until phase 8; the plan check is
+one small function (`services/users.py` `plan_of` / `require_premium`). Free: **3 custom routines** (a 4th → 403
+`premium_required`; replacing an existing one always works); **progress: the last 4 weeks** (`range=week|month`);
+`range=year` or `strength=true` → 403 `premium_required`. Meal plan sample days stay public; personalised plans
+are not built. Both are the `plans` configuration key (`free_routines` 3, `free_progress_ranges` `["week",
+"month"]`; user rule 2026-12-10: product settings live in the table, docs/CONFIGURATION.md), so the admin can
+change them; `plans` is public in `/v1/meta/app-config` so the phone gates the same ranges.
+
+**Free users keep their whole history (user decision 2026-12-10):** measurements, the weight log, progress
+photos and personal records are never cut to 4 weeks on the free plan. Only `/v1/progress` analytics beyond the
+free ranges (and `strength=true`) are Premium.
 
 ## D-20. Where the code lives, and GitHub — **account**
 

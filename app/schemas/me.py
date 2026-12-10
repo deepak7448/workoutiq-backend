@@ -8,6 +8,8 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from app.core.errors import invalid_field
 from app.core.messages import FieldError
 from app.core.permissions import Role
+from app.models.auth import DIET_MODIFIERS, DIET_TYPES, EQUIPMENT_PRESETS, EXPERIENCE, GOALS
+from app.schemas.catalogue import Key
 
 ADULT_AGE = 18
 
@@ -27,6 +29,9 @@ AdultBirthDate = Annotated[date, AfterValidator(check_adult)]
 FullName = Annotated[str, Field(min_length=1, max_length=80)]
 HeightCm = Annotated[Decimal, Field(ge=50, le=272, max_digits=4, decimal_places=1)]
 Sex = Literal["male", "female"]
+# onboarding.json: the person's answer is kept as given. Formulas use only male/female; the others mean
+# "not known" (calculators.json prefill_rule).
+SexForFormulas = Literal["male", "female", "prefer_not_to_say"]
 UserStatus = Literal["active", "suspended", "deleted"]
 
 
@@ -36,9 +41,13 @@ class Profile(BaseModel):
     full_name: str | None
     date_of_birth: date | None
     height_cm: float | None  # a JSON number for the apps; stored as numeric(4,1)
-    sex_for_formulas: Sex | None
+    sex_for_formulas: SexForFormulas | None
     anatomical_model: Sex
     units: Literal["kg", "lb"]
+    # The catalogue program the person follows (PUT /v1/me/active-program), null for none.
+    active_program_id: str | None = None
+    # A 5-minute link to the person's photo (private bucket), null when there is none.
+    avatar_url: str | None = None
 
 
 class ProfileUpdate(BaseModel):
@@ -50,7 +59,7 @@ class ProfileUpdate(BaseModel):
     full_name: FullName | None = None
     date_of_birth: AdultBirthDate | None = None
     height_cm: HeightCm | None = None
-    sex_for_formulas: Sex | None = None
+    sex_for_formulas: SexForFormulas | None = None
     anatomical_model: Sex = "male"
     units: Literal["kg", "lb"] = "kg"
 
@@ -83,9 +92,31 @@ class Me(BaseModel):
     plan: Literal["free", "premium"]
     status: UserStatus
     profile: Profile
-    # The onboarding answers (`user_goals`) arrive with PUT /v1/me/goals in phase 5.
-    goals: None = None
+    goals: "Goals | None"  # null until PUT /v1/me/goals
     settings: Settings
+
+
+class Goals(BaseModel):
+    """The onboarding answers (onboarding.json `fields`), with its names."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    goal: Literal[GOALS]  # type: ignore[valid-type]
+    experience: Literal[EXPERIENCE]  # type: ignore[valid-type]
+    activity_level: Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[a-z_]+$")] | None = None
+    days_per_week: Annotated[int, Field(ge=1, le=7)]
+    workout_minutes: Annotated[int, Field(ge=10, le=240)]
+    equipment_preset: Literal[EQUIPMENT_PRESETS]  # type: ignore[valid-type]
+    # Checked against the catalogue's equipment by the service.
+    equipment_ids: Annotated[list[Key], Field(min_length=1, max_length=30)]
+    diet_type: Literal[DIET_TYPES] | None = None  # type: ignore[valid-type]
+    diet_modifiers: Annotated[list[Literal[DIET_MODIFIERS]], Field(max_length=2)] = []  # type: ignore[valid-type]
+
+
+class ActiveProgram(BaseModel):
+    """A catalogue program key, or null for none."""
+
+    program_id: Key | None
 
 
 # The notices the apps show and the person accepts with POST /v1/me/consents.

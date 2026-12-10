@@ -16,6 +16,7 @@ from app.schemas.auth import check_new_password
 from app.seed.load import DEMO_EMAIL, load_catalogue, load_demo_account
 from app.seed.read import read_seed
 from app.seed.report import Report, SeedError
+from app.services.meta import ensure_config_defaults
 
 
 def demo_password(settings: Settings) -> str:
@@ -38,6 +39,7 @@ async def seed(settings: Settings, *, with_demo: bool = False) -> tuple[Report, 
     engine = create_engine(settings.database_url)
     try:
         async with engine.begin() as conn:
+            await ensure_config_defaults(conn)
             report = await load_catalogue(conn, data)
             made_demo = await load_demo_account(conn, data, password_hash) if password_hash else False
     finally:

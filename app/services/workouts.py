@@ -3,13 +3,14 @@ count deletion. Every read and write is the caller's own (another person's worko
 
 import uuid
 from collections.abc import Iterable, Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from typing import Any
 
 from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError, field_error, field_problem
+from app.core.instants import local_time, offset_minutes
 from app.core.messages import ErrorCode, FieldError
 from app.core.pagination import KeysetPage, KeysetParams
 from app.repositories import heart_rate, workouts
@@ -32,15 +33,6 @@ from app.services.meta import MetaService
 from app.services.progress import REVISION_TTL_S, progress_revision_key
 
 REFRESH_PROGRESS_JOB = "refresh_progress_records"
-
-
-def offset_minutes(moment: datetime) -> int:
-    return int((moment.utcoffset() or timedelta()).total_seconds() // 60)
-
-
-def local_time(moment: datetime, offset_min: int) -> datetime:
-    """A stored UTC time back in the offset the phone sent."""
-    return moment.astimezone(timezone(timedelta(minutes=offset_min)))
 
 
 def set_values(upload: SetUpload) -> dict[str, Any]:

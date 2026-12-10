@@ -1,15 +1,20 @@
-"""Repeats of the phone's workout writes (ARCHITECTURE §8, layer 2). The database's unique keys already stop
-copies; this makes a repeat that arrives while the first is running wait for it, and saves the work of an
-unchanged repeat.
+"""Repeats of the phone's writes (ARCHITECTURE §8). Workout writes (layer 2): the database's unique keys
+already stop copies; this makes a repeat that arrives while the first is running wait for it, and saves
+the work of an unchanged repeat.
 
 - Every write of one workout (C1, C2, C3) runs under that workout's lock.
 - C1 and C2 remember only the hash of the body they last applied: no response bodies (health data) in Redis.
   The same body again is answered from the database, as 200.
 - A write forgets the workout's remembered hashes, so after an edit, a C2 or a delete, the earlier body sent
   again is applied again rather than skipped.
+
+IK POSTs (layer 3, food log and measurements): each key keeps `{body_sha256, status}`. The same key with
+another body is refused; with the same body it is a replay, answered from the database with the stored status
+and nothing written (a later edit under another key stays).
 """
 
 import hashlib
+import json
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -20,7 +25,8 @@ from fastapi import Response
 from redis.asyncio import Redis
 from redis.exceptions import LockError
 
-from app.core.errors import rate_limited
+from app.core.errors import AppError, rate_limited
+from app.core.messages import ErrorCode
 
 log = structlog.get_logger()
 
@@ -30,6 +36,8 @@ LOCK_TIMEOUT_S = 30
 WAIT_S = 5
 
 Part = Literal["workout", "sets"]
+# The Idempotency-Key the phone sends: printable ASCII, a UUID in practice.
+IDEMPOTENCY_KEY_PATTERN = r"^[!-~]{1,128}$"
 
 
 def replay_key(user_id: uuid.UUID, client_uuid: uuid.UUID, part: Part) -> str:
@@ -85,3 +93,28 @@ async def apply_once(
     await forget(redis, user_id, client_uuid)
     await redis.set(key, body_sha256, ex=REPLAY_TTL_S)
     return response
+
+
+def ik_key(user_id: uuid.UUID, scope: str, key: str) -> str:
+    return f"ik:{user_id}:{scope}:{key}"
+
+
+async def stored_status(redis: Redis, user_id: uuid.UUID, scope: str, key: str, body: str) -> int | None:
+    """IK POSTs (§8 layer 3): the status first answered for this key and body (a replay), or None for a new
+    key. A key that came with a different body in the last 24 h → 422 `idempotency_key_reused`."""
+    seen = await redis.get(ik_key(user_id, scope, key))
+    if seen is None:
+        return None
+    stored = json.loads(seen)
+    if stored["body_sha256"] != hashlib.sha256(body.encode()).hexdigest():
+        raise AppError(ErrorCode.IDEMPOTENCY_KEY_REUSED)
+    status: int = stored["status"]
+    return status
+
+
+async def remember_key(
+    redis: Redis, user_id: uuid.UUID, scope: str, key: str, body: str, status: int
+) -> None:
+    """After the write succeeded, so a refused body (422) can be fixed and sent again under the same key."""
+    stored = {"body_sha256": hashlib.sha256(body.encode()).hexdigest(), "status": status}
+    await redis.set(ik_key(user_id, scope, key), json.dumps(stored), ex=REPLAY_TTL_S)

@@ -10,16 +10,64 @@ The estimated 1RM is an estimate and must be labelled so wherever it is shown.
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
-from decimal import Decimal
+from datetime import UTC, date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 from itertools import groupby
-from typing import Any
+from typing import Any, Self
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.instants import local_time
+from app.models.auth import User
+from app.repositories import progress as repo
 from app.repositories import workouts
 from app.repositories.workouts import DoneSet
+from app.schemas.progress import (
+    Consistency,
+    E1rmPoint,
+    PersonalRecord,
+    Progress,
+    ProgressRange,
+    StrengthSeries,
+    WeekStats,
+    WeightPoint,
+    WeightTrend,
+)
+from app.services.meta import MetaService
+from app.services.users import require_premium
 
 ValidReps = tuple[int, int]
+RANGE_WEEKS: dict[ProgressRange, int] = {"week": 1, "month": 4, "year": 52}
+# progress.json body.weight_change: against the latest entry at least this long before the latest.
+WEIGHT_CHANGE_GAP = timedelta(days=28)
+# progress.json consistency.rate: over the last 8 finished weeks.
+CONSISTENCY_WEEKS = 8
+
+
+@dataclass(frozen=True)
+class ProgressRules:
+    """progress.json, read once at startup from fitzone-design/data (like the seed)."""
+
+    valid_reps: ValidReps
+    role_weight: dict[str, float]
+    fatigued_hours: float
+    fatigued_min_load: float
+    recovering_hours: float
+    load_window: timedelta
+
+    @classmethod
+    def from_json(cls, doc: dict[str, Any]) -> Self:
+        recovery = doc["recovery"]
+        thresholds = recovery["thresholds"]
+        low, high = doc["strength"]["estimated_1rm"]["valid_reps"]
+        return cls(
+            valid_reps=(low, high),
+            role_weight={role: float(weight) for role, weight in recovery["role_weight"].items()},
+            fatigued_hours=thresholds["fatigued_hours"],
+            fatigued_min_load=thresholds["fatigued_min_load"],
+            recovering_hours=thresholds["recovering_hours"],
+            load_window=timedelta(hours=thresholds["load_window_hours"]),
+        )
 
 
 @dataclass(frozen=True)
@@ -88,3 +136,119 @@ async def refresh_records(session: AsyncSession, user_id: uuid.UUID, valid_reps:
     sets = await workouts.done_sets(session, user_id)
     await workouts.replace_progress_records(session, user_id, personal_records(sets, valid_reps))
     await session.commit()
+
+
+def monday_of(day: date) -> date:
+    return day - timedelta(days=day.weekday())
+
+
+def is_consistent(week: date, workouts: int, program_days: int, routine_days: list[date]) -> bool:
+    """Planned days: the program's, plus each custom routine with a weekday made by that week's Monday."""
+    planned = program_days + sum(1 for made in routine_days if made <= week)
+    return workouts >= planned
+
+
+class ProgressService:
+    def __init__(self, session: AsyncSession, rules: ProgressRules, meta: MetaService) -> None:
+        self.session = session
+        self.rules = rules
+        self.meta = meta
+
+    async def records(self, user_id: uuid.UUID) -> list[PersonalRecord]:
+        return [record_of(row) for row in await repo.records(self.session, user_id)]
+
+    async def progress(self, user: User, span: ProgressRange, today: date | None, strength: bool) -> Progress:
+        """DECISIONS D-19: the free plan reads the ranges in `plans.free_progress_ranges` (week and month);
+        another range, or the strength series, is Premium. Records and measurements are never limited."""
+        if strength or span not in (await self.meta.plans()).free_progress_ranges:
+            require_premium(user)
+        last = today or datetime.now(UTC).date()
+        first = monday_of(last) - timedelta(weeks=RANGE_WEEKS[span] - 1)
+        weeks = await self.weeks(user.id, first, last)
+        program_days, routine_days = await repo.planned_days(self.session, user.id)
+        finished = [week for week in weeks if not week.current][-CONSISTENCY_WEEKS:]
+        consistent = [
+            week
+            for week in finished
+            if is_consistent(week.week_start, week.workouts, program_days, routine_days)
+        ]
+        return Progress(
+            range=span,
+            first_day=first,
+            last_day=last,
+            weeks=weeks,
+            consistency=Consistency(consistent_weeks=len(consistent), finished_weeks=len(finished)),
+            weight_trend=await self.weight_trend(user.id, first, last),
+            strength=await self.strength(user.id, first, last) if strength else None,
+            prs=[
+                record_of(row)
+                for row in await repo.records(self.session, user.id)
+                if first <= row.day <= last
+            ],
+        )
+
+    async def weeks(self, user_id: uuid.UUID, first: date, last: date) -> list[WeekStats]:
+        """Every week of the range from the person's first workout on (progress.json weekly_chart), empty
+        weeks as zeros; none before the first workout."""
+        started = await repo.first_day(self.session, user_id)
+        if started is None:
+            return []
+        totals = {row.week_start: row for row in await repo.weekly_totals(self.session, user_id, first, last)}
+        current = monday_of(last)
+        week = max(monday_of(first), monday_of(started))
+        weeks = []
+        while week <= current:
+            row = totals.get(week)
+            weeks.append(
+                WeekStats(
+                    week_start=week,
+                    current=week == current,
+                    workouts=row.workouts if row else 0,
+                    sets=row.sets if row else 0,
+                    volume_kg=float(row.volume_kg) if row else 0,
+                    minutes=row.seconds // 60 if row else 0,
+                )
+            )
+            week += timedelta(weeks=1)
+        return weeks
+
+    async def weight_trend(self, user_id: uuid.UUID, first: date, last: date) -> WeightTrend:
+        entries = [
+            WeightPoint(measured_on=day, weight_kg=float(kg))
+            for day, kg in await repo.weights(self.session, user_id, first, last)
+        ]
+        latest = await repo.latest_weight(self.session, user_id, last)
+        if latest is None:
+            return WeightTrend(entries=entries, change_kg=None, change_since=None)
+        gap_before = latest.measured_on - WEIGHT_CHANGE_GAP
+        reference = await repo.latest_weight(self.session, user_id, gap_before)
+        if reference is None:
+            return WeightTrend(entries=entries, change_kg=None, change_since=None)
+        return WeightTrend(
+            entries=entries,
+            change_kg=float((latest.weight_kg - reference.weight_kg).quantize(Decimal("0.1"), ROUND_HALF_UP)),
+            change_since=reference.measured_on,
+        )
+
+    async def strength(self, user_id: uuid.UUID, first: date, last: date) -> list[StrengthSeries]:
+        rows = await repo.e1rm_series(self.session, user_id, first, last, self.rules.valid_reps)
+        return [
+            StrengthSeries(
+                exercise_id=key,
+                e1rm_series=[E1rmPoint(day=row.day, e1rm=round(row.e1rm, 2)) for row in group],
+            )
+            for key, group in groupby(rows, key=lambda row: row.key)
+        ]
+
+
+def record_of(row: Any) -> PersonalRecord:
+    record = row.ProgressRecord
+    return PersonalRecord(
+        exercise_id=row.key,
+        record_type=record.record_type,
+        value=float(record.value),
+        kg=float(record.kg),
+        reps=record.reps,
+        workout_set_id=record.workout_set_id,
+        achieved_at=local_time(record.achieved_at, row.tz_offset_min),  # the workout's local time
+    )

@@ -1,0 +1,70 @@
+"""The admin's `config.get` / `config.set` types (workoutiq-admin src/shared/lib/api/types.ts `ConfigValues`,
+`AdminConfig`; src/shared/types/data.ts `Limits`, `LimitRanges`, …) against the server's real
+GET /v1/admin/config body (API.md §19, §20), including the phase 5 keys `image_sizes`, `plans`, `uploads` and
+the new daily caps."""
+
+import re
+from pathlib import Path
+
+import pytest
+
+from tests.conftest import Api
+from tests.integration.test_admin_config import CONFIG, staff_headers
+
+pytestmark = pytest.mark.contract
+
+ADMIN_SRC = Path(__file__).resolve().parents[3] / "workoutiq-admin" / "src" / "shared"
+TYPES_TS = ADMIN_SRC / "lib" / "api" / "types.ts"
+DATA_TS = ADMIN_SRC / "types" / "data.ts"
+
+
+def ts_fields(file: Path, name: str) -> set[str]:
+    """Top-level field names of `interface Name { … }` or `type Name = { … };` (nested `{…}` skipped)."""
+    source = file.read_text()
+    found = re.search(rf"(?:interface {name}|type {name} =) \{{", source)
+    assert found, f"{name} not found in {file.name}"
+    top_level, depth = "", 1
+    for char in source[found.end() :]:
+        depth += {"{": 1, "}": -1}.get(char, 0)
+        if depth == 0:
+            break
+        if depth == 1:
+            top_level += char
+    return set(re.findall(r"(\w+)\??:", top_level))
+
+
+# (admin type file, type name, where its object is in the GET body)
+SHAPES = [
+    (TYPES_TS, "AdminConfig", ()),
+    (TYPES_TS, "ConfigValues", ("values",)),
+    (DATA_TS, "ClientNames", ("values", "client_names")),
+    (DATA_TS, "Limits", ("values", "limits")),
+    (DATA_TS, "WorkoutLimits", ("values", "limits", "workout")),
+    (DATA_TS, "DailyLimits", ("values", "limits", "daily")),
+    (DATA_TS, "ImageSizes", ("values", "image_sizes")),
+    (DATA_TS, "Plans", ("values", "plans")),
+    (DATA_TS, "Uploads", ("values", "uploads")),
+    (DATA_TS, "LimitRanges", ("limits_ranges",)),
+    (DATA_TS, "Range", ("limits_ranges", "workout", "max_kg")),
+]
+
+
+@pytest.mark.parametrize(("file", "name", "path"), SHAPES, ids=[name for _, name, _ in SHAPES])
+async def test_admin_config_types_match_the_server(
+    api: Api, file: Path, name: str, path: tuple[str, ...]
+) -> None:
+    body = (await api.client.get(CONFIG, headers=await staff_headers(api))).json()
+    for key in path:
+        body = body[key]
+
+    assert ts_fields(file, name) == set(body)
+
+
+async def test_every_range_names_a_value(api: Api) -> None:
+    """The admin form finds a number's limits in `limits_ranges` by the value's own path."""
+    body = (await api.client.get(CONFIG, headers=await staff_headers(api))).json()
+    values, ranges = body["values"], body["limits_ranges"]
+
+    for group, group_ranges in ranges.items():
+        group_values = values["limits"][group] if group in ("workout", "daily") else values[group]
+        assert set(group_ranges) <= set(group_values), group

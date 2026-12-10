@@ -1,14 +1,16 @@
-"""Foods, portions and sample meal plans (DATA_MODEL §8). Every value is an estimate."""
+"""Foods, portions, sample meal plans, and people's food and water logs (DATA_MODEL §8). Every value is an
+estimate."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Numeric, SmallInteger, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, SmallInteger, Text, UniqueConstraint
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, CatalogueKey, Timestamps, Translated, UuidPk, key_check, max_length, one_of
+from app.models.auth import owner_fk
 from app.models.catalogue import trigram_index
 
 MEALS = ("breakfast", "lunch", "snack", "dinner")
@@ -96,3 +98,52 @@ class MealPlanItem(UuidPk, Timestamps, Base):
 
     food: Mapped[NutritionFood] = relationship(lazy="joined")
     portion: Mapped[FoodPortion] = relationship(lazy="joined")
+
+
+class UserMeal(UuidPk, Timestamps, Base):
+    """One food log entry. The amounts are worked out when it is saved, from the food as it was then, so an
+    admin edit of the food never rewrites someone's history."""
+
+    __tablename__ = "user_meals"
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_id"),
+        Index("ix_user_meals_user_id_eaten_on", "user_id", "eaten_on"),
+        one_of("meal", *MEALS),
+        max_length("client_id", 64),
+        CheckConstraint("quantity > 0 AND quantity <= 1000", name="quantity"),
+        CheckConstraint("grams > 0 AND grams <= 10000", name="grams"),
+        CheckConstraint("kcal >= 0 AND protein_g >= 0 AND carbs_g >= 0 AND fat_g >= 0", name="not_negative"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(owner_fk())
+    client_id: Mapped[str] = mapped_column(Text)  # the phone's entry id
+    eaten_on: Mapped[date]  # the person's local day
+    meal: Mapped[str] = mapped_column(Text)
+    # RESTRICT (indexed for its check): a food or portion in someone's log can't be deleted.
+    food_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("nutrition_foods.id", ondelete="RESTRICT"), index=True
+    )
+    portion_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("food_portions.id", ondelete="RESTRICT"), index=True
+    )
+    quantity: Mapped[Decimal] = mapped_column(Numeric(6, 2))
+    grams: Mapped[Decimal] = mapped_column(Numeric(8, 2))
+    kcal: Mapped[Decimal] = mapped_column(Numeric(8, 2))
+    protein_g: Mapped[Decimal] = mapped_column(Numeric(8, 2))
+    carbs_g: Mapped[Decimal] = mapped_column(Numeric(8, 2))
+    fat_g: Mapped[Decimal] = mapped_column(Numeric(8, 2))
+    logged_at: Mapped[datetime | None]
+
+
+class WaterLog(UuidPk, Timestamps, Base):
+    __tablename__ = "water_logs"
+    __table_args__ = (
+        UniqueConstraint("user_id", "day"),
+        CheckConstraint("glass_ml BETWEEN 50 AND 1000", name="glass_ml"),
+        CheckConstraint("glasses BETWEEN 0 AND 40", name="glasses"),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(owner_fk())
+    day: Mapped[date]
+    glass_ml: Mapped[int] = mapped_column(SmallInteger)
+    glasses: Mapped[int] = mapped_column(SmallInteger)

@@ -9,14 +9,13 @@ from typing import Any
 from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import AppError, field_error
+from app.core.errors import AppError, field_error, field_problem
 from app.core.messages import ErrorCode, FieldError
 from app.core.pagination import KeysetPage, KeysetParams
 from app.repositories import heart_rate, workouts
 from app.repositories.workouts import SET_FIELDS, Block
+from app.schemas.meta import WorkoutLimits
 from app.schemas.workouts import (
-    MAX_EXERCISES,
-    MAX_SETS_PER_EXERCISE,
     FlatSetUpload,
     HeartRateSummary,
     Set,
@@ -29,6 +28,7 @@ from app.schemas.workouts import (
     WorkoutUpload,
 )
 from app.services.heart_rate import summary_of, workout_ref
+from app.services.meta import MetaService
 from app.services.progress import REVISION_TTL_S, progress_revision_key
 
 REFRESH_PROGRESS_JOB = "refresh_progress_records"
@@ -47,10 +47,50 @@ def set_values(upload: SetUpload) -> dict[str, Any]:
     return upload.model_dump(include=set(SET_FIELDS))
 
 
+# The configured limits (`limits.workout`) are at or under the schema's ceilings, so the schema has already
+# refused anything over a ceiling; these give the same 422 for the lower, configured value.
+
+
+def set_problems(path: str, done: SetUpload, limits: WorkoutLimits) -> dict[str, Any]:
+    problems: dict[str, Any] = {}
+    if done.kg > limits.max_kg:
+        problems[f"{path}.kg"] = field_problem(FieldError.TOO_LARGE, max=limits.max_kg)
+    for name in ("reps", "auto_reps"):
+        value = getattr(done, name)
+        if value is not None and value > limits.max_reps:
+            problems[f"{path}.{name}"] = field_problem(FieldError.TOO_LARGE, max=limits.max_reps)
+    return problems
+
+
+def check_workout_limits(upload: WorkoutUpload, limits: WorkoutLimits) -> None:
+    problems: dict[str, Any] = {}
+    if upload.duration_s > limits.max_duration_s:
+        problems["duration_s"] = field_problem(FieldError.TOO_LARGE, max=limits.max_duration_s)
+    if len(upload.exercises) > limits.max_exercises:
+        problems["exercises"] = field_problem(FieldError.FIELD_INVALID, max=limits.max_exercises)
+    for i, exercise in enumerate(upload.exercises):
+        path = f"exercises[{i}].sets"
+        if len(exercise.sets) > limits.max_sets_per_exercise:
+            problems[path] = field_problem(FieldError.FIELD_INVALID, max=limits.max_sets_per_exercise)
+        for j, done in enumerate(exercise.sets):
+            problems |= set_problems(f"{path}[{j}]", done, limits)
+    if problems:
+        raise AppError(ErrorCode.VALIDATION_FAILED, fields=problems)
+
+
+def check_set_limits(sets: Sequence[FlatSetUpload], limits: WorkoutLimits) -> None:
+    problems: dict[str, Any] = {}
+    for i, done in enumerate(sets):
+        problems |= set_problems(f"[{i}]", done, limits)
+    if problems:
+        raise AppError(ErrorCode.VALIDATION_FAILED, fields=problems)
+
+
 class WorkoutsService:
-    def __init__(self, session: AsyncSession, queue: ArqRedis) -> None:
+    def __init__(self, session: AsyncSession, queue: ArqRedis, meta: MetaService) -> None:
         self.session = session
         self.queue = queue
+        self.meta = meta
 
     async def upload(
         self, user_id: uuid.UUID, client_uuid: uuid.UUID, upload: WorkoutUpload
@@ -58,6 +98,7 @@ class WorkoutsService:
         """C1. Returns the workout and whether it was new."""
         if upload.client_uuid != client_uuid:
             raise AppError(ErrorCode.CLIENT_UUID_MISMATCH)
+        check_workout_limits(upload, (await self.meta.limits()).workout)
         await workouts.lock_progress(self.session, user_id)
         self.check_unique_sets(
             (f"exercises[{i}].sets[{j}].client_uuid", done.client_uuid)
@@ -107,6 +148,8 @@ class WorkoutsService:
         """C2: every set of the workout as a flat list. The exercises stay as C1 sent them: a set goes to the
         first exercise with its id (the phone never repeats an exercise in a workout), or to a new exercise at
         the end."""
+        limits = (await self.meta.limits()).workout
+        check_set_limits(sets, limits)
         await workouts.lock_progress(self.session, user_id)
         workout = await workouts.workout_for_update(self.session, user_id, client_uuid)
         if workout is None:
@@ -125,12 +168,12 @@ class WorkoutsService:
             exercise_id = ids[done.exercise_id]
             if exercise_id not in first_block:
                 # The per-workout bounds of C1 (API.md §4.3) hold for the workout C2 leaves behind too.
-                if len(blocks) == MAX_EXERCISES:
+                if len(blocks) == limits.max_exercises:
                     raise field_error(f"[{i}].exercise_id", FieldError.FIELD_INVALID)
                 first_block[exercise_id] = Block(exercise_id, [])
                 blocks.append(first_block[exercise_id])
             block_sets = first_block[exercise_id].sets
-            if len(block_sets) == MAX_SETS_PER_EXERCISE:
+            if len(block_sets) == limits.max_sets_per_exercise:
                 raise field_error(f"[{i}]", FieldError.FIELD_INVALID)
             block_sets.append(set_values(done))
         await workouts.replace_content(self.session, workout.id, blocks)

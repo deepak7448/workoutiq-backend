@@ -60,25 +60,22 @@ async def enforce(redis: Redis, key: str, limit: int, window_s: int, cost: int =
         raise rate_limited(wait_s)
 
 
-# DECISIONS 2026-12-10: at most 500 health uploads (C6 + C9) per person in any 24 h. The services count an
-# upload only once it is valid and allowed, so refused ones (422) never use the day up.
-HEALTH_DAY_LIMIT = 500
 DAY_S = 24 * 3600
 
 
-async def count_health_upload(redis: Redis, user_id: uuid.UUID) -> None:
-    await enforce(redis, f"health_day:{user_id}", HEALTH_DAY_LIMIT, DAY_S)
+async def count_health_upload(redis: Redis, user_id: uuid.UUID, limit: int) -> None:
+    """DECISIONS 2026-12-10: a cap on health uploads (C6, C9, activity) per person in any 24 h
+    (`limits.daily.health_uploads`). The services count an upload only once it is valid and allowed, so
+    refused ones (422) never use the day up."""
+    await enforce(redis, f"health_day:{user_id}", limit, DAY_S)
 
 
-# User decision 2026-12-10: at most 1,000 NEW activity sessions per person in any 24 h (updates are free), so
-# a first multi-year import spreads over a few days.
-NEW_SESSIONS_DAY_LIMIT = 1000
-
-
-async def count_new_sessions(redis: Redis, user_id: uuid.UUID, new: int) -> None:
-    """Raises 429 before the sync commits when these `new` sessions would pass the day's limit."""
+async def count_new_sessions(redis: Redis, user_id: uuid.UUID, new: int, limit: int) -> None:
+    """User decision 2026-12-10: a cap on NEW activity sessions per person in any 24 h (updates are free), so
+    a first multi-year import spreads over a few days (`limits.daily.new_activity_sessions`). Raises 429
+    before the sync commits when these `new` sessions would pass it."""
     if new:
-        await enforce(redis, f"activity_sessions_day:{user_id}", NEW_SESSIONS_DAY_LIMIT, DAY_S, cost=new)
+        await enforce(redis, f"activity_sessions_day:{user_id}", limit, DAY_S, cost=new)
 
 
 async def failures_reached(redis: Redis, key: str, limit: int, window_s: int) -> bool:

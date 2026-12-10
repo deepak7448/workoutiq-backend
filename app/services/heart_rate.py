@@ -17,6 +17,7 @@ from app.repositories import heart_rate, users
 from app.schemas.imports import IMPORT_REF_PATTERN, HeartRateKind, HeartRateUpload
 from app.schemas.workouts import HeartRateSummary
 from app.services import rate_limit
+from app.services.meta import MetaService
 
 
 def summary_of(row: SummaryRow) -> HeartRateSummary:
@@ -40,9 +41,10 @@ def import_ref(platform: str, record_id: str) -> str:
 
 
 class HeartRateService:
-    def __init__(self, session: AsyncSession, redis: Redis) -> None:
+    def __init__(self, session: AsyncSession, redis: Redis, meta: MetaService) -> None:
         self.session = session
         self.redis = redis
+        self.meta = meta
 
     async def upload(
         self, user_id: uuid.UUID, kind: HeartRateKind, ref: str, upload: HeartRateUpload
@@ -51,7 +53,8 @@ class HeartRateService:
         ref = self.parse_workout_ref(ref) if kind == "workout" else self.check_import_ref(ref)
         if not await users.switch_is_on(self.session, user_id, UserSettings.hr_to_account):
             raise AppError(ErrorCode.HR_SYNC_OFF)
-        await rate_limit.count_health_upload(self.redis, user_id)
+        limits = await self.meta.limits()
+        await rate_limit.count_health_upload(self.redis, user_id, limits.daily.health_uploads)
         values = {"average_bpm": upload.average_bpm, "max_bpm": upload.max_bpm, "device_name": upload.device}
         await heart_rate.upsert(self.session, user_id, kind, ref, values)
         await self.session.commit()

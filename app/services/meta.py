@@ -1,18 +1,193 @@
+"""The `configuration` table (ARCHITECTURE §15): admin_demo.json defaults, overridden by rows the admin saves.
+
+Many requests need it (the workout limits, the daily caps), so each API process reads all rows at most once
+a minute and keeps them checked and typed. A saved change shows at once in the process that saved it, and in
+the others within `CACHE_TTL_S`."""
+
+import asyncio
+import time
+from collections.abc import Callable
 from typing import Any
 
+import structlog
+from pydantic import BaseModel, TypeAdapter, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.repositories import app_config
-from app.schemas.meta import AppConfig
+from app.core.errors import AppError, field_error, fields_of
+from app.core.messages import ErrorCode, FieldError
+from app.models.auth import User
+from app.models.configuration import ConfigKey
+from app.repositories import configuration
+from app.schemas.meta import (
+    CONFIG_TYPES,
+    EDITABLE_KEYS,
+    AdminConfig,
+    AppConfig,
+    ClientNames,
+    ConfigValues,
+    Limits,
+    PublicLimits,
+    Rules,
+    check_rules,
+)
+from app.services import audit
+
+log = structlog.get_logger()
+CACHE_TTL_S = 60
+
+
+def checked_model[M: BaseModel](
+    model: type[M], saved: Any, default: dict[str, Any], key: str, rules: Rules
+) -> M:
+    """Field by field, so one bad number doesn't throw away the rest of a saved object: a field that fails,
+    is missing or is unknown keeps its default."""
+    fields = saved if isinstance(saved, dict) else {}
+    clean = isinstance(saved, dict) and fields.keys() == default.keys()
+    values: dict[str, Any] = {}
+    for name, field in model.model_fields.items():
+        section = field.annotation
+        if isinstance(section, type) and issubclass(section, BaseModel):
+            values[name] = checked_model(section, fields.get(name), default[name], f"{key}.{name}", rules)
+            continue
+        values[name] = default[name]
+        if name not in fields:
+            continue
+        try:
+            model.model_validate(default | {name: fields[name]}, context=rules)
+        except ValidationError:
+            clean = False
+            continue
+        values[name] = fields[name]
+    if not clean:
+        warn_invalid(key)
+    return model.model_validate(values, context=rules)
+
+
+def checked(value_type: Any, saved: Any, default: Any, key: str, rules: Rules) -> Any:
+    if isinstance(value_type, type) and issubclass(value_type, BaseModel):
+        return checked_model(value_type, saved, default, key, rules)
+    adapter: TypeAdapter[Any] = TypeAdapter(value_type)
+    try:
+        return adapter.validate_python(saved, context=rules)
+    except ValidationError:
+        warn_invalid(key)
+        return adapter.validate_python(default, context=rules)
+
+
+def warn_invalid(key: str) -> None:
+    # Without the value: it could be anything.
+    log.warning("configuration_invalid", key=key)
+
+
+class ConfigCache:
+    """One per API process (app.state.configuration). `rules` is admin_demo.json `app_config`: the defaults
+    and the rules the values are checked against."""
+
+    def __init__(
+        self, rules: Rules, ttl_s: float = CACHE_TTL_S, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        check_rules(rules)
+        self.rules = rules
+        self.defaults = {key: rules.get(key) for key in ConfigKey}
+        self.ttl_s = ttl_s
+        self.clock = clock
+        # Checks the defaults now, so a bad admin_demo.json fails at startup and not on a request.
+        self.values = self.checked_values({})
+        self.loaded_at: float | None = None
+        # One read at a time: a slow read that started before an admin's save can't land after the fresh one
+        # and hide the change for a minute, and requests arriving as the minute ends wait for one read.
+        self.lock = asyncio.Lock()
+
+    def checked_values(self, saved: dict[ConfigKey, Any]) -> dict[ConfigKey, Any]:
+        values = {}
+        for key in ConfigKey:
+            default = self.defaults[key]
+            values[key] = checked(CONFIG_TYPES[key], saved.get(key, default), default, key, self.rules)
+        return values
+
+    def is_fresh(self) -> bool:
+        return self.loaded_at is not None and self.clock() - self.loaded_at < self.ttl_s
+
+    async def get(self, session: AsyncSession) -> dict[ConfigKey, Any]:
+        if not self.is_fresh():
+            async with self.lock:
+                if not self.is_fresh():  # another request may have read it while this one waited
+                    await self.load(session)
+        return self.values
+
+    async def reload(self, session: AsyncSession) -> dict[ConfigKey, Any]:
+        """Now, whatever the age: the admin reads and saves with it."""
+        async with self.lock:
+            await self.load(session)
+        return self.values
+
+    async def load(self, session: AsyncSession) -> None:
+        self.values = self.checked_values(await configuration.saved_values(session))
+        self.loaded_at = self.clock()
 
 
 class MetaService:
-    def __init__(self, session: AsyncSession, defaults: dict[str, Any]) -> None:
+    def __init__(self, session: AsyncSession, cache: ConfigCache) -> None:
         self.session = session
-        # admin_demo.json `app_config`, read at startup; rows saved by the admin (phase 9) win.
-        self.defaults = defaults
+        self.cache = cache
 
     async def app_config(self) -> AppConfig:
-        keys = list(AppConfig.model_fields)
-        saved = await app_config.get_values(self.session, keys)
-        return AppConfig.model_validate({key: saved.get(key, self.defaults.get(key)) for key in keys})
+        values = await self.cache.get(self.session)
+        return AppConfig(
+            coach_enabled=values[ConfigKey.COACH_ENABLED],
+            form_check_enabled=values[ConfigKey.FORM_CHECK_ENABLED],
+            maintenance_message=values[ConfigKey.MAINTENANCE_MESSAGE],
+            min_app_version=values[ConfigKey.MIN_APP_VERSION],
+            grievance_contact=values[ConfigKey.GRIEVANCE_CONTACT],
+            limits=PublicLimits(workout=values[ConfigKey.LIMITS].workout),
+        )
+
+    async def limits(self) -> Limits:
+        limits: Limits = (await self.cache.get(self.session))[ConfigKey.LIMITS]
+        return limits
+
+    async def client_names(self) -> ClientNames:
+        names: ClientNames = (await self.cache.get(self.session))[ConfigKey.CLIENT_NAMES]
+        return names
+
+    # --- admin (API.md §19 config.*) ---
+
+    async def admin_config(self) -> AdminConfig:
+        """Read fresh, so the admin never edits a value another process changed a moment ago."""
+        values = await self.cache.reload(self.session)
+        rules = self.cache.rules
+        return AdminConfig(
+            values=ConfigValues(**{key: values[ConfigKey(key)] for key in ConfigValues.model_fields}),
+            limits_ranges=rules["limits_ranges"],
+            maintenance_message_max_chars=rules["maintenance_message_max_chars"],
+            client_name_max_chars=rules["client_name_max_chars"],
+            client_name_pattern=rules["client_name_pattern"],
+            maintenance_message_forbidden_pattern=rules["maintenance_message_forbidden_pattern"],
+            min_app_version_pattern=rules["min_app_version_pattern"],
+        )
+
+    async def set_config(self, admin: User, role: str, key: ConfigKey, value: Any) -> AdminConfig:
+        if key not in EDITABLE_KEYS:
+            raise field_error("key", FieldError.FIELD_INVALID)
+        adapter: TypeAdapter[Any] = TypeAdapter(CONFIG_TYPES[key])
+        try:
+            # Strict: the admin sends JSON of the right types ("1" is not a number, "yes" not a bool).
+            typed = adapter.validate_python(value, strict=True, context=self.cache.rules)
+        except ValidationError as exc:
+            raise AppError(ErrorCode.VALIDATION_FAILED, fields=fields_of(exc.errors(), (key,))) from None
+        new = adapter.dump_python(typed, mode="json")
+        saved = await configuration.saved_for_update(self.session, key)
+        old = self.cache.defaults[key] if saved is None else saved
+        await configuration.save(self.session, key, new, admin.id)
+        # Settings, not personal data, so both values go in the audit.
+        await audit.record(
+            self.session,
+            actor_user_id=admin.id,
+            actor_role=role,
+            action="config.set",
+            target_type="configuration",
+            target_id=key,
+            details={"old": old, "new": new},
+        )
+        await self.session.commit()
+        return await self.admin_config()

@@ -7,6 +7,8 @@ from typing import cast
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import field_error
+from app.core.messages import FieldError
 from app.core.pagination import KeysetPage, KeysetParams
 from app.models.imports import HeartRateSummary as SummaryRow
 from app.models.imports import ImportedWorkout as ImportRow
@@ -14,6 +16,7 @@ from app.repositories import heart_rate, imports
 from app.schemas.imports import DuplicateChoice, ImportedUpload, ImportedWorkout, ImportType, Platform
 from app.services import rate_limit
 from app.services.heart_rate import import_ref, summary_of
+from app.services.meta import MetaService
 from app.services.workouts import local_time, offset_minutes
 
 
@@ -35,15 +38,20 @@ def imported_of(row: ImportRow, summary: SummaryRow | None) -> ImportedWorkout:
 
 
 class ImportsService:
-    def __init__(self, session: AsyncSession, redis: Redis) -> None:
+    def __init__(self, session: AsyncSession, redis: Redis, meta: MetaService) -> None:
         self.session = session
         self.redis = redis
+        self.meta = meta
 
     async def upload(
         self, user_id: uuid.UUID, platform: Platform, record_id: str, upload: ImportedUpload
     ) -> tuple[ImportedWorkout, bool]:
         """C9: create or replace. Returns the import and whether it was new."""
-        await rate_limit.count_health_upload(self.redis, user_id)
+        limits = await self.meta.limits()
+        # The schema's bound is the ceiling; this is the configured one (`limits.workout`).
+        if upload.duration_s > limits.workout.max_duration_s:
+            raise field_error("duration_s", FieldError.TOO_LARGE, max=limits.workout.max_duration_s)
+        await rate_limit.count_health_upload(self.redis, user_id, limits.daily.health_uploads)
         values = {**upload.model_dump(), "tz_offset_min": offset_minutes(upload.started_at)}
         import_id, created = await imports.upsert(self.session, user_id, platform, record_id, values)
         summary = await heart_rate.find(self.session, user_id, "imported", import_ref(platform, record_id))

@@ -66,45 +66,51 @@ RedisDep = Annotated[Redis, Depends(get_redis)]
 ClientIp = Annotated[str, Depends(client_ip)]
 
 
+def get_meta_service(db: Db, request: Request) -> MetaService:
+    return MetaService(db, request.app.state.configuration)
+
+
+MetaServiceDep = Annotated[MetaService, Depends(get_meta_service)]
+
+
 def get_auth_service(
-    db: Db, redis: RedisDep, email: Annotated[EmailClient, Depends(get_email)], settings: AppSettings
+    db: Db,
+    redis: RedisDep,
+    email: Annotated[EmailClient, Depends(get_email)],
+    settings: AppSettings,
+    meta: MetaServiceDep,
 ) -> AuthService:
-    return AuthService(db, redis, email, settings)
+    return AuthService(db, redis, email, settings, meta)
 
 
 def get_users_service(db: Db) -> UsersService:
     return UsersService(db)
 
 
-def get_meta_service(db: Db, request: Request) -> MetaService:
-    return MetaService(db, request.app.state.app_config_defaults)
-
-
 def get_catalogue_service(db: Db, request: Request) -> CatalogueService:
     return CatalogueService(db, request.app.state.cache)
 
 
-def get_workouts_service(db: Db, request: Request) -> WorkoutsService:
+def get_workouts_service(db: Db, request: Request, meta: MetaServiceDep) -> WorkoutsService:
     # app.state.redis is an ArqRedis: the job queue too.
-    return WorkoutsService(db, request.app.state.redis)
+    return WorkoutsService(db, request.app.state.redis, meta)
 
 
-def get_heart_rate_service(db: Db, redis: RedisDep) -> HeartRateService:
-    return HeartRateService(db, redis)
+def get_heart_rate_service(db: Db, redis: RedisDep, meta: MetaServiceDep) -> HeartRateService:
+    return HeartRateService(db, redis, meta)
 
 
-def get_imports_service(db: Db, redis: RedisDep) -> ImportsService:
-    return ImportsService(db, redis)
+def get_imports_service(db: Db, redis: RedisDep, meta: MetaServiceDep) -> ImportsService:
+    return ImportsService(db, redis, meta)
 
 
-def get_activity_service(db: Db, redis: RedisDep) -> ActivityService:
-    return ActivityService(db, redis)
+def get_activity_service(db: Db, redis: RedisDep, meta: MetaServiceDep) -> ActivityService:
+    return ActivityService(db, redis, meta)
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CatalogueServiceDep = Annotated[CatalogueService, Depends(get_catalogue_service)]
 UsersServiceDep = Annotated[UsersService, Depends(get_users_service)]
-MetaServiceDep = Annotated[MetaService, Depends(get_meta_service)]
 WorkoutsServiceDep = Annotated[WorkoutsService, Depends(get_workouts_service)]
 HeartRateServiceDep = Annotated[HeartRateService, Depends(get_heart_rate_service)]
 ImportsServiceDep = Annotated[ImportsService, Depends(get_imports_service)]
@@ -162,10 +168,12 @@ PathKey = Annotated[str, Path(max_length=KEY_MAX_LENGTH, pattern=KEY_PATTERN)]
 
 
 def require_perm(area: str, action: str) -> Callable[..., Awaitable[Caller]]:
-    """Every admin route declares one, e.g. `Depends(require_perm("exercises", "publish"))`."""
+    """Every admin route declares one, e.g. `Depends(require_perm("exercises", "publish"))`. Staff
+    permissions hold only in a sign-in made on the admin site (user decision 2026-12-10): on the phone,
+    staff are users."""
 
     async def check(caller: CurrentUser, request: Request) -> Caller:
-        if not can(request.app.state.rbac, caller.role, area, action):
+        if caller.client != "admin" or not can(request.app.state.rbac, caller.role, area, action):
             raise AppError(ErrorCode.FORBIDDEN)
         return caller
 
@@ -186,3 +194,6 @@ def rate_limit(bucket: str, limit: int, window_s: int) -> Callable[..., Awaitabl
 # ARCHITECTURE §9: sync writes (workouts, heart rate, imports, activity, the data deletions), 120 / min per
 # user, so a long offline backlog fits.
 sync_limit = Depends(rate_limit("sync", 120, 60))
+# ARCHITECTURE §9: admin, 120 / min per staff member. List it after the route's require_perm, so it counts per
+# person.
+admin_limit = Depends(rate_limit("admin", 120, 60))

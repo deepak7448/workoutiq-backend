@@ -3,7 +3,7 @@
 {% block content %}
 New sign-in
 
-Your account was signed in on {{ client | client_name }} at {{ signed_in_at | utc_time }}.
+Your account was signed in on {{ client_name }} at {{ signed_in_at | utc_time }}.
 
 Your other device was signed out.
 

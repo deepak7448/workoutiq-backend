@@ -13,10 +13,12 @@ from sqlalchemy import func, select, update
 
 from app.models.activity import ActivityDailySummary, ActivityGoal, ActivitySession, ConnectedHealthSource
 from app.models.auth import UserSettings
+from app.models.configuration import ConfigKey
 from app.repositories import activity, users
 from app.schemas.me import SettingsUpdate
 from app.services import rate_limit
 from app.services.activity import ActivityService
+from app.services.meta import MetaService
 from app.services.users import UsersService
 from tests.conftest import Api
 from tests.helpers import (
@@ -697,8 +699,9 @@ async def test_a_sync_counts_once_toward_the_daily_health_cap_and_refusals_never
 async def test_a_sync_over_the_daily_health_cap_is_429(api: Api) -> None:
     headers = await activity_ready(api)
     user_id = await my_id(api, headers)
-    for _ in range(rate_limit.HEALTH_DAY_LIMIT):
-        await rate_limit.retry_after(api.app.state.redis, f"health_day:{user_id}", 500, rate_limit.DAY_S)
+    cap = api.app.state.configuration.values[ConfigKey.LIMITS].daily.health_uploads
+    for _ in range(cap):
+        await rate_limit.retry_after(api.app.state.redis, f"health_day:{user_id}", cap, rate_limit.DAY_S)
 
     response = await sync_activity(api.client, headers, [STEPS])
 
@@ -851,7 +854,9 @@ async def test_a_disconnect_waits_for_a_sync_in_flight_and_then_deletes_it(api: 
         assert await users.switch_is_on(upload, user_id, UserSettings.activity_to_account)
         assert "steps_read" in await activity.granted_types(upload, user_id, "health_connect")
         disconnect = asyncio.create_task(
-            ActivityService(other, api.app.state.redis).disconnect(user_id, uuid.UUID(source["id"]), True)
+            ActivityService(
+                other, api.app.state.redis, MetaService(other, api.app.state.configuration)
+            ).disconnect(user_id, uuid.UUID(source["id"]), True)
         )
         await wait_until_blocked_on(api, "connected_health_sources")
         waited = not disconnect.done()

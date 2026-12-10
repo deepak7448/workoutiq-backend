@@ -18,6 +18,10 @@ class JwtKey(BaseModel):
     secret: str
 
 
+def is_placeholder(value: str) -> bool:
+    return PLACEHOLDER_MARK in value.lower()  # "CHANGE-ME" too
+
+
 class Settings(BaseSettings):
     """All configuration comes from env vars (or a local `.env`); there are no secrets in code."""
 
@@ -88,7 +92,7 @@ class Settings(BaseSettings):
         secrets = {f"JWT_KEYS[{key.kid}]": key.secret for key in self.jwt_keys}
         secrets |= {"OTP_PEPPER": self.otp_pepper, "LOG_HASH_SALT": self.log_hash_salt}
         for name, value in secrets.items():
-            if PLACEHOLDER_MARK in value or len(value.encode()) < MIN_SECRET_BYTES:
+            if is_placeholder(value) or len(value.encode()) < MIN_SECRET_BYTES:
                 raise ValueError(
                     f"{name} is a placeholder or shorter than {MIN_SECRET_BYTES} bytes; "
                     f"set a real secret before starting with ENV={self.env}"
@@ -98,7 +102,7 @@ class Settings(BaseSettings):
         if self.smtp_security == "none":
             raise ValueError(f"SMTP_SECURITY=none sends in plain text; ENV={self.env} needs starttls or tls")
         password = self.smtp_password.get_secret_value() if self.smtp_password else ""
-        if any(PLACEHOLDER_MARK in value for value in (self.smtp_username or "", password)):
+        if any(is_placeholder(value) for value in (self.smtp_username or "", password)):
             raise ValueError(f"SMTP_USERNAME or SMTP_PASSWORD is a placeholder; set it before ENV={self.env}")
         return self
 
@@ -115,7 +119,9 @@ class Settings(BaseSettings):
             return self
         if not self.smtp_host or not self.smtp_from:
             raise ValueError("EMAIL_BACKEND=smtp needs SMTP_HOST and SMTP_FROM")
-        if (self.smtp_username is None) != (self.smtp_password is None):
+        # An empty value counts as missing: SMTP_PASSWORD= with a username would log in with no password.
+        password = self.smtp_password.get_secret_value() if self.smtp_password else ""
+        if bool(self.smtp_username) != bool(password):
             raise ValueError("SMTP_USERNAME and SMTP_PASSWORD are set together or not at all")
         if self.smtp_security == "tls" and self.smtp_port == 587:
             # 587 is the STARTTLS port; implicit TLS there just hangs until the timeout.

@@ -45,6 +45,7 @@ from app.schemas.activity import (
 )
 from app.schemas.imports import Platform
 from app.services import rate_limit
+from app.services.meta import MetaService
 from app.services.workouts import local_time, offset_minutes
 
 # Stored metric → its field in a summary.
@@ -66,8 +67,8 @@ def day_problem(sent: DayTotal, granted: set[str]) -> ErrorCode | None:
     return None
 
 
-def session_problem(sent: SessionUpload, granted: set[str]) -> ErrorCode | None:
-    if not sent.in_range():
+def session_problem(sent: SessionUpload, granted: set[str], max_duration_s: int) -> ErrorCode | None:
+    if not sent.in_range(max_duration_s):
         return ErrorCode.OUT_OF_RANGE
     if SESSIONS_GRANT not in granted:
         return ErrorCode.NOT_GRANTED
@@ -124,9 +125,10 @@ def last_day_of_month(first: date) -> date:
 
 
 class ActivityService:
-    def __init__(self, session: AsyncSession, redis: Redis) -> None:
+    def __init__(self, session: AsyncSession, redis: Redis, meta: MetaService) -> None:
         self.session = session
         self.redis = redis
+        self.meta = meta
 
     async def require_switch_on(self, user_id: uuid.UUID) -> None:
         """Under a share lock until commit, so switching off waits for this write and then deletes it too."""
@@ -140,6 +142,7 @@ class ActivityService:
         and metric, or the same session, sent again replaces it (a repeat in one body: the last one wins).
         Deletions (`value: null`, `deleted_sessions`) need no permission: they only remove a stored copy."""
         await self.require_switch_on(user_id)
+        limits = await self.meta.limits()
         granted = await activity.granted_types(self.session, user_id, upload.platform)
         rejected: list[Rejected] = []
         days: dict[tuple[date, str], Decimal | None] = {}
@@ -150,14 +153,14 @@ class ActivityService:
             days[(sent_day.day, sent_day.metric)] = sent_day.stored_value()
         sessions: dict[str, dict[str, Any]] = {}
         for index, sent in enumerate(upload.sessions):
-            if code := session_problem(sent, granted):
+            if code := session_problem(sent, granted, limits.workout.max_duration_s):
                 rejected.append(Rejected(kind="session", index=index, code=code))
                 continue
             sessions[sent.source_record_id] = session_row(user_id, upload.platform, sent)
         if not (days or sessions or upload.deleted_sessions):
             # Nothing to store or delete: it doesn't count as an upload.
             return ActivitySyncResult(accepted=0, unchanged=0, deleted=0, rejected=rejected)
-        await rate_limit.count_health_upload(self.redis, user_id)
+        await rate_limit.count_health_upload(self.redis, user_id, limits.daily.health_uploads)
 
         saved = [
             day_row(user_id, upload.platform, key, value) for key, value in days.items() if value is not None
@@ -166,7 +169,9 @@ class ActivityService:
         new_flags = await activity.upsert_sessions(self.session, list(sessions.values()))
         accepted += len(new_flags)
         # Checked before commit, so a refused sync (429) stores nothing.
-        await rate_limit.count_new_sessions(self.redis, user_id, sum(new_flags))
+        await rate_limit.count_new_sessions(
+            self.redis, user_id, sum(new_flags), limits.daily.new_activity_sessions
+        )
         no_data = [key for key, value in days.items() if value is None]
         deleted = await activity.delete_days(self.session, user_id, upload.platform, no_data)
         deleted += await activity.delete_sessions(

@@ -1,4 +1,4 @@
-"""Accounts, sessions, codes, profile, settings, consents, audit and app config (DATA_MODEL §1, §14)."""
+"""Accounts, sessions, codes, profile, settings, consents and audit (DATA_MODEL §1, §14)."""
 
 import uuid
 from datetime import date, datetime
@@ -191,16 +191,3 @@ class AuditLog(UuidPk, Base):
     details: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
     request_id: Mapped[uuid.UUID | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
-
-
-# The app_config row the seed bumps whenever the catalogue changes (phones and ETags follow it).
-CATALOG_VERSION_KEY = "catalog_version"
-
-
-class AppConfig(Base):
-    __tablename__ = "app_config"
-
-    key: Mapped[str] = mapped_column(Text, primary_key=True)
-    value: Mapped[Any] = mapped_column(JSONB)
-    updated_by: Mapped[uuid.UUID | None]
-    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())

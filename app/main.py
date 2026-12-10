@@ -25,6 +25,7 @@ from app.middleware.access_log import AccessLogMiddleware
 from app.middleware.body_limit import ContentLengthLimitMiddleware
 from app.middleware.request_id import RequestIdMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.services.meta import ConfigCache
 from app.services.otp import CODE_TTL
 
 MIGRATIONS_DIR = Path(__file__).resolve().parent.parent / "alembic"
@@ -65,7 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.rbac = parse_matrix(admin_demo)
-    app.state.app_config_defaults = admin_demo["app_config"]
+    app.state.configuration = ConfigCache(admin_demo["app_config"])
     install_error_handlers(app)
     # The last one added runs first. Outermost first: request id, security headers, CORS, access log, body
     # limit (ARCHITECTURE §5).

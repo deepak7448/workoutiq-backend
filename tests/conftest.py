@@ -26,7 +26,7 @@ ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 # too. The catalogue version stays, like the catalogue.
 CLEAN_PHASE_1 = (
     "TRUNCATE audit_logs",
-    "DELETE FROM app_config WHERE key <> 'catalog_version'",
+    "DELETE FROM configuration WHERE key <> 'catalog_version'",
     "DELETE FROM users",
 )
 

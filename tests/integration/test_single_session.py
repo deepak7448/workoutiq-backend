@@ -15,9 +15,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.auth import RefreshToken, User
+from app.models.configuration import ConfigKey
 from app.repositories import tokens as token_rows
 from tests.conftest import Api
-from tests.helpers import bearer, error_code, login, sign_up
+from tests.helpers import bearer, error_code, login, save_config, sign_up
 from tests.integration.test_auth_admin import admin_login, make_staff
 
 pytestmark = pytest.mark.integration
@@ -184,8 +185,46 @@ async def test_the_owner_is_emailed_only_when_a_live_session_was_replaced(api: A
     await login(api.client, EMAIL)  # replaces the live sign-in
 
     [params] = new_sign_in_emails(api)
-    assert set(params) == {"client", "signed_in_at"}  # when and where, no IP or location
-    assert params["client"] == "mobile"
+    assert set(params) == {"client_name", "signed_in_at"}  # when and where, no IP or location
+    assert params["client_name"] == "the app"  # `client_names`, default from admin_demo.json
+
+
+async def test_saved_client_names_override_the_default(api: Api) -> None:
+    await save_config(api, ConfigKey.CLIENT_NAMES, {"mobile": "the workoutIQ app", "admin": "the admin site"})
+    await sign_up(api, EMAIL)
+
+    await login(api.client, EMAIL)
+
+    [params] = new_sign_in_emails(api)
+    assert params["client_name"] == "the workoutIQ app"
+
+
+@pytest.mark.parametrize(
+    "saved",
+    [
+        {"mobile": "the app\r\nBcc: someone@example.com", "admin": "the admin site"},
+        {"mobile": "the app"},  # a key missing
+        {"mobile": "the app", "admin": "the admin site", "watch": "the watch"},  # an extra key
+        {"mobile": "x" * 41, "admin": "the admin site"},
+        {"mobile": "", "admin": "the admin site"},
+        "the app",
+    ],
+    ids=["CR/LF", "missing key", "extra key", "over 40", "empty", "not an object"],
+)
+async def test_invalid_saved_client_names_fall_back_to_the_default_unlogged(
+    api: Api, saved: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    await save_config(api, ConfigKey.CLIENT_NAMES, saved)
+    await sign_up(api, EMAIL)
+
+    await login(api.client, EMAIL)
+
+    [params] = new_sign_in_emails(api)
+    assert params["client_name"] == "the app"
+    logged = capsys.readouterr().out
+    assert '"event": "configuration_invalid"' in logged
+    assert "Bcc" not in logged
+    assert "x" * 41 not in logged
 
 
 async def test_a_redis_outage_while_blocking_does_not_fail_the_sign_in(

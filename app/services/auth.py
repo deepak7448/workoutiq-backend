@@ -3,7 +3,7 @@
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, NoReturn
+from typing import Any, Literal, NoReturn, cast, get_args
 
 import structlog
 from redis.asyncio import Redis
@@ -31,6 +31,7 @@ from app.models.auth import User
 from app.repositories import tokens, users
 from app.schemas.auth import AdminSession, RegisterRequest, SignedIn, Tokens, VerifyEmailRequest
 from app.services import audit, rate_limit
+from app.services.meta import MetaService
 from app.services.otp import OtpService, no_hint_floor
 from app.services.users import UsersService, plan_of, role_of
 
@@ -67,16 +68,25 @@ class Caller:
     user: User
     role: Role
     family_id: uuid.UUID
+    client: Client  # where this sign-in happened; staff permissions need "admin" (user decision 2026-12-10)
 
 
 class AuthService:
-    def __init__(self, session: AsyncSession, redis: Redis, email: EmailClient, settings: Settings) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        redis: Redis,
+        email: EmailClient,
+        settings: Settings,
+        meta: MetaService,
+    ) -> None:
         self.session = session
         self.redis = redis
         self.email = email
         self.settings = settings
         self.otp = OtpService(session, redis, email, settings)
         self.users = UsersService(session)
+        self.meta = meta
 
     def email_key(self, email: str) -> str:
         return email_key(email, self.settings.log_hash_salt)
@@ -194,12 +204,14 @@ class AuthService:
         new_tokens, replaced = await self.start_session(user, client)
         if replaced:
             await self.block_families({replaced}, REPLACED)
+            # The worker has no database: the name ("the app") goes in the job, already validated.
+            client_names = await self.meta.client_names()
             await self.send_quietly(
                 EmailMessage(
                     to=user.email,
                     template="new_sign_in",
                     params={
-                        "client": client,
+                        "client_name": getattr(client_names, client),
                         "signed_in_at": datetime.now(UTC).isoformat(timespec="minutes"),
                     },
                 )
@@ -222,7 +234,7 @@ class AuthService:
             now=now,
         )
         await self.session.commit()
-        return self.token_pair(user, family_id, refresh_token), replaced
+        return self.token_pair(user, family_id, refresh_token, client), replaced
 
     async def refresh(self, refresh_token: str) -> Tokens:
         """Rotation in place on the user's one row. A token the row doesn't accept is either from a sign-in a
@@ -249,7 +261,7 @@ class AuthService:
         self.ensure_not_suspended(user)
         await self.session.commit()
         new_token, _ = self.refresh_token(user, family_id, row.expires_at, next_jti)
-        return self.token_pair(user, family_id, new_token)
+        return self.token_pair(user, family_id, new_token, cast(Client, row.client))
 
     async def refuse_refresh(self, user_id: uuid.UUID, family_id: uuid.UUID, now: datetime) -> NoReturn:
         row = await tokens.get(self.session, user_id)
@@ -276,7 +288,7 @@ class AuthService:
             jti=jti,
         )
 
-    def token_pair(self, user: User, family_id: uuid.UUID, refresh_token: str) -> Tokens:
+    def token_pair(self, user: User, family_id: uuid.UUID, refresh_token: str, client: Client) -> Tokens:
         access_token, _ = encode_token(
             self.settings.signing_key,
             "access",
@@ -284,7 +296,7 @@ class AuthService:
             sub=user.id,
             family_id=family_id,
             ttl=timedelta(seconds=self.settings.access_token_ttl_s),
-            extra={"role": role_of(user), "plan": plan_of(user)},
+            extra={"role": role_of(user), "plan": plan_of(user), "cli": client},
         )
         return Tokens(
             access_token=access_token,
@@ -296,6 +308,9 @@ class AuthService:
         """Every signed-in request: the account is re-read and the sign-in checked against the revoked list,
         so sign-out, password changes, suspension and role changes apply at once."""
         claims = self.decode(access_token, "access")
+        client = cast(Client, claims.get("cli"))  # checked on the next line
+        if client not in get_args(Client):
+            raise AppError(ErrorCode.UNAUTHENTICATED)  # a token from before the claim: the phone refreshes
         family_id = uuid.UUID(claims["fam"])
         ended = await self.redis.get(revoked_key(family_id))
         if ended is not None:
@@ -307,7 +322,7 @@ class AuthService:
             raise AppError(ErrorCode.UNAUTHENTICATED)
         self.ensure_not_suspended(user)
         await self.users.touch_active(user)
-        return Caller(user=user, role=role_of(user), family_id=family_id)
+        return Caller(user=user, role=role_of(user), family_id=family_id, client=client)
 
     def decode(
         self, token: str, token_type: Literal["access", "refresh"], *, verify_exp: bool = True

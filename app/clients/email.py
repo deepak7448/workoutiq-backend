@@ -48,7 +48,6 @@ class EmailRejected(Exception):
 # English only for now; a Hindi copy would sit next to each file as `<template>.hi.html` / `.hi.txt`.
 # The copy is interim (D-5 copy, content-curator).
 TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "templates" / "email"
-CLIENT_NAMES = {"mobile": "the app", "admin": "the admin site"}
 
 
 def utc_time(instant: str) -> str:
@@ -66,7 +65,6 @@ templates = jinja2.Environment(
     lstrip_blocks=True,
 )
 templates.filters["utc_time"] = utc_time
-templates.filters["client_name"] = CLIENT_NAMES.__getitem__
 
 
 @dataclass(frozen=True)

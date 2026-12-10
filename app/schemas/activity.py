@@ -15,7 +15,7 @@ from app.core.errors import invalid_field
 from app.core.instants import day_in_range, instant_in_range
 from app.core.messages import FieldError
 from app.schemas.imports import RECORD_ID_PATTERN, Platform
-from app.schemas.workouts import MAX_DURATION_S, MAX_FUTURE, NO_NUL
+from app.schemas.workouts import MAX_FUTURE, NO_NUL
 
 Metric = Literal["steps", "distance", "active_energy", "exercise_duration", "sleep_duration"]
 Unit = Literal["count", "m", "km", "mi", "kcal", "kJ", "s", "min", "h"]
@@ -141,11 +141,12 @@ class SessionUpload(BaseModel):
     active_energy_kcal: Decimal | None = None
     source_app: Annotated[str, Field(max_length=120, pattern=NO_NUL)] | None = None
 
-    def in_range(self) -> bool:
+    def in_range(self, max_duration_s: int) -> bool:
+        """`max_duration_s`: the configured `limits.workout.max_duration_s`."""
         return (
             instant_in_range(self.started_at)
             and self.started_at <= datetime.now(UTC) + MAX_FUTURE
-            and 1 <= self.duration_s <= MAX_DURATION_S
+            and 1 <= self.duration_s <= max_duration_s
             and within(self.distance_m, DAY_MAX["distance"])
             and within(self.active_energy_kcal, DAY_MAX["active_energy"])
         )

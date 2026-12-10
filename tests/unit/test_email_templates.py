@@ -55,16 +55,26 @@ def test_params_are_escaped_in_the_html() -> None:
     assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rendered.html
 
 
-@pytest.mark.parametrize(("client", "name"), [("mobile", "the app"), ("admin", "the admin site")])
-def test_new_sign_in_names_the_client_and_the_utc_time(client: str, name: str) -> None:
+def test_new_sign_in_names_the_client_and_the_utc_time() -> None:
     rendered = render(
-        message("new_sign_in", client=client, signed_in_at="2026-12-10T19:35+05:30"), preview_settings()
+        message("new_sign_in", client_name="the admin site", signed_in_at="2026-12-10T19:35+05:30"),
+        preview_settings(),
     )
 
-    line = f"Your account was signed in on {name} at 10 Dec 2026, 14:05 UTC."
+    line = "Your account was signed in on the admin site at 10 Dec 2026, 14:05 UTC."
     assert line in rendered.text
     assert line in rendered.html
     assert "If this wasn't you, reset your password now." in rendered.text
+
+
+def test_a_client_name_is_escaped_in_the_html() -> None:
+    rendered = render(
+        message("new_sign_in", client_name="<b>the app</b>", signed_in_at="2026-12-10T14:05+00:00"),
+        preview_settings(),
+    )
+
+    assert "<b>" not in rendered.html
+    assert "&lt;b&gt;the app&lt;/b&gt;" in rendered.html
 
 
 def test_a_missing_param_fails_instead_of_sending_a_blank_code() -> None:

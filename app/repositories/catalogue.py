@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
 from app.core.pagination import CataloguePage, CatalogueParams
-from app.models.auth import CATALOG_VERSION_KEY, AppConfig
 from app.models.catalogue import (
     AnatomicalMuscle,
     AnatomyMesh,
@@ -25,6 +24,7 @@ from app.models.catalogue import (
     WorkoutCategory,
     exercise_equipment,
 )
+from app.models.configuration import ConfigKey, Configuration
 from app.models.nutrition import MealPlan, NutritionFood
 from app.models.programs import WorkoutPlan, WorkoutPlanRoutine
 from app.schemas.catalogue import ExerciseFilters, FoodFilters, MuscleFilters, ProgramFilters
@@ -61,7 +61,9 @@ async def page[T](session: AsyncSession, query: Select[T], params: CataloguePara
 async def catalog_version(session: AsyncSession) -> tuple[int, datetime | None]:
     row = (
         await session.execute(
-            select(AppConfig.value, AppConfig.updated_at).where(AppConfig.key == CATALOG_VERSION_KEY)
+            select(Configuration.value, Configuration.updated_at).where(
+                Configuration.key == ConfigKey.CATALOG_VERSION
+            )
         )
     ).first()
     return (int(row.value), row.updated_at) if row else (0, None)

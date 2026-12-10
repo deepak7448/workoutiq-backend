@@ -2,6 +2,7 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     activity,
+    admin_config,
     anatomy,
     auth,
     equipment,
@@ -28,6 +29,7 @@ api_router = APIRouter(responses={"default": {"model": ErrorResponse}}, max_body
 api_router.include_router(auth.router)
 api_router.include_router(users.router)
 api_router.include_router(meta.router)
+api_router.include_router(admin_config.router)
 api_router.include_router(muscles.router)
 api_router.include_router(anatomy.router)
 api_router.include_router(exercises.router)

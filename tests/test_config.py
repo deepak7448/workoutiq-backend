@@ -150,6 +150,14 @@ def test_smtp_login_needs_both_halves(env: pytest.MonkeyPatch, only: str) -> Non
         load()
 
 
+def test_an_empty_smtp_password_counts_as_missing(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("SMTP_USERNAME", "fake-test-user")
+    env.setenv("SMTP_PASSWORD", "")
+
+    with pytest.raises(ValidationError, match="together"):
+        load()
+
+
 def test_plain_text_smtp_refused_in_prod(env: pytest.MonkeyPatch) -> None:
     smtp(env).setenv("ENV", "prod")
     env.setenv("SMTP_SECURITY", "none")
@@ -186,12 +194,13 @@ def test_email_links_are_off_by_default(env: pytest.MonkeyPatch) -> None:
     assert settings.email_logo_url is None
 
 
+@pytest.mark.parametrize("value", ["change-me", "CHANGE-ME-smtp"])
 @pytest.mark.parametrize("name", ["SMTP_USERNAME", "SMTP_PASSWORD"])
-def test_placeholder_smtp_login_refused_in_prod(env: pytest.MonkeyPatch, name: str) -> None:
+def test_placeholder_smtp_login_refused_in_prod(env: pytest.MonkeyPatch, name: str, value: str) -> None:
     smtp(env).setenv("ENV", "prod")
     env.setenv("SMTP_USERNAME", "fake-test-user")
     env.setenv("SMTP_PASSWORD", "fake-test-password")
-    env.setenv(name, "change-me")
+    env.setenv(name, value)
 
     with pytest.raises(ValidationError, match="placeholder"):
         load()

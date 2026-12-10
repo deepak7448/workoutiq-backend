@@ -32,7 +32,7 @@ def text_and_html(mime: email.message.EmailMessage) -> tuple[str, str]:
         ("reset_password", {"code": CODE}, "Reset your workoutIQ password", CODE),
         (
             "new_sign_in",
-            {"client": "mobile", "signed_in_at": "2026-12-10T08:30+00:00"},
+            {"client_name": "the app", "signed_in_at": "2026-12-10T08:30+00:00"},
             "New sign-in to your workoutIQ account",
             "signed in on the app at 10 Dec 2026, 08:30 UTC",
         ),

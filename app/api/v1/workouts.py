@@ -6,7 +6,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 
-from app.api.deps import CurrentUser, RedisDep, WorkoutsServiceDep, current_user, rate_limit, sync_limit
+from app.api.deps import (
+    ClientIp,
+    CurrentUser,
+    MetaServiceDep,
+    RedisDep,
+    WorkoutsServiceDep,
+    current_user,
+    rate_limit,
+    sync_limit,
+)
 from app.api.idempotency import apply_once, forget, workout_lock
 from app.core.instants import Instant
 from app.core.pagination import KeysetPage, KeysetParams
@@ -18,6 +27,7 @@ from app.schemas.workouts import (
     WorkoutSummary,
     WorkoutUpload,
 )
+from app.services.rate_limit import DAY_S
 
 # A whole workout can pass 1 MB (60 exercises x 100 sets); ARCHITECTURE §17 gives sync 5 MB.
 SYNC_MAX_BODY_BYTES = 5_000_000
@@ -29,8 +39,16 @@ router = APIRouter(
     dependencies=[Depends(current_user)],
     max_body_size=SYNC_MAX_BODY_BYTES,
 )
-# User decision 2026-12-10: at most 50 workout writes (C1 + C2) per person in any 24 h.
-daily_limit = Depends(rate_limit("sync_day", 50, 24 * 3600))
+
+
+async def check_daily_limit(request: Request, redis: RedisDep, ip: ClientIp, meta: MetaServiceDep) -> None:
+    """User decision 2026-12-10: a cap on workout writes (C1 + C2) per person in any 24 h, configured as
+    `limits.daily.workouts`."""
+    limit = (await meta.limits()).daily.workouts
+    await rate_limit("sync_day", limit, DAY_S)(request, redis, ip)
+
+
+daily_limit = Depends(check_daily_limit)
 # ARCHITECTURE §9: other reads 300 / min.
 read_limit = Depends(rate_limit("workouts", 300, 60))
 

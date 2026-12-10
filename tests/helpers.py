@@ -11,6 +11,7 @@ from httpx import AsyncClient, Response
 from sqlakeyset import serialize_bookmark
 from sqlakeyset.types import Marker
 
+from app.models.configuration import ConfigKey, Configuration
 from tests.conftest import Api
 
 PASSWORD = "correct-horse-battery"  # long and not in the common list
@@ -232,3 +233,11 @@ def values(node: Any) -> Iterator[Any]:
             yield from values(value)
     else:
         yield node
+
+
+async def save_config(api: Api, key: ConfigKey, value: Any) -> None:
+    """Saves a configuration row and drops the app's cached copy, so the next request reads it."""
+    async with api.db() as session:
+        await session.merge(Configuration(key=key, value=value))
+        await session.commit()
+    api.app.state.configuration.loaded_at = None

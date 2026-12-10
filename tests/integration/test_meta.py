@@ -2,8 +2,9 @@ import json
 
 import pytest
 
-from app.models.auth import AppConfig
+from app.models.configuration import ConfigKey
 from tests.conftest import Api
+from tests.helpers import save_config
 
 pytestmark = pytest.mark.integration
 
@@ -21,13 +22,17 @@ async def test_app_config_defaults_come_from_admin_demo(api: Api) -> None:
     assert body["coach_enabled"] == admin_demo["coach_enabled"]
     assert body["min_app_version"] == admin_demo["min_app_version"]
     assert body["grievance_contact"] is None
+    # The phone checks a workout against these before saving it; the daily caps and email names stay private.
+    assert body["limits"] == {"workout": admin_demo["limits"]["workout"]}
+    assert "client_names" not in body
 
 
 async def test_saved_config_wins(api: Api) -> None:
-    async with api.db() as db:
-        db.add(AppConfig(key="coach_enabled", value=False))
-        await db.commit()
+    await save_config(api, ConfigKey.COACH_ENABLED, False)
+    await save_config(api, ConfigKey.LIMITS, {"workout": {"max_kg": 500}, "daily": {"workouts": 20}})
 
-    response = await api.client.get("/api/v1/meta/app-config")
+    body = (await api.client.get("/api/v1/meta/app-config")).json()
 
-    assert response.json()["coach_enabled"] is False
+    assert body["coach_enabled"] is False
+    assert body["limits"]["workout"]["max_kg"] == 500
+    assert body["limits"]["workout"]["max_reps"] == 3600

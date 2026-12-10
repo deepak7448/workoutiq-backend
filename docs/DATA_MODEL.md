@@ -1,6 +1,6 @@
 # workoutIQ backend: data model
 
-Status: **§1 and the `audit_logs` / `app_config` tables of §14 are built (phase 1, migration `0001`); §2, §3
+Status: **§1 and the `audit_logs` / `configuration` (then `app_config`) tables of §14 are built (phase 1, migration `0001`); §2, §3
 (without `favorite_exercises`), the catalogue half of §8, `subscription_products`, `featured_items` and
 `profiles.active_plan_id` are built (phase 2, migration `0002`); §4 except `heart_rate_summaries`, and
 `recovery_logs` (empty until phase 5) are built (phase 3, migration `0003`); `heart_rate_summaries`, §5 and the
@@ -699,11 +699,28 @@ Index (status, created_at DESC).
 `end_on date CHECK end_on >= start_on`, `EXCLUDE USING gist (slot WITH =, daterange(start_on, end_on, '[]') WITH &&)`
 (no overlap in a slot).
 
-### `app_config`
-`key text PRIMARY KEY` (`coach_enabled`, `form_check_enabled`, `maintenance_message`, `min_app_version`,
-`grievance_contact`, `catalog_version`), `value jsonb`, `updated_by uuid NULL`, `updated_at ts`. Each change is
-audited. Until the admin saves a key, `GET /v1/meta/app-config` answers with the defaults from `admin_demo.json
-app_config`, read in place at startup.
+### `configuration` (was `app_config`; renamed by migration `0006`, rows kept)
+`key text PRIMARY KEY CHECK (key IN (…))` (`ck_configuration_key`), `value jsonb`, `updated_by uuid NULL`,
+`updated_at ts`. The keys are `ConfigKey` (`app/models/configuration.py`), the single list in code; a test
+compares it with the CHECK, and a new key needs a one-line migration:
+
+| Key | Value | Who reads it |
+|---|---|---|
+| `coach_enabled`, `form_check_enabled` | bool | phone (`/v1/meta/app-config`); coach |
+| `maintenance_message` | text, ≤ `maintenance_message_max_chars`, no hidden characters (ARCHITECTURE §15) | phone |
+| `min_app_version` | text matching `min_app_version_pattern` | phone |
+| `grievance_contact` | text or null (D-11; not editable yet) | phone |
+| `catalog_version` | int, bumped by the seed only (never the admin) | catalogue ETags |
+| `client_names` | `{mobile, admin}`, each 1 to `client_name_max_chars` characters matching `client_name_pattern` (letters, marks, digits, space and `( ) ' ’ -`) | server only: the "new sign-in" email |
+| `limits` | `{workout: {max_kg, max_reps, max_duration_s, max_exercises, max_sets_per_exercise}, daily: {workouts, health_uploads, new_activity_sessions}}`, each inside `limits_ranges` | `workout`: server and phone; `daily`: server only |
+
+Defaults and rules (`limits_ranges` `{min, max}` per limit, the max-chars values, the version and client-name
+patterns) are in
+`admin_demo.json app_config`, read in place at startup; the admin reads the same file. A saved row wins when it
+passes its type (`CONFIG_TYPES` in `app/schemas/meta.py`); a saved value that doesn't (or an object's missing,
+unknown or failing field) keeps the default and logs `configuration_invalid` with the key, never the value. Each
+API process caches the checked values for 60 s. Each admin change is audited (`config.set`, old and new value:
+settings, not personal data).
 
 ### `user_roles` — see §1. RBAC matrix is not a table: it is read from `admin_demo.json roles.matrix` (D-17 note).
 
@@ -763,7 +780,7 @@ Rules:
   seeded parent (an exercise's equipment and muscles, a muscle's related list, a program's routines, routine
   exercises and schedule, a food's portions, a meal plan's items, a model's meshes) follow the files exactly,
   removals included.
-- One transaction for the whole load; bumps `app_config.catalog_version` (an integer) only when something
+- One transaction for the whole load; bumps `configuration.catalog_version` (an integer) only when something
   changed.
 - `anatomy_models.status` is set once (`published` in the manifest → `current`); a re-run never moves it back
   after the admin publishes a newer version. `anatomy_bodies.last_version` only goes up.
@@ -783,7 +800,7 @@ Rules:
 | `foods.json` | `nutrition_foods`, `food_portions`, `meal_plans`, `meal_plan_items` | estimates flag kept |
 | `anatomy_manifest.json` | `anatomy_bodies`, `anatomy_models` (placeholder v1, `current`), `anatomy_meshes`, `anatomy_model_structures` | `placeholder=true`, no GLB file |
 | `subscription.json` | `subscription_products` | example prices flagged; store product ids come from env (D-4) |
-| `admin_demo.json` | `app_config` defaults (`app_config`), `featured_items` (real ids) | `users`, `admin_staff`, `reports`, `subscribers`, `audit_log`, `analytics` are **sample** → only with `--with-demo`. `roles.matrix` → read by `core/permissions.py` at startup; `upload_limits` → config defaults (D-14) |
+| `admin_demo.json` | `configuration` defaults and rules (`app_config`), `featured_items` (real ids) | `users`, `admin_staff`, `reports`, `subscribers`, `audit_log`, `analytics` are **sample** → only with `--with-demo`. `roles.matrix` → read by `core/permissions.py` at startup; `upload_limits` → config defaults (D-14) |
 | `i18n/hi_IN/*.json` | `i18n` columns of the tables above | |
 | `demo.json` | only with `--with-demo`: the demo user (email `demo@example.com`, see below), profile, goals, settings, history as `user_workouts`/sets, measurements, custom routine, favourites | demo password from env `DEMO_PASSWORD`, never from the JSON. **Phase 2 loads the verified account, profile (name, units, active program) and settings**; history (phase 3), measurements, goals, custom routine and favourites (phase 5) come with their tables |
 

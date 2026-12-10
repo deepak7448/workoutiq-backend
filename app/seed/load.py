@@ -26,7 +26,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from app.models.auth import CATALOG_VERSION_KEY, AppConfig, Profile, User, UserSettings
+from app.models.auth import Profile, User, UserSettings
 from app.models.billing import SubscriptionProduct
 from app.models.catalogue import (
     AnatomicalMuscle,
@@ -44,6 +44,7 @@ from app.models.catalogue import (
     exercise_equipment,
     muscle_related,
 )
+from app.models.configuration import ConfigKey, Configuration
 from app.models.nutrition import FoodPortion, MealPlan, MealPlanItem, NutritionFood
 from app.models.programs import WorkoutPlan, WorkoutPlanExercise, WorkoutPlanRoutine, WorkoutPlanSchedule
 from app.seed.read import SeedData
@@ -611,13 +612,16 @@ class Loader:
         """Phones and caches see a new version (ETag) only when something changed. One statement, so two
         writers (a seed and an admin publish) can't both write the same number."""
         statement = (
-            insert(AppConfig)
-            .values(key=CATALOG_VERSION_KEY, value=1)
+            insert(Configuration)
+            .values(key=ConfigKey.CATALOG_VERSION, value=1)
             .on_conflict_do_update(
                 index_elements=["key"],
-                set_={"value": func.to_jsonb(cast(AppConfig.value, Integer) + 1), "updated_at": func.now()},
+                set_={
+                    "value": func.to_jsonb(cast(Configuration.value, Integer) + 1),
+                    "updated_at": func.now(),
+                },
             )
-            .returning(AppConfig.value)
+            .returning(Configuration.value)
         )
         return int(await self.conn.scalar(statement))
 

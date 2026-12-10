@@ -363,7 +363,7 @@ with cookies; roles and owner-only access are enforced; errors, logs, request id
 - Packages: core list above (+ `google-auth` for 1b).
 - Env: `JWT_KEYS`, TTLs, `EMAIL_*`, `LOG_HASH_SALT`, `ADMIN_ORIGIN`.
 - Migration `0001_auth`: `users`, `user_roles`, `auth_identities`, `refresh_tokens`, `email_codes`, `profiles`,
-  `user_settings`, `user_consents`, `audit_logs`, `app_config`.
+  `user_settings`, `user_consents`, `audit_logs`, `app_config` (renamed `configuration` in `0006`).
 - External: an email provider for real codes — **needs the user (D-5)**. Dev prints codes to the console;
   staging needs the real one. SMTP sender built 2026-12-10 (`aiosmtplib`), so the provider only needs
   `SMTP_*` settings.
@@ -602,7 +602,7 @@ switch off, 404, log grep).
 **Goal.** Everything in the privacy page's "Saved to your account" group (sync_privacy.json storage `account`)
 has a server home, so a second phone or a reinstall gets it back.
 
-**Setup.** Migration `0006_personal`: `user_goals`, `favorite_exercises`, `user_meals`, `water_logs`,
+**Setup.** Migration `0007_personal`: `user_goals`, `favorite_exercises`, `user_meals`, `water_logs`,
 `body_measurements`, `progress_photos` (custom routines use `workout_plans`, which exists from phase 2).
 Answer **D-19** (free vs Premium limits). Pillow in the worker image.
 
@@ -632,7 +632,7 @@ way; premium checks per D-19.
 safety first, and can't run up an unbounded bill.
 
 **Setup.** **Needs the user: D-2** (provider, account, key, budget). Env `AI_*`, `COACH_*`. Package
-`sse-starlette`. Migration `0007_coach`: `coach_conversations`, `coach_messages`, `coach_usage_daily`.
+`sse-starlette`. Migration `0008_coach`: `coach_conversations`, `coach_messages`, `coach_usage_daily`.
 
 **Files.** `app/api/v1/ai_coach.py`, `app/clients/ai.py` (interface + `FakeAI` + the chosen provider),
 `app/services/coach/{guard,context,prompt,service}.py` (guard reads `coach.json` red_flag/safety patterns),
@@ -661,7 +661,7 @@ staging (output pasted).
 **Setup.** **D-3**. Today every notification is scheduled on the phone (`flutter_local_notifications`, PLAN.md
 milestone 6 "Notifications"), which already covers spec §25. Minimum (recommended): store preferences only.
 If server push is chosen: Firebase project + FCM service account, APNs key in Firebase (**needs the user**).
-Migration `0008_notifications`: `notification_preferences`, (+ `push_devices`, `notifications` if push).
+Migration `0009_notifications`: `notification_preferences`, (+ `push_devices`, `notifications` if push).
 
 **Files.** `app/api/v1/notifications.py`, `app/services/notifications.py`, (`app/clients/push.py`,
 `app/worker/jobs/push.py` if push).
@@ -687,7 +687,7 @@ status right (spec §26: "Do not simulate successful payments").
 with the Android Publisher API, Real-time developer notifications to a Pub/Sub topic with a push subscription to
 `/api/v1/webhooks/google-play`), App Store Connect (subscription group and products, an In-App Purchase key, App
 Store Server Notifications V2 URL `/api/v1/webhooks/app-store`). Env `PLAY_*`, `APPSTORE_*`. Migration
-`0009_subscriptions`: `subscriptions`, `subscription_events` (`subscription_products` exists from phase 2).
+`0010_subscriptions`: `subscriptions`, `subscription_events` (`subscription_products` exists from phase 2).
 
 **Files.** `app/api/v1/subscriptions.py`, `app/clients/{play_billing,app_store}.py`,
 `app/services/subscriptions.py` (entitlement state machine), `app/worker/jobs/subscriptions.py`
@@ -711,10 +711,15 @@ mock (pending.md #15). Admin: Subscriptions screen shows real rows (read-only).
 
 ## Phase 9 — Admin API (3–4 days)
 
+**Built early (user request 2026-12-10):** the Config screen's API, `GET /v1/admin/config` and `PATCH
+/v1/admin/config/{key}` (`app/api/v1/admin_config.py`, `MetaService`), on the `configuration` table (migration
+`0006_configuration`: `app_config` renamed, keys limited to `ConfigKey`), with the new `client_names` and
+`limits` keys (ARCHITECTURE §15). Phase 9 keeps it and adds the rest.
+
 **Goal.** Every `AdminApi` method has a real, role-checked, audited endpoint, so the admin switches from local
 data to the API.
 
-**Setup.** **D-14** (real upload limits). Migration `0010_admin`: `user_reports` (the other admin tables exist
+**Setup.** **D-14** (real upload limits). Migration `0011_admin`: `user_reports` (the other admin tables exist
 from phases 1–2). `ffmpeg` (for `ffprobe`) in the worker image.
 
 **Files.** `app/api/v1/admin.py` + `admin_{users,catalogue,mapping,anatomy,media,programs,foods,featured,reports,
@@ -754,7 +759,7 @@ items (no delete UI for muscles/programs, upload limits) get their real answers.
 **Goal.** A person can download everything the server holds about them and delete their account for real; the
 rules for keeping and deleting data are enforced by jobs.
 
-**Setup.** **D-9** (retention), **D-11** (grievance contact). Migration `0011_privacy`: `data_exports`,
+**Setup.** **D-9** (retention), **D-11** (grievance contact). Migration `0012_privacy`: `data_exports`,
 `deletion_log`. Private-bucket lifecycle rules (staging 1 day, exports 1 day).
 
 **Files.** `app/api/v1/privacy.py` (rest of it), `app/services/{export,account_deletion,retention}.py`,

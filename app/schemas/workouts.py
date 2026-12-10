@@ -14,6 +14,8 @@ from app.core.instants import Instant
 from app.core.messages import FieldError
 from app.schemas.catalogue import Key
 
+# Ceilings, also the database's CHECKs. The limits in force are `configuration` `limits.workout` (at or under
+# these; checked in WorkoutsService), so the admin can lower them without a deploy.
 MAX_KG = 1000
 MAX_REPS = 3600  # seconds for timed sets; an hour is a safe ceiling
 MAX_DURATION_S = 86_400

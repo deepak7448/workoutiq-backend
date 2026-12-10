@@ -5,7 +5,7 @@
 {% set footer_note = "If this wasn't you, reset your password now." %}
 {% block heading %}New sign-in{% endblock %}
 {% block intro %}
-<p style="margin:0 0 16px 0;">Your account was signed in on {{ client | client_name }} at {{ signed_in_at | utc_time }}.</p>
+<p style="margin:0 0 16px 0;">Your account was signed in on {{ client_name }} at {{ signed_in_at | utc_time }}.</p>
 <p style="margin:0 0 16px 0;">Your other device was signed out.</p>
 <p style="margin:0;">Not you? Reset your password from the sign-in screen.</p>
 {% endblock %}

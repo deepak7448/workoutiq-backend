@@ -5,7 +5,7 @@ Every non-2xx body is `{"error": {code, message_key, params, fields, details, re
 """
 
 import traceback
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import structlog
@@ -38,6 +38,7 @@ LIMIT_PARAMS = {"min_length": "min", "ge": "min", "gt": "min", "max_length": "ma
 # Raised by our validators through invalid_field(), so pydantic's error type is our key.
 CUSTOM_FIELD_KEYS = {
     FieldError.FIELD_REQUIRED,
+    FieldError.TOO_SMALL,
     FieldError.TOO_LARGE,
     FieldError.PASSWORD_TOO_SHORT,
     FieldError.PASSWORD_TOO_LONG,
@@ -92,9 +93,14 @@ class AppError(Exception):
         self.headers = dict(headers or {})
 
 
+def field_problem(key: FieldError, **params: Any) -> dict[str, Any]:
+    """One entry of a 422's `fields`, shaped as validation_error shapes pydantic's."""
+    return {"key": f"errors.{key}", "params": params}
+
+
 def field_error(field: str, key: FieldError, **params: Any) -> AppError:
     """A 422 for one field, for checks that need the database (so they can't live in the schema)."""
-    return AppError(ErrorCode.VALIDATION_FAILED, fields={field: {"key": f"errors.{key}", "params": params}})
+    return AppError(ErrorCode.VALIDATION_FAILED, fields={field: field_problem(key, **params)})
 
 
 def invalid_field(key: FieldError, **params: Any) -> PydanticCustomError:
@@ -156,6 +162,11 @@ def validation_error(request: Request, exc: RequestValidationError) -> AppError:
         return AppError(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
     if any(error["type"] == "json_invalid" for error in errors):
         return AppError(ErrorCode.BAD_REQUEST)
+    return AppError(ErrorCode.VALIDATION_FAILED, fields=fields_of(errors))
+
+
+def fields_of(errors: Sequence[Any], prefix: tuple[str, ...] = ()) -> FieldErrors:
+    """Pydantic's errors as our `fields`; `prefix` puts a value's errors under its name (`limits.…`)."""
     fields: FieldErrors = {}
     for error in errors:
         kind = error["type"]
@@ -167,8 +178,8 @@ def validation_error(request: Request, exc: RequestValidationError) -> AppError:
         # Our own keys carry their params already ({min} / {max}); pydantic's get renamed.
         ctx = error.get("ctx") or {}
         params = ctx if kind in CUSTOM_FIELD_KEYS else limit_params(ctx)
-        fields.setdefault(field_path(tuple(error["loc"])), {"key": f"errors.{key}", "params": params})
-    return AppError(ErrorCode.VALIDATION_FAILED, fields=fields)
+        fields.setdefault(field_path((*prefix, *error["loc"])), field_problem(key, **params))
+    return fields
 
 
 def install_error_handlers(app: FastAPI) -> None:

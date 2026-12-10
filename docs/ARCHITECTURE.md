@@ -166,7 +166,7 @@ workoutiq-backend/
       request_id.py        X-Request-ID in/out, bound to logs
       access_log.py        one structured line per request (no bodies)
       security_headers.py  HSTS, nosniff, frame-deny, CSP for JSON
-      maintenance.py  (+)  reads app_config (no blocking; just headers) — see §15
+      maintenance.py  (+)  reads configuration (no blocking; just headers) — see §15
     seed/             (+)  loader for fitzone-design/data/*.json (see DATA_MODEL.md §17)
     worker/           (+)  arq WorkerSettings, jobs/, cron
     main.py                create_app(): routers, middleware, exception handlers, lifespan
@@ -289,7 +289,7 @@ instead, make the key `(user_id, client)`: one line in the model and migration, 
   and replaced in place (`INSERT … ON CONFLICT (user_id) DO UPDATE`): new `family_id`, new `token_hash`, new
   `expires_at`, `revoked_at` NULL. If the old family was still live it goes on the Redis block with the reason
   `replaced`, so the other device's access token stops at once, and the owner gets a **"new sign-in" email**
-  (template `new_sign_in`, queued on arq; §10.1): which client (`mobile`/`admin`) and when, no IP
+  (template `new_sign_in`, queued on arq; §10.1): which client and when, no IP
   or location, and "Not you? Reset your password". Two sign-ins racing: the second waits and replaces the first
   (last one wins).
 - **Refresh rotation** (spec §27), one atomic `UPDATE … RETURNING` on the row, where `fam` = `family_id` and the
@@ -350,6 +350,11 @@ Roles come from the admin data, not the brief's shorter list: `user` (everyone),
   `admin`, `content_editor`, `support`.
 - Every admin endpoint declares `require_perm("exercises", "publish")` etc. The UI hiding a button is not security
   (admin `types.ts` header).
+- **Staff permissions only in an admin-site sign-in** (user decision 2026-12-10). The access token carries the
+  sign-in's client (`cli`: `mobile` | `admin`, from `refresh_tokens.client`, kept through refreshes), and
+  `require_perm` refuses with 403 `forbidden` unless it is `admin`. A staff account signed in on the phone is an
+  ordinary user there; a leaked phone token can't reach any admin route. An access token without `cli` (issued
+  before this rule) is 401, so the phone refreshes.
 - Extra rules from PLAN.md v0.9 / admin types: staff accounts can't be deleted; you can't suspend yourself;
   user delete needs the typed email; muscles are never deleted (their ids are the 3D contract).
 
@@ -472,12 +477,12 @@ needs different numbers. Starting values:
 | `POST /auth/register`, `/auth/password/forgot` | 5 / hour per IP, plus the code send limits in §6.1 "OTP codes" (60 s cool-down per email + purpose, 5 / hour per email, 20 / hour per IP) |
 | `POST /auth/verify-email`, `/auth/password/reset` | 20 / hour per IP, 10 / hour and 30 / day per email (phase 1: 5 / hour per IP would lock out a whole mobile-carrier NAT after a few typos; each code also dies after 5 wrong tries) |
 | Sync writes (workouts, sets, heart rate, imports, activity) | 120 / min per user (a big backlog after a long offline trip still fits) |
-| Workout writes (C1 + C2) | 50 per user in any 24 h (user decision 2026-12-10; moving window). A backlog over the cap waits for Retry-After (up to a day) |
-| Health uploads (C6 + C9 + `POST /v1/activity/sync`) | 500 per user in any 24 h (`health_day`; decided 2026-12-10, far above a first 30-day import). Counted in the service, only once the upload is valid and allowed (an activity sync: once per call, after the switch check, and only when it stores or deletes something), so a 422 or an all-rejected sync never uses it up |
-| New activity sessions | 1,000 per user in any 24 h (`activity_sessions_day`; user decision 2026-12-10). Counts only newly inserted sessions (updates are free), with the `limits` cost of that sync, checked before commit: over it → 429 + `Retry-After` and that sync stores nothing. A first multi-year import fills in over a few days |
+| Workout writes (C1 + C2) | `limits.daily.workouts` (default 50; §15) per user in any 24 h (user decision 2026-12-10; moving window). A backlog over the cap waits for Retry-After (up to a day) |
+| Health uploads (C6 + C9 + `POST /v1/activity/sync`) | `limits.daily.health_uploads` (default 500; §15) per user in any 24 h (`health_day`; decided 2026-12-10, far above a first 30-day import). Counted in the service, only once the upload is valid and allowed (an activity sync: once per call, after the switch check, and only when it stores or deletes something), so a 422 or an all-rejected sync never uses it up |
+| New activity sessions | `limits.daily.new_activity_sessions` (default 1,000; §15) per user in any 24 h (`activity_sessions_day`; user decision 2026-12-10). Counts only newly inserted sessions (updates are free), with the `limits` cost of that sync, checked before commit: over it → 429 + `Retry-After` and that sync stores nothing. A first multi-year import fills in over a few days |
 | Coach | 10 / min per user + daily cap (D-2) |
 | Other reads | 300 / min per user |
-| Admin | 120 / min per staff member; uploads 20 / hour |
+| Admin | 120 / min per staff member (`admin`); uploads 20 / hour |
 
 Response: `429` with `Retry-After` and error code `rate_limited`. The phone treats 429 as "retry later" (contract).
 Keys are `rlw:{bucket}:{who}`; the old limiter's `rl:*` sorted sets are simply ignored (they expire on their own).
@@ -521,7 +526,9 @@ Jobs:
   Certificates are always verified.
 - **Templates:** Jinja2 files in `app/templates/email/`: `base.html` / `base.txt` plus an `.html` and a `.txt`
   per email (`verify_email`, `reset_password`, `new_sign_in`, `account_exists`). HTML is autoescaped and a
-  missing param fails the send (`StrictUndefined`). Rendered once per send; console prints the text part, SMTP
+  missing param fails the send (`StrictUndefined`). The client's name in `new_sign_in` ("the app", "the admin
+  site") is the `client_names` setting (§15, editable in the admin), resolved by the API when it queues the
+  email and passed as the `client_name` param, so the email worker still needs no database. Rendered once per send; console prints the text part, SMTP
   sends `multipart/alternative` (stdlib `email.message.EmailMessage`). Previews: `docs/email-previews/`
   (`make email-previews`; a test keeps them current). A Hindi copy would be `<name>.hi.html` / `.hi.txt`.
 - **Look:** Look B light tokens with a dark-mode block (`prefers-color-scheme` + Outlook `[data-ogsc]`/`[data-ogsb]`);
@@ -648,10 +655,51 @@ Status codes: 400 malformed JSON · 401 · 403 · 404 · 405 · 409 · 413 · 41
 
 ## 15. App config and maintenance
 
-`app_config` (admin Config screen: `coach_enabled`, `form_check_enabled`, `maintenance_message`,
-`min_app_version`) is served to the phone by `GET /v1/meta/app-config` (no auth, cached 60 s). The phone decides
-what to show. The server itself enforces only `coach_enabled` (coach endpoints return 503 `coach_disabled`).
-There is no server-side "maintenance mode" that blocks requests — not asked for by the sources.
+The `configuration` table (DATA_MODEL §14; admin Config screen, API.md §19 `config.*`) holds settings the admin
+changes without a deploy. `coach_enabled`, `form_check_enabled`, `maintenance_message`, `min_app_version`,
+`grievance_contact` and `limits.workout` are served to the phone by `GET /v1/meta/app-config` (no auth, cached
+60 s). The phone decides what to show. The server itself enforces `coach_enabled` (coach endpoints return 503
+`coach_disabled`) and the `limits`. There is no server-side "maintenance mode" that blocks requests — not asked
+for by the sources.
+
+- **Reading.** `ConfigCache` (`app/services/meta.py`, one per API process) reads every row at most once a minute
+  and keeps the values checked and typed; requests don't touch the database for them. An admin change applies
+  at once in the process that saved it and within 60 s in the others.
+- **Limits.** `limits.workout` (heaviest set, most reps or seconds, longest workout / import / activity
+  session, most exercises, most sets per exercise) and `limits.daily` (workout writes, health uploads, new
+  activity sessions per person per 24 h; §9; ceilings 2× the defaults, user decision 2026-12-10). Each value
+  can only be set inside `limits_ranges` in
+  `admin_demo.json`; a workout range's ceiling may not pass the upload schema's bound (the database CHECKs hold
+  the same numbers; startup refuses a range over it). The upload schemas keep the ceilings, so parsing stays
+  bounded; the services check the configured value and answer the same 422 `validation_failed` with the same
+  `fields` paths (`exercises[0].sets[3].kg`, `{max}` = the configured value). Activity sessions keep their
+  per-row `out_of_range`.
+- **Ranges** (`admin_demo.json limits_ranges`; the admin shows the same numbers):
+
+  | Limit | Floor | Ceiling | Default |
+  |---|---|---|---|
+  | `workout.max_kg` | 100 | 1000 | 1000 |
+  | `workout.max_reps` | 600 | 3600 | 3600 |
+  | `workout.max_duration_s` | 3600 | 86400 | 86400 |
+  | `workout.max_exercises` | 10 | 60 | 60 |
+  | `workout.max_sets_per_exercise` | 10 | 100 | 100 |
+  | `daily.workouts` | 10 | 100 | 50 |
+  | `daily.health_uploads` | 50 | 1000 | 500 |
+  | `daily.new_activity_sessions` | 100 | 2000 | 1000 |
+- **Text rules** (security review 2026-12-10): `min_app_version` matches `min_app_version_pattern`
+  (`^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`, matched with `re.ASCII`); `maintenance_message` refuses what
+  `maintenance_message_forbidden_pattern` matches (`[\x00-\x09\x0b-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069]`:
+  C0 controls but the newline, so tab and CR too, DEL, C1 controls, bidi overrides and U+2028/2029); line
+  breaks stay; `client_names` values are stripped first (a name of spaces is refused, the stripped value is
+  stored) and then
+  match `client_name_pattern` (`^[\p{L}\p{M}\p{N} ()'’-]+$`: letters, combining marks,
+  digits, space and `( ) ' ’ -`; no `.`, `/`, `:`, `@`, so no URLs, domains or addresses, and no format or
+  separator characters). The server reads it with the `regex` package and the admin with `RegExp(…, "u")`,
+  which treat `\p{…}` the same; the standard `re` has no `\p`.
+- **Lowering a workout limit is risky.** The phone saves workouts offline and syncs them later; one saved under
+  the old limit is refused with 422 once the limit is lower, and the phone keeps it as failed. The phone should
+  read `limits.workout` and check before saving, and the admin should only lower a limit with care (raising is
+  safe).
 
 ---
 

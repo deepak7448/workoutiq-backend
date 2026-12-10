@@ -22,7 +22,7 @@ rest is plan.** Date: 2026-12-10. Tables are in [DATA_MODEL.md](DATA_MODEL.md); 
 | P | public, no sign-in |
 | U | signed-in person (phone: `Authorization: Bearer <access>`; admin: cookie). Private data is the caller's own only; another person's id → 404 |
 | U★ | signed in **and** Premium (spec §26), else 403 `premium_required` |
-| S `area.action` | staff, checked against `admin_demo.json roles.matrix` (`admin`, `content_editor`, `support`), else 403 `forbidden`. Cookie + `X-CSRF-Token` on writes |
+| S `area.action` | staff, checked against `admin_demo.json roles.matrix` (`admin`, `content_editor`, `support`), else 403 `forbidden`. Only in a sign-in made on the admin site: a staff account signed in on the phone gets 403 `forbidden` on every admin route and is an ordinary user there (user decision 2026-12-10; ARCHITECTURE §6.4). Cookie + `X-CSRF-Token` on writes |
 | W | store webhook, verified by signature, no user |
 
 **Headers.**
@@ -600,7 +600,7 @@ settings, devices, sync state) are not on the server, so the phone's own export 
 
 | Method | Path | Auth | Response |
 |---|---|---|---|
-| GET | `/v1/meta/app-config` | P | `{coach_enabled, form_check_enabled, maintenance_message, min_app_version, grievance_contact}` (`Cache-Control: public, max-age=60`; defaults from `admin_demo.json app_config` until the admin saves a value; `grievance_contact` null until D-11) |
+| GET | `/v1/meta/app-config` | P | `AppConfig` (§20; `Cache-Control: public, max-age=60`; the `configuration` table, defaults from `admin_demo.json app_config` until the admin saves a value; `grievance_contact` null until D-11). **Phone:** check a workout against `limits.workout` before saving it; a workout over a limit lowered later is refused with 422 at sync (ARCHITECTURE §15) |
 | GET | `/v1/meta/catalog` | P | §6 |
 | GET | `/healthz`, `/readyz` | P | ok / per-dependency ok |
 
@@ -669,8 +669,8 @@ and return `total`. 409 `conflict` carries `details` for locked deletes and over
 | `reports.setStatus` | PATCH `/v1/admin/reports/{id}/status` `{status, note}` (resolve needs a note) | `reports.edit` |
 | `reports.saveNote` | PUT `/v1/admin/reports/{id}/note` | `reports.edit` |
 | `subscriptions.get` | GET `/v1/admin/subscriptions` (plans, premium programs, subscribers — read only; no refunds from the admin) | `subscriptions.view` |
-| `config.get` | GET `/v1/admin/config` | `config.view` |
-| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` (`coach_enabled`, `form_check_enabled`, `maintenance_message` ≤160, `min_app_version` x.y.z) | `config.edit` |
+| `config.get` | GET `/v1/admin/config` → `AdminConfig` (§20): the editable values in force (read fresh) and the rules the form checks | `config.view` |
+| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`; `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only), `grievance_contact` (D-11) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
 
 Response shapes are the TypeScript types in `workoutiq-admin/src/shared/types/admin.ts` and `api/types.ts`
 (`AdminExercise`, `ModelState`, `MediaRow`, `ReportView`, `DashboardData`, …). A contract test compares the
@@ -688,6 +688,24 @@ Me            {id, email, email_verified, role: user|admin|content_editor|suppor
                (phase 1: plan is always free until phase 8; goals is null until PUT /v1/me/goals)
 Profile       {full_name, date_of_birth, height_cm, sex_for_formulas, anatomical_model, units}
 Settings      {theme, language, hr_to_account, activity_to_account}
+AppConfig     {coach_enabled, form_check_enabled, maintenance_message, min_app_version, grievance_contact|null,
+               limits: PublicLimits}   (GET /v1/meta/app-config; the daily caps and client_names stay server-side)
+PublicLimits  {workout: WorkoutLimits}
+WorkoutLimits {max_kg, max_reps, max_duration_s, max_exercises, max_sets_per_exercise}   (all integers; reps
+               or seconds for a timed set; max_duration_s also bounds imports and activity sessions)
+Limits        {workout: WorkoutLimits, daily: DailyLimits}
+DailyLimits   {workouts, health_uploads, new_activity_sessions}   (per person in any 24 h)
+ClientNames   {mobile, admin}   (what the "new sign-in" email calls each client)
+AdminConfig   {values: ConfigValues, limits_ranges: {workout: {max_kg: Range, …}, daily: {workouts: Range, …}},
+               maintenance_message_max_chars, maintenance_message_forbidden_pattern, client_name_max_chars,
+               client_name_pattern, min_app_version_pattern}
+               (GET /v1/admin/config and the PATCH answer; the rules come from admin_demo.json app_config.
+               Read both patterns with `new RegExp(pattern, "u")`; client_name_pattern uses \p{…}, and a message
+               matching maintenance_message_forbidden_pattern anywhere is refused; client names are trimmed first)
+ConfigValues  {coach_enabled, form_check_enabled, maintenance_message, min_app_version, client_names: ClientNames,
+               limits: Limits}
+Range         {min, max}
+ConfigUpdate  {value}   (PATCH /v1/admin/config/{key} body: the key's whole value)
 Workout       {id (server uuid), client_uuid, local_id, routine_id, name, started_at, duration_s, notes,
                exercises: [{exercise_id, sets: [Set]}], heart_rate: HeartRateSummary|null, received_at}
                (started_at keeps the offset the phone sent; +00:00 comes back as Z. heart_rate is the C6 summary

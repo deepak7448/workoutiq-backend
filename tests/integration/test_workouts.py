@@ -14,6 +14,7 @@ import time_machine
 from sqlalchemy import func, select
 
 from app.models.catalogue import Exercise
+from app.models.configuration import ConfigKey
 from app.models.workouts import ProgressRecord, UserWorkout, WorkoutSet
 from app.services import rate_limit
 from app.worker.jobs.progress import ProgressRebuildFailed, refresh_progress_records
@@ -24,6 +25,7 @@ from tests.helpers import (
     flat_sets,
     put_sets,
     put_workout,
+    save_config,
     signed_in,
     values,
     workout_body,
@@ -301,6 +303,96 @@ async def test_started_at_up_to_a_day_ahead_is_accepted(catalog_api: Api) -> Non
 
     assert ok.status_code == 201
     assert "started_at" in refused.json()["error"]["fields"]
+
+
+async def save_workout_limits(api: Api, **limits: int) -> None:
+    await save_config(api, ConfigKey.LIMITS, {"workout": limits})
+
+
+async def test_a_lowered_kg_limit_refuses_a_heavier_set_and_a_raised_one_accepts_it(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    body = with_set(kg=700)
+
+    await save_workout_limits(catalog_api, max_kg=600)
+    refused = await put_workout(catalog_api.client, headers, body)
+    refused_sets = await put_sets(catalog_api.client, headers, body)
+    await save_workout_limits(catalog_api, max_kg=800)
+    accepted = await put_workout(catalog_api.client, headers, body)
+
+    assert refused.status_code == 422
+    assert refused.json()["error"]["fields"] == {
+        f"{SET_PATH}.kg": {"key": "errors.too_large", "params": {"max": 600}}
+    }
+    assert refused_sets.status_code == 422  # no workout yet, but the sets are checked first
+    assert accepted.status_code == 201, accepted.text
+
+
+@pytest.mark.parametrize(
+    ("limits", "changes", "path", "key"),
+    [
+        ({"max_reps": 600}, {"reps": 601}, f"{SET_PATH}.reps", "too_large"),
+        ({"max_reps": 600}, {"auto_reps": 601}, f"{SET_PATH}.auto_reps", "too_large"),
+        ({"max_duration_s": 3600}, {"duration_s": 3601}, "duration_s", "too_large"),
+    ],
+)
+async def test_lowered_limits_give_the_schema_errors(
+    catalog_api: Api, limits: dict[str, int], changes: dict[str, Any], path: str, key: str
+) -> None:
+    headers = await signed_in(catalog_api)
+    body = workout_body(**changes) if "duration_s" in changes else with_set(**changes)
+    await save_workout_limits(catalog_api, **limits)
+
+    response = await put_workout(catalog_api.client, headers, body)
+
+    assert response.status_code == 422
+    [limit] = limits.values()
+    assert response.json()["error"]["fields"] == {path: {"key": f"errors.{key}", "params": {"max": limit}}}
+
+
+async def test_lowered_size_limits_hold_for_both_uploads(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    keys = await exercise_keys(catalog_api, 11)
+    template = workout_body()["exercises"][0]["sets"][0]
+
+    def exercise(key: str, sets: int) -> dict[str, Any]:
+        return {"exercise_id": key, "sets": [{**template, "client_uuid": uid()} for _ in range(sets)]}
+
+    body = workout_body(exercises=[exercise(key, 10) for key in keys[:10]])
+    await save_workout_limits(catalog_api, max_exercises=10, max_sets_per_exercise=10)
+
+    biggest = await put_workout(catalog_api.client, headers, body)
+    eleven_exercises = await put_workout(
+        catalog_api.client, headers, body | {"exercises": [*body["exercises"], exercise(keys[10], 0)]}
+    )
+    eleven_sets = await put_workout(
+        catalog_api.client, headers, body | {"exercises": [exercise(keys[0], 11)]}
+    )
+    an_11th_set_by_c2 = await catalog_api.client.put(
+        f"/api/v1/workouts/{body['client_uuid']}/sets",
+        headers=headers,
+        json=[*flat_sets(body), {**template, "client_uuid": uid(), "exercise_id": keys[0]}],
+    )
+
+    assert biggest.status_code == 201, biggest.text
+    over = {"key": "errors.field_invalid", "params": {"max": 10}}
+    assert eleven_exercises.json()["error"]["fields"] == {"exercises": over}
+    assert eleven_sets.json()["error"]["fields"] == {"exercises[0].sets": over}
+    assert list(an_11th_set_by_c2.json()["error"]["fields"]) == ["[100]"]
+
+
+async def test_a_lowered_daily_workout_cap_is_enforced(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    await save_config(catalog_api, ConfigKey.LIMITS, {"daily": {"workouts": 10}})
+    user_id = await my_id(catalog_api, headers)
+    for _ in range(9):
+        await rate_limit.retry_after(catalog_api.app.state.redis, f"sync_day:{user_id}", 10, 24 * 3600)
+    body = workout_body()
+
+    tenth = await put_workout(catalog_api.client, headers, body)
+    eleventh = await put_sets(catalog_api.client, headers, body)
+
+    assert tenth.status_code == 201
+    assert eleventh.status_code == 429
 
 
 async def exercise_keys(api: Api, how_many: int) -> list[str]:

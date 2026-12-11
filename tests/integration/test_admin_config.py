@@ -42,6 +42,7 @@ NEW_VALUES: list[tuple[str, Any]] = [
     ("image_sizes", {"photo_max_side": 1024, "thumb_side": 300, "avatar_side": 256, "webp_quality": 70}),
     ("plans", {"free_routines": 5, "free_progress_ranges": ["week", "month", "year"]}),
     ("uploads", {"photo_max_mb": 5, "max_photos_total": 500}),
+    ("sandbox_purchase_accounts", ["7f6c8a5e-2a0e-4d55-9f1e-2c9f8b1d3e4a"]),
 ]
 
 
@@ -193,6 +194,32 @@ async def test_free_progress_ranges_must_be_known_and_distinct(api: Api, ranges:
         ["plans.free_progress_ranges[1]"],
         ["plans.free_progress_ranges[0]"],
     )
+
+
+@pytest.mark.parametrize(
+    ("accounts", "path"),
+    [
+        pytest.param(
+            ["7F6C8A5E-2A0E-4D55-9F1E-2C9F8B1D3E4A"], "sandbox_purchase_accounts[0]", id="upper case"
+        ),
+        pytest.param(["someone@example.com"], "sandbox_purchase_accounts[0]", id="not a user id"),
+        pytest.param(
+            ["7f6c8a5e-2a0e-4d55-9f1e-2c9f8b1d3e4a"] * 2, "sandbox_purchase_accounts", id="repeated"
+        ),
+        pytest.param(
+            [f"00000000-0000-0000-0000-{n:012d}" for n in range(51)], "sandbox_purchase_accounts", id="51"
+        ),
+    ],
+)
+async def test_sandbox_accounts_are_a_short_list_of_user_ids(
+    api: Api, accounts: list[str], path: str
+) -> None:
+    headers = await staff_headers(api)
+
+    response = await patch(api, headers, "sandbox_purchase_accounts", accounts)
+
+    assert response.status_code == 422
+    assert list(response.json()["error"]["fields"]) == [path]
 
 
 @pytest.mark.parametrize("key", ["catalog_version", "grievance_contact", "nope"])

@@ -32,7 +32,17 @@ daily caps, image sizes, client names) stay private.
 | `plans.free_progress_ranges` | `["week", "month"]` | a list of `week` / `month` / `year`, at least one, no repeats | `FREE_ANALYTICS_WEEKS` (then `plans.free_analytics_weeks`) | user decision 2026-12-10, D-19: the `/v1/progress` ranges the free plan gets; public |
 | `uploads.photo_max_mb` | 10 | 1–10 (D-14 ceiling) | `MAX_PHOTO_BYTES` as the only check | product size; `MAX_PHOTO_BYTES` stays the hard ceiling in the schema and the worker; public |
 | `uploads.max_photos_total` | 1000 | 100–2000 | new (user decision 2026-12-10) | progress photos kept per person (422 `photo_limit_reached`); avatars don't count; public |
+| `coach.daily_messages` | 30 | 1–100 | new (DECISIONS D-2, 2026-12-11) | model answers per Premium person per UTC day (429 `coach_daily_limit`); fixed safety replies don't count |
+| `coach.fixed_replies_per_day` | 50 | 10–200 | new (user decision D, 2026-12-11) | fixed replies (self_harm, red_flag, safety) stored per person per UTC day; past it they still stream but aren't saved. Fixed replies have no per-minute limit (never 429), so this is their only bound |
+| `coach.max_output_tokens` | 800 | 200–2000 | new (D-2) | the longest answer (the provider's `max_tokens`) |
+| `coach.monthly_budget_inr` | 5000 | 100–50,000 | new (D-2) | everyone's coach spend per UTC month; at it, 503 `coach_quota_reached` |
+| `coach.price_per_mtok_in_inr`, `coach.price_per_mtok_out_inr` | 60 / 80 (**placeholders: set them from the provider's price list for `AI_MODEL`**) | 1–5000 | new (user request 2026-12-11) | rupees per million input / output tokens; each answer's cost (saved in `coach_usage_daily.cost_inr` and `coach_spend_monthly` at the prices of the day) counts against the budget |
+| `sandbox_purchase_accounts` | `[]` | user ids (lowercase, hyphens), at most `sandbox_purchase_accounts_max` 50, no repeats | new (user decision 2026-12-11) | on the live server (ENV=prod) only these accounts get Premium from a store test (sandbox) purchase, e.g. the App Review account; dev and staging: everyone. A bad saved value counts for no one. Server-only |
 | `coach_enabled`, `form_check_enabled`, `maintenance_message`, `min_app_version`, `client_names` | see DATA_MODEL §14 | rules in `CONFIG_RULES` | config since phase 1–3 | product |
+
+The `coach` ranges are proposals (the ceilings bound what a misused admin session could spend: 100 answers a day,
+2,000 tokens each, ₹50,000 a month); the user set the three defaults (D-2). The coach settings are server-only:
+the phone reads its own count and cap from `GET /v1/ai-coach/usage`.
 
 The ranges marked here for `new_meals`, `plans.free_routines` and `uploads.photo_max_mb`'s floor are proposals (the
 user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "Ask the user" below.
@@ -46,7 +56,11 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `admin_limit` | `app/api/deps.py` | code | rate limit protecting the server (120/min) |
 | `personal_reads` | `app/api/deps.py` | code | rate limit protecting the server (300/min) |
 | `photo_limit` | `app/api/deps.py` | code | rate limit protecting storage (20 upload starts/h) |
+| `PURCHASE_CHECKS_PER_HOUR` | `app/api/deps.py` | code | rate limit protecting the stores' API quotas: 30 purchase checks/h per person (verify counts one, restore one per distinct proof) |
+| `purchase_limit` | `app/api/deps.py` | code | the verify route's use of `PURCHASE_CHECKS_PER_HOUR` (window 1 h) |
+| `REFUSED_WEBHOOKS_PER_MIN` | `app/api/deps.py` | code | security: 60 refused (401) store webhook calls/min per IP; then Google's hook answers 429 only to refused calls (a genuine push is never refused: shared addresses), Apple's to every call from that address |
 | `REPLAY_TTL_S` | `app/api/idempotency.py` | code | idempotency protocol (ARCHITECTURE §8) |
+| `CLAIM_TTL_S` | `app/api/idempotency.py` | code | idempotency protocol: a coach chat's key while its answer runs (5 min, longer than two tries of the AI client's 60 s timeout); a server dying mid-answer frees the key by then |
 | `LOCK_TIMEOUT_S` | `app/api/idempotency.py` | code | idempotency protocol |
 | `WAIT_S` | `app/api/idempotency.py` | code | idempotency protocol |
 | `MAX_JSON_BODY_BYTES` | `app/api/v1/__init__.py` | code | request size bound (413) |
@@ -75,6 +89,12 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `CACHE_TTL_S` | `app/services/catalogue.py` | code | infrastructure: response cache lifetime |
 | `SNIFF_BYTES` | `app/services/file_checks.py` | code | upload pipeline: how much libmagic reads |
 | `MAX_PIXELS` | `app/services/file_checks.py` | code | security: decompression-bomb limit |
+| `HISTORY_MESSAGES` | `app/services/coach/service.py` | code (ask) | earlier model messages sent with a follow-up (6 = 3 questions and answers); it bounds each answer's input tokens, i.e. the cost |
+| `MAX_CONTENT_CHARS` | `app/services/coach/service.py` | code | DB CHECK on `coach_messages.content` |
+| `TITLE_CHARS` | `app/services/coach/service.py` | code | DB CHECK on `coach_conversations.title` |
+| `TOKENS_PER_PRICE` | `app/services/coach/service.py` | code | unit (prices are per million tokens) |
+| `CONTEXT_WINDOW` | `app/services/coach/context.py` | code | ARCHITECTURE §16: the coach's context covers the last 4 weeks |
+| `CHAT_PER_MINUTE` | `app/services/coach/service.py` | code | rate limit protecting the server and the AI bill (10 model answers / min, ARCHITECTURE §9); applied after the fixed-reply check so an emergency reply is never 429 |
 | `MAX_PADDING_BYTES` | `app/services/file_checks.py` | code | security: trailing-data check |
 | `EXIF_IFDS` | `app/services/file_checks.py` | code | format constant (EXIF tag numbers) |
 | `EXIF_XP_TAGS` | `app/services/file_checks.py` | code | format constant (Windows XP* tag numbers, UTF-16 text) |
@@ -97,6 +117,13 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `REVISION_TTL_S` | `app/services/progress.py` | code | infrastructure: Redis key lifetime |
 | `DAY_S` | `app/services/rate_limit.py` | code | unit (seconds in a day) |
 | `SEVERITY` | `app/services/recovery.py` | code | ordering of statuses, not a tunable |
+| `PLAY_REVOKED` | `app/services/subscriptions.py` | code | protocol: Google's SUBSCRIPTION_REVOKED notification type |
+| `PLAY_SUBSCRIPTION_PRODUCT` | `app/services/subscriptions.py` | code | protocol: Google's product type for a subscription (voided purchases) |
+| `RECHECK_AHEAD` | `app/services/subscriptions.py` | code | infrastructure: the hourly reconcile asks the App Store again about rows whose period ends within a day; the store, not us, decides access |
+| `RECHECK_BEHIND` | `app/services/subscriptions.py` | code | infrastructure: … or ended within the last 60 days (Apple's billing retry) |
+| `RECHECK_EVERY` | `app/services/subscriptions.py` | code | infrastructure: … and weren't checked in the last hour |
+| `RECHECK_BATCH` | `app/services/subscriptions.py` | code | infrastructure: 50 rows a run, so a run (≤10 s per store call) ends within the job's 10 min timeout (`RECONCILE_TIMEOUT_S`, app/worker/main.py) |
+| `LAPSED_AFTER` | `app/services/subscriptions.py` | code | infrastructure: a Google row this long past its period with no notification is labelled expired (its access already ended with the period) |
 | `PUT_LINK_TTL_S` | `app/services/uploads.py` | code | security: presigned PUT lifetime |
 | `UPLOAD_TTL` | `app/services/uploads.py` | code | security: how long an upload may wait for its PUT |
 | `LAST_ACTIVE_EVERY` | `app/services/users.py` | code | infrastructure: write throttle for `last_active_at` |
@@ -106,7 +133,8 @@ Rate limits written inline as `rate_limit(bucket, limit, window_s)` arguments ar
 not a product choice). The guard test doesn't read call arguments, so every one is stated here: `catalogue`
 300/min (every catalogue router), `public` 300/min (`/v1/meta/*`), `me` 300/min, `reads` 300/min,
 `activity` / `heart_rate` / `imports` / `workouts` reads 300/min each, `sync` 120/min, `admin` 120/min,
-`photos` 20/h (upload starts, photos and avatar together), `password_change` 5/min, and `sync_day`
+`photos` 20/h (upload starts, photos and avatar together), `purchases` 30/h (subscription verify one, restore one per
+distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks), `public` 300/min also on `/v1/subscriptions/plans`, `coach` 10/min (model answers; fixed replies have no per-minute limit, only `coach.fixed_replies_per_day`), `password_change` 5/min, and `sync_day`
 (`limits.daily.workouts`, the configured cap). A new `rate_limit(...)` call adds its numbers to this list.
 
 ## Code constants elsewhere in `app/` (audited, not under the guard)
@@ -115,6 +143,9 @@ not a product choice). The guard test doesn't read call arguments, so every one 
 |---|---|---|
 | `MAX_KG`, `MAX_REPS`, `MAX_DURATION_S`, `MAX_EXERCISES`, `MAX_SETS_PER_EXERCISE`, `MAX_FUTURE`, `MAX_FLAT_SETS` | `app/schemas/workouts.py` | parsing ceilings = DB CHECKs; the product limits are `limits.workout` |
 | `DAY_MAX`, `GOAL_MAX`, `MAX_SENT_VALUE`, `MAX_DAYS`, `MAX_SESSIONS`, `MAX_GRANTED_TYPES`, `MAX_FUTURE_DAYS`, `UNITS` | `app/schemas/activity.py` | plausibility and parsing bounds (above any real day, below a bug); DB CHECKs |
+| `MAX_PURCHASE_TOKEN`, `MAX_SIGNED_TRANSACTION`, `MAX_RESTORE` | `app/schemas/subscriptions.py` | parsing bounds: a Play token is a few hundred characters, a StoreKit 2 JWS a few KB; 20 proofs a restore |
+| `TIMEOUT_S` | `app/clients/play_billing.py` | infrastructure: Google API and key fetch timeout (10 s) |
+| `RECONCILE_TIMEOUT_S` | `app/worker/main.py` | infrastructure: the hourly reconcile's arq timeout (600 s; 50 rows at ≤10 s each) |
 | `MAX_PHOTO_BYTES`, `MB` | `app/schemas/uploads.py` | hard ceiling (D-14); `uploads.photo_max_mb` lowers it |
 | `PASSWORD_MIN`, `PASSWORD_MAX` | `app/schemas/auth.py` | security; the minimum matches the app |
 | `ADULT_AGE` | `app/schemas/me.py` | legal (18+) |
@@ -126,6 +157,8 @@ not a product choice). The guard test doesn't read call arguments, so every one 
 | `MIN_SECRET_BYTES` | `app/core/config.py` | security |
 | `MAX_APP_VERSION_CHARS` | `app/middleware/access_log.py` | log bound |
 | `CHECK_TIMEOUT_S` | `app/main.py` | readiness probe |
+| `TIMEOUT_S`, `MAX_RETRIES` | `app/clients/ai.py` | infrastructure: the AI provider's timeout (60 s) and one retry before the first token |
+| `MAX_MESSAGE_CHARS` | `app/schemas/coach.py` | parsing bound (API.md §13: ≤ 1000 characters) |
 | `SETS_PER_STATEMENT` | `app/repositories/workouts.py` | Postgres bind-parameter limit |
 | `SEARCH_MIN_SIMILARITY`, `SIMILAR_EXERCISES` | `app/repositories/catalogue.py` | code (ask): search tuning and how many similar exercises are shown |
 | `EMAIL_MAX_TRIES`, `RETRY_DELAY_S` | `app/worker/main.py` | infrastructure (retries) |
@@ -144,5 +177,8 @@ them into the table would let the server drift from the phone.
   numbers. Config only works if the phone reads them from `/v1/meta/app-config`; until then, code keeps parity.
 - `SIMILAR_EXERCISES` (6) and `SEARCH_MIN_SIMILARITY` (0.4): product tuning of catalogue answers that are cached
   for an hour per catalogue version; config would also need the cache key to follow the setting.
+- `HISTORY_MESSAGES` (6): how much of a conversation the coach remembers is a product choice, but it is also the
+  main lever on input tokens (cost). Kept in code.
+- The proposed `coach` ranges (above), and the two token prices: placeholders until you set them.
 - The proposed ranges for `limits.daily.new_meals` (40–400), `plans.free_routines` (1–20) and the
   `uploads.photo_max_mb` floor (1).

@@ -11,7 +11,7 @@ from app.models.catalogue import Exercise
 from app.seed.load import load_catalogue
 from app.seed.read import SeedData
 from tests.conftest import Api
-from tests.helpers import bearer, error_code, sign_up
+from tests.helpers import bearer, error_code, premium_plan, sign_up
 
 pytestmark = pytest.mark.integration
 
@@ -362,7 +362,7 @@ async def test_a_premium_body_needs_premium_even_with_an_etag(catalog_api: Api) 
 async def test_a_premium_body_is_never_shared_cached(
     catalog_api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("app.services.users.plan_of", lambda user: "premium")
+    monkeypatch.setattr("app.services.users.plan_of", premium_plan)
     tokens = (await sign_up(catalog_api, "asha@example.com"))["tokens"]
 
     response = await catalog_api.client.get("/api/v1/programs/ppl_6day", headers=bearer(tokens))

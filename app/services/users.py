@@ -11,7 +11,7 @@ from app.core.messages import ErrorCode, FieldError
 from app.core.permissions import Role, StaffRole
 from app.core.security import hash_password
 from app.models.auth import User
-from app.repositories import activity, catalogue, heart_rate, users
+from app.repositories import activity, catalogue, heart_rate, subscriptions, users
 from app.schemas.me import (
     ACTIVITY_NOTICE_VERSION,
     HEART_RATE_NOTICE_VERSION,
@@ -28,6 +28,7 @@ from app.schemas.me import (
     UserStatus,
 )
 from app.services import audit
+from app.services.meta import MetaService
 
 Plan = Literal["free", "premium"]
 # Each "Save … to your account" switch: its consent kind, notice version, and what turning it off deletes
@@ -41,13 +42,16 @@ SWITCHES: dict[str, tuple[str, str, Callable[[AsyncSession, uuid.UUID], Awaitabl
 LAST_ACTIVE_EVERY = timedelta(hours=1)
 
 
-def plan_of(user: User) -> Plan:
-    # The one plan check. Subscriptions arrive in phase 8; until then everyone is on the free plan.
-    return "free"
+async def plan_of(meta: MetaService, user_id: uuid.UUID) -> Plan:
+    """The one plan check: Premium only while a store-confirmed subscription gives access (DATA_MODEL §13).
+    Read fresh on every check, so a refund or a renewal applies on the next request. `meta` brings the
+    request's session and the sandbox rule (ConfigKey.SANDBOX_PURCHASE_ACCOUNTS)."""
+    sandbox_counts = await meta.sandbox_purchases_count_for(user_id)
+    return "premium" if await subscriptions.has_access(meta.session, user_id, sandbox_counts) else "free"
 
 
-def require_premium(user: User) -> None:
-    if plan_of(user) != "premium":
+async def require_premium(meta: MetaService, user_id: uuid.UUID) -> None:
+    if await plan_of(meta, user_id) != "premium":
         raise AppError(ErrorCode.PREMIUM_REQUIRED)
 
 
@@ -61,9 +65,10 @@ PHOTO_LINK_TTL_S = 300
 
 
 class UsersService:
-    def __init__(self, session: AsyncSession, storage: Storage) -> None:
+    def __init__(self, session: AsyncSession, storage: Storage, meta: MetaService) -> None:
         self.session = session
         self.storage = storage
+        self.meta = meta
 
     async def load(self, user_id: uuid.UUID) -> User:
         user = await users.get_with_profile(self.session, user_id)
@@ -78,7 +83,7 @@ class UsersService:
             email=user.email,
             email_verified=user.email_verified_at is not None,
             role=role_of(user),
-            plan=plan_of(user),
+            plan=await plan_of(self.meta, user.id),
             status=cast(UserStatus, user.status),
             profile=await self.profile_of(user),
             goals=Goals.model_validate(user.goals) if user.goals else None,
@@ -120,7 +125,7 @@ class UsersService:
                 raise field_error("program_id", FieldError.FIELD_INVALID)
             plan_id, access = found
             if access == "premium":
-                require_premium(user)
+                await require_premium(self.meta, user.id)
         await users.set_active_plan(self.session, user.id, plan_id)
         await self.session.commit()
         return choice

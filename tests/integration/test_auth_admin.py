@@ -7,10 +7,8 @@ from fastapi import Depends
 from httpx import Response
 
 from app.api.deps import ACCESS_COOKIE, CSRF_COOKIE, REFRESH_COOKIE, require_perm
-from app.services.users import UsersService
 from tests.conftest import Api
-from tests.fakes import MemoryStorage
-from tests.helpers import PASSWORD, bearer, error_code, sign_up
+from tests.helpers import PASSWORD, bearer, error_code, sign_up, users_service
 
 pytestmark = pytest.mark.integration
 
@@ -20,7 +18,7 @@ ADMIN_LOGIN = "/api/v1/auth/admin/login"
 
 async def make_staff(api: Api, role: str = "admin", email: str = STAFF_EMAIL) -> None:
     async with api.db() as db:
-        await UsersService(db, MemoryStorage()).create_staff(email, PASSWORD, role, "Riya")  # type: ignore[arg-type]
+        await users_service(api, db).create_staff(email, PASSWORD, role, "Riya")  # type: ignore[arg-type]
 
 
 def cookies_of(response: Response) -> dict[str, SimpleCookie]:

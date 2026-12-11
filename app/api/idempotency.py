@@ -10,7 +10,10 @@ the work of an unchanged repeat.
 
 IK POSTs (layer 3, food log and measurements): each key keeps `{body_sha256, status}`. The same key with
 another body is refused; with the same body it is a replay, answered from the database with the stored status
-and nothing written (a later edit under another key stays).
+and nothing written (a later edit under another key stays). The coach chat streams its answer, so its key is
+claimed before the answer starts and keeps `{body_sha256, answer_id}`: a repeat replays that saved answer.
+The claim is short (CLAIM_TTL_S); when the stream ends it is made REPLAY_TTL_S long if the answer was saved,
+and released if not (nothing to replay).
 """
 
 import hashlib
@@ -31,6 +34,9 @@ from app.core.messages import ErrorCode
 log = structlog.get_logger()
 
 REPLAY_TTL_S = 24 * 3600
+# A coach chat's key while its answer runs. An answer takes seconds (max_tokens is small), so this only
+# matters when the server dies mid-answer: the key then frees itself after this long instead of a day.
+CLAIM_TTL_S = 5 * 60
 # Longer than any sync write takes; it only matters if a process dies holding the lock.
 LOCK_TIMEOUT_S = 30
 WAIT_S = 5
@@ -106,7 +112,7 @@ async def stored_status(redis: Redis, user_id: uuid.UUID, scope: str, key: str, 
     if seen is None:
         return None
     stored = json.loads(seen)
-    if stored["body_sha256"] != hashlib.sha256(body.encode()).hexdigest():
+    if stored["body_sha256"] != body_hash(body):
         raise AppError(ErrorCode.IDEMPOTENCY_KEY_REUSED)
     status: int = stored["status"]
     return status
@@ -116,5 +122,37 @@ async def remember_key(
     redis: Redis, user_id: uuid.UUID, scope: str, key: str, body: str, status: int
 ) -> None:
     """After the write succeeded, so a refused body (422) can be fixed and sent again under the same key."""
-    stored = {"body_sha256": hashlib.sha256(body.encode()).hexdigest(), "status": status}
+    stored = {"body_sha256": body_hash(body), "status": status}
     await redis.set(ik_key(user_id, scope, key), json.dumps(stored), ex=REPLAY_TTL_S)
+
+
+def body_hash(body: str) -> str:
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+async def claim_key(
+    redis: Redis, user_id: uuid.UUID, scope: str, key: str, body: str, answer_id: str
+) -> str | None:
+    """Streamed IK POSTs (the coach chat): None when this request is the first with the key (it now holds
+    `answer_id`), else the first request's answer id to replay. The same key with another body → 422."""
+    claim = json.dumps({"body_sha256": body_hash(body), "answer_id": answer_id})
+    if await redis.set(ik_key(user_id, scope, key), claim, nx=True, ex=CLAIM_TTL_S):
+        return None
+    seen = await redis.get(ik_key(user_id, scope, key))
+    if seen is None:  # expired a moment ago
+        return await claim_key(redis, user_id, scope, key, body, answer_id)
+    first = json.loads(seen)
+    if first["body_sha256"] != body_hash(body):
+        raise AppError(ErrorCode.IDEMPOTENCY_KEY_REUSED)
+    first_answer: str = first["answer_id"]
+    return first_answer
+
+
+async def keep_key(redis: Redis, user_id: uuid.UUID, scope: str, key: str) -> None:
+    """The answer has ended (and is saved): its replay is kept for the usual REPLAY_TTL_S."""
+    await redis.expire(ik_key(user_id, scope, key), REPLAY_TTL_S)
+
+
+async def release_key(redis: Redis, user_id: uuid.UUID, scope: str, key: str) -> None:
+    """The request was refused (403, 429, 503…): the same key may try again."""
+    await redis.delete(ik_key(user_id, scope, key))

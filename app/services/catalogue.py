@@ -24,6 +24,7 @@ from app.models.programs import WEEKDAYS, WorkoutPlan
 from app.repositories import catalogue as repo
 from app.schemas import catalogue as out
 from app.services.auth import Caller
+from app.services.meta import MetaService
 from app.services.users import require_premium
 
 # Versions change the key, so old entries are never read again; the TTL only frees the memory.
@@ -32,9 +33,10 @@ Body = BaseModel | list[Any]
 
 
 class CatalogueService:
-    def __init__(self, session: AsyncSession, redis: Redis) -> None:
+    def __init__(self, session: AsyncSession, redis: Redis, meta: MetaService) -> None:
         self.session = session
         self.redis = redis
+        self.meta_service = meta  # the plan check (`meta` is the catalogue's own method)
 
     # --- caching ---
 
@@ -201,7 +203,7 @@ class CatalogueService:
             return False
         if caller is None:
             raise AppError(ErrorCode.UNAUTHENTICATED)
-        require_premium(caller.user)
+        await require_premium(self.meta_service, caller.user.id)
         return True
 
     async def program(self, key: str, lang: Language) -> out.Program:

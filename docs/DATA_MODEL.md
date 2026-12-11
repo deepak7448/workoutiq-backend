@@ -6,8 +6,9 @@ Status: **§1 and the `audit_logs` / `configuration` (then `app_config`) tables 
 `recovery_logs` are built (phase 3, migration `0003`; `recovery_logs` dropped again by `0007`); `heart_rate_summaries`, §5 and the
 import branch of `workout_history` are built (phase 4a, migration `0004`); §6 `connected_health_sources` and §7
 are built (phase 4b, migration `0005`, D-8 option A); `favorite_exercises`, `user_goals`, `user_meals`,
-`water_logs`, §9 and the phase 5 `configuration` keys are built (phase 5, migrations `0006`–`0007`); the rest is
-plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-10.
+`water_logs`, §9 and the phase 5 `configuration` keys are built (phase 5, migrations `0006`–`0007`); §11 (phase 6,
+`0008`), §12 (phase 7, `0009`) and §13 `subscriptions` / `subscription_events` (phase 8, `0010`; fix round 1 `0011`; fix round 2 `0012`) are built; the
+rest is plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-11.
 
 Spec §22 lists 31 tables; all 31 are here under the same names (marked **§22**). Tables the other sources need are
 marked with their source. Table and column names here are the ones used in [API.md](API.md) and
@@ -461,13 +462,7 @@ UNIQUE (user_id, platform) (also the index for the person's list). Written only 
 (`PUT /v1/health-connections/{platform}`); deleted when the switch goes off and by a disconnect with `delete_data`.
 Today the phone also keeps its own copy of the connection (sync_privacy.json "device connections").
 
-### `push_devices` (spec §25, only if D-3 picks server push)
-| user_id | uuid FK CASCADE | |
-|---|---|---|
-| platform | text | CHECK in (`android`, `ios`) |
-| token | text UNIQUE | FCM/APNs token |
-| app_version, locale | text | |
-| last_seen_at | ts | |
+Push device tokens are **not** stored (DECISIONS D-3 = A: the phone schedules every notification itself).
 Bluetooth heart-rate devices are **not** stored on the server (wearables.dart `PairedDevice`: "kept on this phone
 only").
 
@@ -595,42 +590,59 @@ dropped by `0007` (user decision 2026-12-10); a cache comes back only if the rea
 
 ## 11. AI coach (spec §14)
 
+Built in migration `0008_coach` (phase 6, DECISIONS D-2).
+
 ### `coach_conversations`
-`user_id`, `title text(80) NULL`. Index (user_id, updated_at DESC).
+`user_id`, `title text(80) NULL` (the first question's first 80 characters; NULL when the first message was
+self-harm, whose words are never stored). Index (user_id, updated_at, id): the
+list's keyset, latest first.
 
 ### `coach_messages`
 | conversation_id | uuid FK CASCADE | |
 |---|---|---|
 | user_id | uuid FK CASCADE | for owner checks and purge |
 | role | text | CHECK in (`user`, `assistant`) |
-| kind | text | CHECK in (`model`, `red_flag`, `safety`, `error`) |
+| kind | text | CHECK in (`model`, `self_harm`, `red_flag`, `safety`, `error`); the fixed kinds are coach.json `fixed_reply_order` (startup refuses a group not in the CHECK) |
 | prompt_id | text(40) NULL | a suggested prompt chip (coach.json `prompts`) |
-| content | text(8000) | user messages ≤ 1000 chars (API check) |
+| content | text(8000) | user messages ≤ 1000 chars (API check); `''` for a `self_harm` user message (decision E: only the helpline reply is kept) |
 | model | text NULL | provider model id |
-| tokens_in, tokens_out | int4 NULL | |
-Index (conversation_id, created_at).
+| tokens_in, tokens_out | int4 NULL | the provider's counts; when they never came (hang-up, failure) a worst case: one token per character in, `coach.max_output_tokens` out |
+| created_at | ts | `clock_timestamp()`, so a question and its fixed reply saved in one transaction keep their order |
+Index (conversation_id, created_at, id): the messages' keyset, newest first. Index (user_id): account deletion.
+A user message's `kind` is how it was answered (`model`, a fixed kind, or `error`). A question to the model is
+saved as `error` and becomes `model` when its answer is kept, so a failed answer, a hang-up before the first
+word or a stream that never ran leaves no lone question in the model's history. An answer without a word is
+not stored. `model` marks AI-written text (the app labels it).
 
 ### `coach_usage_daily`
-PK (user_id, day); `messages int4`, `tokens int4`. Mirrors the Redis counter for reporting and the monthly budget.
+PK (user_id, day) (UTC day); `messages int4` (model answers), `fixed_replies int4` (fixed replies stored that day,
+capped at `coach.fixed_replies_per_day` the same way), `tokens int4` (in + out),
+`cost_inr numeric(12,4)` (each answer priced with `coach.price_per_mtok_*` when it ended). It is the truth for the
+daily cap (one `INSERT … ON CONFLICT DO UPDATE … WHERE messages < cap`, so parallel requests can't pass it; no
+Redis counter) and for `/v1/ai-coach/usage`. An account deletion takes its rows with it.
+
+### `coach_spend_monthly`
+PK `month date` (the UTC month's first day); `cost_inr numeric(12,4)`. Everyone's coach cost for the month: the
+monthly budget reads this one row. Added to in the same transaction as `coach_usage_daily.cost_inr`
+(`INSERT … ON CONFLICT DO UPDATE`). No user id, so it is not personal data and an account deletion leaves the
+month's spend as it was.
 
 ---
 
 ## 12. Notifications (spec §25)
 
-### `notification_preferences` (1 : 1, `user_id` PK) — demo.json `settings.notifications`
-`enabled bool DEFAULT false` (new users start off, PLAN.md v0.8), `reminder_time time NULL`,
-`workout_reminders`, `scheduled_workouts`, `hydration_reminders`, `workout_completion`, `progress_reports`,
-`personal_records` (all bool).
+### `notification_preferences` (1 : 1, `user_id` PK FK CASCADE) — phone `SettingsService.notifications`, demo.json `settings.notifications`
+Built in phase 7 (migration `0009`). `enabled bool NOT NULL DEFAULT false` (new users start off, PLAN.md v0.8),
+`reminder_time time NOT NULL` (the phone's local time; the API shows it as `"HH:MM"`), `workout_reminders`,
+`scheduled_workouts`, `hydration_reminders`, `workout_completion`, `progress_reports`, `personal_records` (all
+`bool NOT NULL`, one per notifications.json type), `created_at`, `updated_at`. Written only by
+`PUT /v1/notifications/preferences` (one `INSERT … ON CONFLICT (user_id) DO UPDATE`); until then there is no row
+and GET answers the new-user defaults (copy_profile.json `settings_defaults.new_user.notifications`, read at
+start-up) with `saved: false`. The primary
+key is the only index (every read is by `user_id`). Personal data: exported and deleted in phase 10.
 
-### `notifications` §22 — server-sent notifications (only if D-3 picks server push)
-| user_id | uuid FK | |
-|---|---|---|
-| type | text | CHECK in the six notifications.json `types` |
-| title_key, body_key | text | copy keys; params never hold health data (notifications.json `content_rule.no_health_data`) |
-| params | jsonb | |
-| status | text | CHECK in (`queued`, `sent`, `failed`, `read`) |
-| scheduled_for, sent_at, read_at | ts NULL | |
-Index (user_id, created_at DESC); (status, scheduled_for).
+Not built (DECISIONS D-3 = A, user 2026-12-11): the `notifications` table (server-sent notifications) and
+`push_devices`. The phone schedules and sends all six types itself, so nothing about them reaches the server.
 
 ---
 
@@ -639,28 +651,43 @@ Index (user_id, created_at DESC); (status, scheduled_for).
 ### `subscription_products` — seed `subscription.json plans[].prices`
 `key text UNIQUE` (`monthly`, `yearly`), `plan text CHECK in ('premium')`, `period text CHECK in (month, year)`,
 `play_product_id text NULL`, `app_store_product_id text NULL`, `example_amount_inr int4 NULL` (example only; real
-prices are shown from the stores), `active bool`.
+prices are shown from the stores), `active bool`. The two store ids come from env `PLAY_PRODUCT_IDS` /
+`APPSTORE_PRODUCT_IDS` (`{"monthly": "…"}`), written by `make seed`; the catalogue loader never touches them.
 
 ### `subscriptions` §22
 | Column | Type | Notes |
 |---|---|---|
-| user_id | uuid FK CASCADE | |
+| user_id | uuid FK CASCADE | owner |
 | store | text | CHECK in (`google_play`, `app_store`) |
-| product_id | uuid FK subscription_products | |
+| product_id | uuid FK subscription_products RESTRICT | indexed |
 | status | text | CHECK in (`active`, `in_grace`, `on_hold`, `cancelled`, `expired`, `refunded`, `revoked`) |
-| original_transaction_ref | text | Apple `originalTransactionId` / Google purchase token SHA-256 |
+| original_transaction_ref | text(64) | Apple `originalTransactionId` / SHA-256 hex of the Google purchase token (the raw token is never stored) |
 | started_at | ts | |
 | current_period_end | ts | access until |
 | auto_renews | bool | |
 | environment | text | CHECK in (`sandbox`, `production`) |
-| last_verified_at | ts | |
-UNIQUE (store, original_transaction_ref). Index (user_id, status).
-Premium = any row with status in (`active`, `in_grace`, `cancelled`) and `current_period_end > now()`.
+| last_verified_at | ts | the database time the store was asked for the answer on the row (or a refund / revocation arrived); an older answer is dropped |
+UNIQUE (store, original_transaction_ref): one purchase, one account (a second account gets 409). Index
+(user_id, status), which the Premium check uses; index (store, current_period_end) for the hourly reconcile;
+partial index `ix_subscriptions_lapse_sweep` (store, current_period_end) WHERE status IN (`active`, `in_grace`,
+`cancelled`) for the lapse sweep (`0012`; it never reads the ended rows). Plus `id`, `created_at`, `updated_at`.
+Premium = any row with status in (`active`, `in_grace`, `cancelled`) and `current_period_end > now()`; a row with
+`environment = sandbox` (a store test purchase: App Review, license testers) counts on dev and staging, and on the
+live server only for the accounts in `configuration.sandbox_purchase_accounts` (§14).
+Writes to one purchase take a transaction-scoped advisory lock on (store, ref), so a verify and a notification
+about it never pass each other. A `refunded` / `revoked` row leaves that status only when the store reports a
+paid period ending after the refunded one (both stores; a Google resubscription is a new token, so a new row); a
+`refunded` App Store row also on Apple's REFUND_REVERSED (the store's answer applies again).
 
 ### `subscription_events`
-`store`, `event_id text UNIQUE` (store notification id; dedupe of webhook retries), `subscription_id uuid NULL FK`,
-`event_type text`, `received_at`, `processed_at ts NULL`, `payload jsonb` (signed payload with personal fields
-removed).
+`id`, `store`, `event_id text(128) UNIQUE` (Pub/Sub `messageId` / Apple `notificationUUID`; dedupe of webhook
+retries), `subscription_id uuid NULL FK CASCADE` (indexed; null when no account has verified the purchase yet),
+`ref text(64) NULL` (the purchase it names, as `subscriptions.original_transaction_ref`; index (store, ref): a
+verify finishing after a revocation arrived applies it), `event_type text(64)` (Google `subscription` /
+`subscription_revoked` / `voided_purchase` / `other`, Apple's notification type),
+`received_at`, `processed_at ts NULL` (set when the row was updated from it), `payload jsonb`: only the store's
+type numbers or Apple's subtype (`{"notification_type": 3}`, `{"subtype": "AUTO_RENEW_DISABLED"}`), never a token,
+transaction id or personal field (`ref` holds the same hash / id as the subscription row). No `created_at` / `updated_at` (append-only).
 
 ---
 
@@ -721,6 +748,8 @@ a deleted row comes back on the next start; a new key gets its row on the next d
 | `image_sizes` | `{photo_max_side, thumb_side, avatar_side, webp_quality}`, inside `limits_ranges.image_sizes`, thumb below photo; default 2048 / 400 / 512 px, quality 85 (60–95) | the upload worker (new uploads only) |
 | `plans` | `{free_routines, free_progress_ranges}`: `free_routines` inside `limits_ranges.plans` (default 3); `free_progress_ranges` a list of `week` / `month` / `year`, at least one, no repeats (default week, month) (D-19) | routines and progress; public |
 | `uploads` | `{photo_max_mb, max_photos_total}`, inside `limits_ranges.uploads` (1–10 MB, 100–2000 photos); default 10 / 1000 | upload start; public |
+| `coach` | `{daily_messages, fixed_replies_per_day, max_output_tokens, monthly_budget_inr, price_per_mtok_in_inr, price_per_mtok_out_inr}`, inside `limits_ranges.coach` (1–100, 10–200, 200–2000, 100–50,000, 1–5000, 1–5000); default 30 / 50 / 800 / 5000 / 60 / 80, the two prices placeholders (D-2; `0008` adds the key) | the coach; server only (the phone reads `/v1/ai-coach/usage`) |
+| `sandbox_purchase_accounts` | a list of user ids (lowercase uuid text), at most `sandbox_purchase_accounts_max` (50), no repeats; default `[]` (`0011` adds the key; user decision 2026-12-11) | the live server (ENV=prod): whose store sandbox purchases give Premium; ignored on dev and staging; server only; admin-editable |
 
 Defaults and rules (`limits_ranges` `{min, max}` per limit, the max-chars values, the version and client-name
 patterns) are defined once in code, `CONFIG_DEFAULTS` and `CONFIG_RULES` in `app/schemas/meta.py`; the admin
@@ -813,7 +842,7 @@ Rules:
 | `i18n/hi_IN/*.json` | `i18n` columns of the tables above | |
 | `demo.json` | only with `--with-demo`: the demo user (email `demo@example.com`, see below), profile, goals, settings, history as `user_workouts`/sets, measurements, custom routine, favourites | demo password from env `DEMO_PASSWORD`, never from the JSON. **Phase 2 loads the verified account, profile (name, units, active program) and settings**; history (phase 3), measurements, goals, custom routine and favourites (phase 5) come with their tables |
 
-Read at runtime as **rules** (not tables): `coach.json` (red-flag/safety patterns, prompts, access),
+Read at runtime as **rules** (not tables): `coach.json` (self-harm/red-flag/safety patterns, prompts, access),
 `progress.json` (recovery and PR rules), `sync_privacy.json` (export whitelist, deletion scopes, logging never-list),
 `wearables.json` (duplicate rule, data types), `onboarding.json` (`program_matching`), `notifications.json`
 (types, content rule), `calculators.json` (not used by the server — calculators run on the phone).
@@ -885,8 +914,6 @@ erDiagram
   users ||--o{ coach_conversations : chats
   coach_conversations ||--o{ coach_messages : messages
   users ||--o| notification_preferences : prefs
-  users ||--o{ notifications : receives
-  users ||--o{ push_devices : devices
   subscription_products ||--o{ subscriptions : product
   users ||--o{ subscriptions : pays
   subscriptions ||--o{ subscription_events : events
@@ -898,12 +925,13 @@ erDiagram
 
 ## 19. Table count
 
-Spec §22's 31 (with `workout_history` as a view) + 35 more = 66 tables / views (three activity tables dropped by D-8 option A) (`idempotency_keys` optional),
-created by about one Alembic migration per build phase (BUILD_PLAN.md). Spec §22 checklist:
+**64 tables / views** (`idempotency_keys` optional): spec §22's 31 (with `workout_history` as a view) + 35 more
+(already without the three activity tables D-8 option A dropped) = 66, less `notifications` and `push_devices` (not
+built, D-3 = A). Created by about one Alembic migration per build phase (BUILD_PLAN.md). Spec §22 checklist:
 
 users ✓ · profiles ✓ · user_goals ✓ · muscle_groups ✓ · anatomical_muscles ✓ · anatomy_models ✓ ·
 anatomy_meshes ✓ · anatomy_model_structures ✓ · exercises ✓ · exercise_muscles ✓ · exercise_equipment ✓ ·
 exercise_media ✓ · equipment ✓ · workout_plans ✓ · workout_plan_exercises ✓ · user_workouts ✓ ·
 workout_exercises ✓ · workout_sets ✓ · workout_history ✓ (view) · favorite_exercises ✓ · nutrition_foods ✓ ·
 meal_plans ✓ · meal_plan_items ✓ · user_meals ✓ · body_measurements ✓ · progress_records ✓ · recovery_logs (dropped, computed on read) ·
-notifications ✓ · subscriptions ✓ · user_roles ✓ · audit_logs ✓
+notifications (not built: D-3 = A, the phone sends them; preferences in `notification_preferences`) · subscriptions ✓ · user_roles ✓ · audit_logs ✓

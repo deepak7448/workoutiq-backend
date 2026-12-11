@@ -1,6 +1,7 @@
 """The `configuration` table (migration 0006), its key CHECK, and the per-process cache of checked values."""
 
 import asyncio
+import uuid
 from typing import Any
 
 import pytest
@@ -117,6 +118,18 @@ async def test_a_bad_saved_flag_keeps_its_default(api: Api) -> None:
 
     assert response.status_code == 200
     assert response.json()["coach_enabled"] is True
+
+
+@pytest.mark.parametrize("saved", ["everyone", ["not-a-user-id"], {"user_ids": []}])
+async def test_a_bad_saved_sandbox_list_counts_for_no_one_on_the_live_server(api: Api, saved: Any) -> None:
+    user_id = uuid.uuid4()
+    await save_config(api, ConfigKey.SANDBOX_PURCHASE_ACCOUNTS, saved)
+    api.app.state.configuration.live = True
+
+    async with api.db() as session:
+        counts = await MetaService(session, api.app.state.configuration).sandbox_purchases_count_for(user_id)
+
+    assert counts is False
 
 
 async def test_requests_at_the_end_of_the_minute_read_once(api: Api, monkeypatch: pytest.MonkeyPatch) -> None:

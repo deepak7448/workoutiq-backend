@@ -44,8 +44,14 @@ class ErrorCode(StrEnum):
     FILE_HAS_HIDDEN_CONTENT = "file_has_hidden_content"
     UPLOAD_FAILED = "upload_failed"
     RATE_LIMITED = "rate_limited"
+    COACH_DAILY_LIMIT = "coach_daily_limit"
     SERVER_ERROR = "server_error"
     UNAVAILABLE = "unavailable"
+    COACH_DISABLED = "coach_disabled"
+    COACH_QUOTA_REACHED = "coach_quota_reached"
+    PURCHASE_INVALID = "purchase_invalid"
+    PURCHASE_LINKED_ELSEWHERE = "purchase_linked_elsewhere"
+    STORE_UNAVAILABLE = "store_unavailable"
 
 
 @dataclass(frozen=True)
@@ -99,8 +105,22 @@ ERRORS: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.FILE_HAS_HIDDEN_CONTENT: ErrorInfo(422, "This file can't be used. Try another photo."),
     ErrorCode.UPLOAD_FAILED: ErrorInfo(503, "We couldn't check this photo. Please upload it again."),
     ErrorCode.RATE_LIMITED: ErrorInfo(429, "Too many tries. Wait {retry_after_s} seconds and try again."),
+    ErrorCode.COACH_DAILY_LIMIT: ErrorInfo(
+        429, "You've used today's {daily_limit} coach messages. You can ask again tomorrow."
+    ),
     ErrorCode.SERVER_ERROR: ErrorInfo(500, "Something went wrong on our side. Please try again."),
     ErrorCode.UNAVAILABLE: ErrorInfo(503, "We can't be reached right now. Please try again in a moment."),
+    ErrorCode.COACH_DISABLED: ErrorInfo(503, "The coach is unavailable right now."),
+    ErrorCode.COACH_QUOTA_REACHED: ErrorInfo(503, "The coach is unavailable until next month."),
+    ErrorCode.PURCHASE_INVALID: ErrorInfo(
+        422, "The store couldn't confirm this purchase. You haven't been given Premium."
+    ),
+    ErrorCode.PURCHASE_LINKED_ELSEWHERE: ErrorInfo(
+        409, "This purchase belongs to another workoutIQ account. Sign in to that account to use it."
+    ),
+    ErrorCode.STORE_UNAVAILABLE: ErrorInfo(
+        503, "We can't check purchases with the store right now. Please try again in a moment."
+    ),
 }
 
 

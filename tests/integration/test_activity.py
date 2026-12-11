@@ -19,9 +19,7 @@ from app.schemas.me import SettingsUpdate
 from app.services import rate_limit
 from app.services.activity import ActivityService
 from app.services.meta import MetaService
-from app.services.users import UsersService
 from tests.conftest import Api
-from tests.fakes import MemoryStorage
 from tests.helpers import (
     activity_ready,
     activity_session,
@@ -33,6 +31,7 @@ from tests.helpers import (
     save_activity_to_account,
     signed_in,
     sync_activity,
+    users_service,
     values,
 )
 from tests.integration.test_heart_rate import my_id, wait_until_blocked_on
@@ -141,9 +140,7 @@ async def test_an_upload_in_flight_finishes_before_the_switch_goes_off(api: Api)
     async with api.db() as upload, api.db() as settings:
         assert await users.switch_is_on(upload, user_id, UserSettings.activity_to_account)
         switch_off = asyncio.create_task(
-            UsersService(settings, MemoryStorage()).update_settings(
-                user_id, SettingsUpdate(activity_to_account=False)
-            )
+            users_service(api, settings).update_settings(user_id, SettingsUpdate(activity_to_account=False))
         )
         await wait_until_blocked_on(api)
         waited = not switch_off.done()
@@ -733,12 +730,13 @@ async def test_a_full_activity_sync_logs_no_values_or_ids(
     await save_activity_to_account(api.client, headers, on=False)
 
     lines = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
-    logged = list(values(lines))
+    # Numbers are compared as whole logged values: as substrings, short digits also match timestamps and ids.
+    leaves = {str(value) for value in values(lines)}
     text = json.dumps(lines)
 
     assert lines
-    assert not {12_345, 54_321, 3187, 7777, 7778} & {value for value in logged if isinstance(value, int)}
-    for secret in (record_id, app_name, goal["id"], source_id, "12345", "3187"):
+    assert not {"12345", "54321", "3187", "7777", "7778"} & leaves
+    for secret in (record_id, app_name, goal["id"], source_id):
         assert secret not in text
 
 
@@ -902,9 +900,7 @@ async def test_switch_changes_wait_for_each_other(api: Api) -> None:
             update(UserSettings).where(UserSettings.user_id == user_id).values(activity_to_account=False)
         )
         turn_on = asyncio.create_task(
-            UsersService(other, MemoryStorage()).update_settings(
-                user_id, SettingsUpdate(activity_to_account=True)
-            )
+            users_service(api, other).update_settings(user_id, SettingsUpdate(activity_to_account=True))
         )
         await wait_until_blocked_on(api)
         await holder.commit()

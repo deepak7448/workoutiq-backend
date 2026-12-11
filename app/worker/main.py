@@ -1,5 +1,6 @@
 """arq workers (ARCHITECTURE §10), one process each:
-- `uv run arq app.worker.main.WorkerSettings`: the default queue (progress rebuilds, photo checks);
+- `uv run arq app.worker.main.WorkerSettings`: the default queue (progress rebuilds, photo checks) and the
+  hourly `reconcile_subscriptions`;
 - `uv run arq app.worker.main.EmailWorkerSettings`: emails on their own queue, so a code never waits behind a
   backlog of other jobs.
 """
@@ -10,9 +11,11 @@ from typing import Any, ClassVar
 
 import structlog
 from arq.connections import RedisSettings
+from arq.cron import cron
 from arq.worker import Retry
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.clients.app_store import app_store_client
 from app.clients.email import (
     EMAIL_QUEUE,
     TEMPORARY_FAILURES,
@@ -21,6 +24,7 @@ from app.clients.email import (
     Template,
     email_client,
 )
+from app.clients.play_billing import play_billing_client
 from app.clients.storage import s3_storage
 from app.core.config import get_settings
 from app.core.logging import configure_logging
@@ -29,6 +33,7 @@ from app.db.session import create_engine
 from app.services.meta import ConfigCache
 from app.services.progress import ProgressRules
 from app.worker.jobs.progress import refresh_progress_records
+from app.worker.jobs.subscriptions import reconcile_subscriptions
 from app.worker.jobs.uploads import process_upload
 
 log = structlog.get_logger()
@@ -84,8 +89,10 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["valid_reps"] = rules.valid_reps
     ctx["resources"] = AsyncExitStack()
     ctx["storage"] = await ctx["resources"].enter_async_context(s3_storage(settings))
+    ctx["play_billing"] = await ctx["resources"].enter_async_context(play_billing_client(settings))
+    ctx["app_store"] = await ctx["resources"].enter_async_context(app_store_client(settings))
     # The upload check reads `image_sizes` like the API reads its settings (once a minute at most).
-    ctx["configuration"] = ConfigCache()
+    ctx["configuration"] = ConfigCache(live=settings.env == "prod")
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
@@ -95,11 +102,16 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 # arq reads only a settings class's own attributes (`__dict__`), not inherited ones, so each class spells out
 # everything; a subclass would silently fall back to arq's defaults (Redis on localhost, DB 0).
+RECONCILE_TIMEOUT_S = 600
 REDIS_SETTINGS = RedisSettings.from_dsn(get_settings().redis_url)
 
 
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [refresh_progress_records, process_upload]
+    # Hourly, at a minute other cron users rarely pick.
+    # A run asks Apple about at most RECHECK_BATCH (50) rows at up to 10 s each, so it ends well within 10 min
+    # (arq's default 5 min could cut a slow run short).
+    cron_jobs: ClassVar[list[Any]] = [cron(reconcile_subscriptions, minute=17, timeout=RECONCILE_TIMEOUT_S)]
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = REDIS_SETTINGS

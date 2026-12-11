@@ -40,8 +40,14 @@ filled from the error's `params`.
 | `file_has_hidden_content` | 422 | This file can't be used. Try another photo. |
 | `upload_failed` | 503 | We couldn't check this photo. Please upload it again. |
 | `rate_limited` | 429 | Too many tries. Wait {retry_after_s} seconds and try again. |
+| `coach_daily_limit` | 429 | You've used today's {daily_limit} coach messages. You can ask again tomorrow. |
 | `server_error` | 500 | Something went wrong on our side. Please try again. |
 | `unavailable` | 503 | We can't be reached right now. Please try again in a moment. |
+| `coach_disabled` | 503 | The coach is unavailable right now. |
+| `coach_quota_reached` | 503 | The coach is unavailable until next month. |
+| `purchase_invalid` | 422 | The store couldn't confirm this purchase. You haven't been given Premium. |
+| `purchase_linked_elsewhere` | 409 | This purchase belongs to another workoutIQ account. Sign in to that account to use it. |
+| `store_unavailable` | 503 | We can't check purchases with the store right now. Please try again in a moment. |
 
 ## Field keys (`fields[path].key` = `errors.<key>`)
 

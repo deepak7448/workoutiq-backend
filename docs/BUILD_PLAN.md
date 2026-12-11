@@ -22,9 +22,9 @@ your decisions: [DECISIONS.md](DECISIONS.md).
 | 4a | Imports + heart rate (**done 2026-12-10; security PASS; fix round 1**) | D-16 (decided) | 0.5–1 day |
 | 4b | Activity (**DONE (security fix round 1) 2026-12-10**; D-8 option A, built before the phone's Activity tab) | D-8 (decided) | 1 day |
 | 5 | Profile data: routines, favourites, nutrition, measurements, progress, recovery (**DONE** 2026-12-11: reviews + fix round 1, admin Config sections) | D-19 (decided) | 2 days |
-| 6 | AI coach (**in progress** 2026-12-11; D-2 decided: Groq via LangChain) | D-2 (decided) | 2 days |
-| 7 | Notifications | D-3 | 0.5–1 day |
-| 8 | Subscriptions | D-4, store accounts | 2–2.5 days |
+| 6 | AI coach (**DONE** 2026-12-11: reviews + fix rounds 1–3, admin Coach limits; D-2 decided: Groq via LangChain; tested with FakeAI, the live answer waits for the user's key) | D-2 (decided) | 2 days |
+| 7 | Notifications (**DONE** 2026-12-11: D-3 = A, preferences only; reviews + fix round 1) | D-3 (decided) | 0.5 day |
+| 8 | Subscriptions (**DONE on fake stores** 2026-12-11: D-4 = A, Play + App Store; reviews + fix rounds 1–3, sandbox allow-list, purchases tied to accounts, admin "Test purchase accounts" card; **open:** one sandbox purchase + restore on each store, waits for the user's store accounts) | D-4 (decided), store accounts | 2–2.5 days |
 | 9 | Admin API | D-14 | 3–4 days |
 | 10 | Export, delete, DPDP | D-9, D-11 | 1–1.5 days |
 | 11 | Hardening, deploy, CI/CD, backups | D-1, D-13 | 2–3 days |
@@ -100,7 +100,6 @@ dependencies = [
   "argon2-cffi>=23.1",
   "pyjwt[crypto]>=2.10",
   "structlog>=24.4",
-  "orjson>=3.10",
   "httpx>=0.28",              # outbound calls (stores, AI, Google certs)
   "aioboto3>=13.2",           # S3 / MinIO
   "python-multipart>=0.0.20",
@@ -109,7 +108,6 @@ dependencies = [
 
 [project.optional-dependencies]
 auth-social = ["google-auth>=2.36"]          # phase 1b
-coach = ["sse-starlette>=2.1"]               # phase 6
 
 [dependency-groups]
 dev = [
@@ -263,17 +261,10 @@ SMTP_HOST=                                # + SMTP_PORT, SMTP_USERNAME, SMTP_PAS
 GOOGLE_CLIENT_IDS=
 APPLE_CLIENT_IDS=
 
-# --- AI coach (phase 6; D-2) ---
-AI_PROVIDER=fake                          # fake | <provider>
-AI_API_KEY=
-AI_MODEL=
-COACH_DAILY_MESSAGES=30
-COACH_MAX_OUTPUT_TOKENS=800
-COACH_MONTHLY_BUDGET_USD=0
-
-# --- push (phase 7; D-3) ---
-PUSH_BACKEND=none                         # none | fcm
-FCM_SERVICE_ACCOUNT_JSON=
+# --- AI coach (phase 6; D-2: Groq through LangChain) ---
+# AI_API_KEY=change-me                    # unset: FakeAI in dev/test, 503 coach_disabled in staging/prod
+# AI_MODEL=openai/gpt-oss-120b
+# (the limits are the admin-editable `coach` configuration key, not env)
 
 # --- subscriptions (phase 8; D-4) ---
 PLAY_PACKAGE_NAME=
@@ -638,8 +629,8 @@ way; premium checks per D-19.
 **Goal.** The coach answers through the server with the key on the server, streams replies, checks red flags and
 safety first, and can't run up an unbounded bill.
 
-**Setup.** **Needs the user: D-2** (provider, account, key, budget). Env `AI_*`, `COACH_*`. Package
-`sse-starlette`. Migration `0008_coach`: `coach_conversations`, `coach_messages`, `coach_usage_daily`.
+**Setup.** **Needs the user: D-2** (provider, account, key, budget). Env `AI_API_KEY`, `AI_MODEL`; the limits are
+the `coach` configuration key. Packages `langchain-groq`, `sse-starlette`. Migration `0008_coach`: `coach_conversations`, `coach_messages`, `coach_usage_daily`.
 
 **Files.** `app/api/v1/ai_coach.py`, `app/clients/ai.py` (interface + `FakeAI` + the chosen provider),
 `app/services/coach/{guard,context,prompt,service}.py` (guard reads `coach.json` red_flag/safety patterns),
@@ -661,31 +652,50 @@ staging (output pasted).
 
 ---
 
-## Phase 7 — Notifications (0.5–1 day)
+## Phase 7 — Notifications (0.5 day)
 
-**Goal.** Notification settings follow the person across phones; server push only if you choose it.
+**Goal.** Notification settings follow the person across phones.
 
-**Setup.** **D-3**. Today every notification is scheduled on the phone (`flutter_local_notifications`, PLAN.md
-milestone 6 "Notifications"), which already covers spec §25. Minimum (recommended): store preferences only.
-If server push is chosen: Firebase project + FCM service account, APNs key in Firebase (**needs the user**).
-Migration `0009_notifications`: `notification_preferences`, (+ `push_devices`, `notifications` if push).
+**Setup.** **D-3 = A** (user, 2026-12-11): every notification stays scheduled on the phone
+(`flutter_local_notifications`, PLAN.md milestone 6 "Notifications"), which already covers spec §25; the server only
+stores preferences. No push tokens, FCM, `push_devices` / `notifications` tables, worker job or `app/clients/push.py`.
+Migration `0009_notifications`: `notification_preferences`.
 
-**Files.** `app/api/v1/notifications.py`, `app/services/notifications.py`, (`app/clients/push.py`,
-`app/worker/jobs/push.py` if push).
+**Files.** `app/models/notifications.py`, `app/schemas/notifications.py`, `app/repositories/notifications.py`,
+`app/services/notifications.py`, `app/api/v1/notifications.py`.
 
-**Endpoints.** API.md §14.
+**Endpoints.** API.md §14 (GET / PUT `/v1/notifications/preferences`).
 
-**Tests.** Preferences round-trip; new users start with `enabled=false`; (push) no health words in any payload —
-reuse the banned-word lists from `notifications.json content_rule`; token re-registration moves the token to the
-new user; sign-out removes it.
+**Tests.** Preferences round-trip; new users start with `enabled=false` and a GET writes nothing; 422 bodies; 401;
+owner isolation; repeats; the six types and the defaults match notifications.json and copy_profile.json.
 
 **Done when.** `make check`, `uv run pytest -k notifications -v`.
 
-**Unlocks.** Flutter: preferences sync. (Push: `firebase_messaging` — a new package needing your OK.)
+**Unlocks.** Flutter: preferences sync.
 
 ---
 
 ## Phase 8 — Subscriptions (2–2.5 days)
+
+**Status 2026-12-11: BUILT on fake stores; reviews pending; the sandbox line of "Done when" is OPEN** (the user
+has no store accounts yet; pending.md "Phase 8"). D-4 = A. Migration `0010_subscriptions` (round trip + `alembic
+check` clean); `make check` 1646 passed, 2 skipped, 39 xfailed, 98%; `pytest -k subscriptions` 51 passed;
+contract 401 passed + 39 xfail; layer check OK. Premium check: one EXISTS on `ix_subscriptions_user_id_status`
+(0.04 ms, 3–4 buffers on 100k rows); verify p50 8 / p95 15 ms, `/v1/me` 3.7 / 5.7 ms. Packages:
+`app-store-server-library` 3.1.2, `google-auth` 2.63.4. The access token's unused `plan` claim was removed.
+**Fix round 1 (2026-12-11):** review findings fixed (refund revival, revoke-during-verify race, no transaction
+held across store calls, per-row reconcile with a 10 min cron timeout, crossed-restore deadlock, refunds of older
+renewals, per-proof restore limit, refused-only webhook limit, flat request bodies, `started_at`) and the user's
+two decisions (sandbox purchases on prod only for the admin's `sandbox_purchase_accounts`; purchases tied to the
+buyer's account). Migration `0011`. Waits on content-curator (`admin_demo.json` mirror) and admin-web-engineer
+(types, strict xfail).
+**Fix round 2 (2026-12-11):** an older store answer never overwrites a newer write (answers carry the database
+time they were asked; verify, notifications and reconcile drop older ones); refunded / revoked rows of both stores
+come back only with a later paid period (a Google refund while paused); a refund during a verify's store call makes
+it ask once more; Google's webhook checks the token before the refused-call limit (a genuine push is never 429);
+partial index for the lapse sweep (migration `0012`); Play acknowledgement documented (API.md §15).
+**Fix round 3 (2026-12-11):** Apple REFUND_REVERSED reopens a refunded row (revoked stays final); a refund
+notification always asks the store, so a purchase linked meanwhile never loses a still-paid period.
 
 **Goal.** Premium comes only from a purchase the store confirms to our server; restore works; webhooks keep the
 status right (spec §26: "Do not simulate successful payments").
@@ -861,5 +871,5 @@ curl -s https://<staging-host>/readyz                 # ok
 3. No secret in any file (`git diff` + gitleaks).
 4. API.md / DATA_MODEL.md updated if anything changed.
 5. Flutter/admin follow-ups written as briefs for flutter-engineer / admin-web-engineer; new phone packages
-   (`dio`, `flutter_secure_storage`, `in_app_purchase`, `firebase_messaging`) only after your OK.
+   (`dio`, `flutter_secure_storage`, `in_app_purchase`) only after your OK.
 6. Nothing committed or pushed unless you ask (CLAUDE.md).

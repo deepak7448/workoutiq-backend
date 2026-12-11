@@ -123,6 +123,21 @@ DOCUMENTED_OBJECTS = {
     "PersonalRecord": "\nPersonalRecord ",
     "Recovery": "\nRecovery ",
     "MuscleRecovery": "\nMuscleRecovery ",
+    # Phase 6
+    "CoachLimits": "\nCoachLimits ",
+    "ChatRequest": "`ChatRequest ",
+    "Conversation": "\nConversation ",
+    "CoachMessage": "\nCoachMessage ",
+    "CoachUsage": "\nCoachUsage ",
+    # Phase 7
+    "NotificationPrefs": "\nNotificationPrefs ",
+    "SavedNotificationPrefs": "\nSavedNotificationPrefs ",
+    # Phase 8
+    "Subscription": "\nSubscription  ",
+    "SubscriptionPlan": "\nSubscriptionPlan ",
+    "StoreProduct": "\nStoreProduct ",
+    "PurchaseProof": "`PurchaseProof ",
+    "RestoreRequest": "`RestoreRequest ",
 }
 # Request bodies written in API.md as `Name {` blocks, one field per line: name → section.
 DOCUMENTED_REQUESTS = {
@@ -308,4 +323,27 @@ def test_every_phase_5_route_in_api_md_is_built(openapi: dict[str, Any]) -> None
         rows |= {route for route in personal if LATER_PHASES.search(route[1])}
 
     assert len(rows) >= 30
+    assert rows - built_routes(openapi) == set()
+
+
+def test_every_phase_6_coach_route_in_api_md_is_built(openapi: dict[str, Any]) -> None:
+    rows = documented_routes(section(API_MD, "13"))
+
+    assert len(rows) == 5
+    assert rows - built_routes(openapi) == set()
+
+
+def test_every_phase_7_notifications_route_in_api_md_is_built(openapi: dict[str, Any]) -> None:
+    """D-3 = A: preferences only, so §14 lists exactly these two."""
+    path = "/api/v1/notifications/preferences"
+    rows = documented_routes(section(API_MD, "14"))
+
+    assert rows == {("GET", path), ("PUT", path)}
+    assert rows - built_routes(openapi) == set()
+
+
+def test_every_phase_8_subscription_route_in_api_md_is_built(openapi: dict[str, Any]) -> None:
+    rows = documented_routes(section(API_MD, "15"))
+
+    assert len(rows) == 6
     assert rows - built_routes(openapi) == set()

@@ -17,9 +17,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.main import create_app
-from app.seed.load import load_catalogue
+from app.seed.load import load_catalogue, load_store_product_ids
 from app.seed.read import SeedData, read_seed
-from tests.fakes import FakeEmailClient, LocalSmtpInbox, MemoryStorage
+from tests.fakes import (
+    FakeAppStore,
+    FakeEmailClient,
+    FakePlayBilling,
+    LocalSmtpInbox,
+    MemoryStorage,
+    RecordingAI,
+)
 
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 # Empties every table of phase 1 but leaves the catalogue: users are deleted row by row (their rows cascade,
@@ -27,6 +34,8 @@ ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 # too. The catalogue version stays, like the catalogue.
 CLEAN_PHASE_1 = (
     "TRUNCATE audit_logs",
+    "TRUNCATE coach_spend_monthly",  # no owner, so deleting users leaves it
+    "TRUNCATE subscription_events",  # notifications about purchases no account verified have no owner either
     "DELETE FROM configuration WHERE key <> 'catalog_version'",
     "DELETE FROM users",
 )
@@ -52,6 +61,8 @@ def settings() -> Settings:
             "s3_endpoint_url": base.test_s3_endpoint_url or "http://127.0.0.1:9",
             "s3_access_key_id": "test-only-key",
             "s3_secret_access_key": SecretStr("test-only-secret"),
+            # The coach uses FakeAI: a key in .env must never make a test call the provider.
+            "ai_api_key": None,
         }
     )
 
@@ -124,13 +135,15 @@ def make_client(migrated_db: None) -> ClientFactory:
 
 @dataclass
 class Api:
-    """The running app, its HTTP client, the fake email outbox and storage, and a way to look into the
-    database."""
+    """The running app, its HTTP client, the fake email outbox, storage and stores, and a way to look into
+    the database."""
 
     app: FastAPI
     client: AsyncClient
     outbox: FakeEmailClient
     storage: MemoryStorage
+    play: FakePlayBilling
+    app_store: FakeAppStore
 
     def db(self) -> AsyncSession:
         session: AsyncSession = self.app.state.sessionmaker()
@@ -151,12 +164,28 @@ async def api(migrated_db: None, settings: Settings) -> AsyncIterator[Api]:
         app.state.email = outbox
         storage = MemoryStorage()
         app.state.storage = storage
-        yield Api(app=app, client=client, outbox=outbox, storage=storage)
+        app.state.ai = RecordingAI()
+        app.state.play_billing = play = FakePlayBilling()
+        app.state.app_store = app_store = FakeAppStore()
+        yield Api(app=app, client=client, outbox=outbox, storage=storage, play=play, app_store=app_store)
 
 
 @pytest.fixture(scope="session")
 def seed_data(settings: Settings) -> SeedData:
     return read_seed(settings.seed_data_dir)
+
+
+# The stores' product ids a test deployment would have in PLAY_PRODUCT_IDS / APPSTORE_PRODUCT_IDS.
+PLAY_PRODUCT_IDS = {"monthly": "premium_monthly", "yearly": "premium_yearly"}
+APPSTORE_PRODUCT_IDS = {"monthly": "com.example.workoutiq.monthly", "yearly": "com.example.workoutiq.yearly"}
+
+
+@pytest.fixture
+async def store_api(catalog_api: Api) -> Api:
+    """`catalog_api` with the stores' product ids set, as `make seed` sets them from env."""
+    async with catalog_api.app.state.engine.begin() as conn:
+        await load_store_product_ids(conn, PLAY_PRODUCT_IDS, APPSTORE_PRODUCT_IDS)
+    return catalog_api
 
 
 @pytest.fixture

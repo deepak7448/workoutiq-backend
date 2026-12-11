@@ -22,6 +22,7 @@ from sqlalchemy import (
     or_,
     select,
     tuple_,
+    update,
 )
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -48,7 +49,7 @@ from app.models.configuration import ConfigKey, Configuration
 from app.models.nutrition import FoodPortion, MealPlan, MealPlanItem, NutritionFood
 from app.models.programs import WorkoutPlan, WorkoutPlanExercise, WorkoutPlanRoutine, WorkoutPlanSchedule
 from app.seed.read import SeedData
-from app.seed.report import Report
+from app.seed.report import Report, SeedError
 
 # The dev seed never uses the address in demo.json, which may be a real domain (DECISIONS "Demo email").
 DEMO_EMAIL = "demo@example.com"
@@ -628,6 +629,24 @@ class Loader:
 
 async def load_catalogue(conn: AsyncConnection, data: SeedData) -> Report:
     return await Loader(conn, data).run()
+
+
+async def load_store_product_ids(
+    conn: AsyncConnection, play: dict[str, str], app_store: dict[str, str]
+) -> None:
+    """The stores' product ids come from env (PLAY_PRODUCT_IDS, APPSTORE_PRODUCT_IDS), not the files
+    (DATA_MODEL §17): `{"monthly": "<store product id>", ...}`. A product left out keeps what it has."""
+    known = set(await conn.scalars(select(SubscriptionProduct.key)))
+    unknown = sorted((play.keys() | app_store.keys()) - known)
+    if unknown:
+        raise SeedError([f"PLAY_PRODUCT_IDS / APPSTORE_PRODUCT_IDS: no product {key!r}" for key in unknown])
+    for column, ids in (("play_product_id", play), ("app_store_product_id", app_store)):
+        for key, product_id in ids.items():
+            await conn.execute(
+                update(SubscriptionProduct)
+                .where(SubscriptionProduct.key == key)
+                .values({column: product_id, "updated_at": func.now()})
+            )
 
 
 async def load_demo_account(conn: AsyncConnection, data: SeedData, password_hash: str) -> bool:

@@ -7,6 +7,7 @@ from arq import worker
 
 from app.clients.email import EMAIL_QUEUE
 from app.worker import main as worker_main
+from app.worker.jobs.subscriptions import ReconcileFailed, reconcile_subscriptions
 
 pytestmark = pytest.mark.unit
 
@@ -43,3 +44,24 @@ def test_emails_have_their_own_queue_and_worker() -> None:
         "refresh_progress_records",
         "process_upload",
     ]
+
+
+def test_subscriptions_are_reconciled_hourly() -> None:
+    (job,) = get_kwargs(worker_main.WorkerSettings)["cron_jobs"]
+
+    assert job.name == "cron:reconcile_subscriptions"
+    assert job.minute == 17
+    assert job.hour is None  # every hour
+
+
+async def test_a_failed_reconcile_names_only_the_error_type() -> None:
+    def broken_sessionmaker() -> None:
+        raise RuntimeError("row value 2000001")
+
+    ctx = {"sessionmaker": broken_sessionmaker, "play_billing": None, "app_store": None}
+
+    with pytest.raises(ReconcileFailed) as raised:
+        await reconcile_subscriptions(ctx)
+
+    assert str(raised.value) == "RuntimeError"
+    assert raised.value.__cause__ is None

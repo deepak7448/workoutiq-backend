@@ -1,5 +1,6 @@
 """Shared dependencies: db session, services, the signed-in caller, permissions and rate limits."""
 
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated
 
@@ -11,7 +12,8 @@ from app.api.idempotency import IDEMPOTENCY_KEY_PATTERN
 from app.clients.email import EmailClient
 from app.clients.storage import Storage
 from app.core.config import Settings
-from app.core.errors import AppError
+from app.core.errors import AppError, rate_limited
+from app.core.i18n import Language, language
 from app.core.messages import ErrorCode
 from app.core.pagination import CatalogueParams
 from app.core.permissions import can
@@ -22,14 +24,17 @@ from app.services import rate_limit as limits
 from app.services.activity import ActivityService
 from app.services.auth import AuthService, Caller
 from app.services.catalogue import CatalogueService
+from app.services.coach.service import CoachService
 from app.services.heart_rate import HeartRateService
 from app.services.imports import ImportsService
 from app.services.measurements import MeasurementsService
 from app.services.meta import MetaService
+from app.services.notifications import NotificationsService
 from app.services.nutrition import NutritionService
 from app.services.progress import ProgressService
 from app.services.recovery import RecoveryService
 from app.services.routines import RoutinesService
+from app.services.subscriptions import SubscriptionsService
 from app.services.uploads import UploadsService
 from app.services.users import UsersService
 from app.services.workouts import WorkoutsService
@@ -99,12 +104,12 @@ def get_auth_service(
     return AuthService(db, redis, email, settings, meta, storage)
 
 
-def get_users_service(db: Db, storage: StorageDep) -> UsersService:
-    return UsersService(db, storage)
+def get_users_service(db: Db, storage: StorageDep, meta: MetaServiceDep) -> UsersService:
+    return UsersService(db, storage, meta)
 
 
-def get_catalogue_service(db: Db, request: Request) -> CatalogueService:
-    return CatalogueService(db, request.app.state.cache)
+def get_catalogue_service(db: Db, request: Request, meta: MetaServiceDep) -> CatalogueService:
+    return CatalogueService(db, request.app.state.cache, meta)
 
 
 def get_workouts_service(db: Db, request: Request, meta: MetaServiceDep) -> WorkoutsService:
@@ -136,6 +141,10 @@ def get_measurements_service(db: Db) -> MeasurementsService:
     return MeasurementsService(db)
 
 
+def get_notifications_service(db: Db, request: Request) -> NotificationsService:
+    return NotificationsService(db, request.app.state.notification_defaults)
+
+
 def get_uploads_service(
     db: Db, storage: StorageDep, request: Request, meta: MetaServiceDep
 ) -> UploadsService:
@@ -151,6 +160,15 @@ def get_recovery_service(db: Db, request: Request) -> RecoveryService:
     return RecoveryService(db, request.app.state.progress_rules)
 
 
+def get_coach_service(db: Db, redis: RedisDep, request: Request, meta: MetaServiceDep) -> CoachService:
+    return CoachService(db, redis, request.app.state.ai, request.app.state.coach_rules, meta)
+
+
+def get_subscriptions_service(db: Db, request: Request, meta: MetaServiceDep) -> SubscriptionsService:
+    # The store clients are None where that store isn't set up (503 `store_unavailable`).
+    return SubscriptionsService(db, meta, request.app.state.play_billing, request.app.state.app_store)
+
+
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 CatalogueServiceDep = Annotated[CatalogueService, Depends(get_catalogue_service)]
 UsersServiceDep = Annotated[UsersService, Depends(get_users_service)]
@@ -164,6 +182,16 @@ MeasurementsServiceDep = Annotated[MeasurementsService, Depends(get_measurements
 UploadsServiceDep = Annotated[UploadsService, Depends(get_uploads_service)]
 ProgressServiceDep = Annotated[ProgressService, Depends(get_progress_service)]
 RecoveryServiceDep = Annotated[RecoveryService, Depends(get_recovery_service)]
+CoachServiceDep = Annotated[CoachService, Depends(get_coach_service)]
+NotificationsServiceDep = Annotated[NotificationsService, Depends(get_notifications_service)]
+SubscriptionsServiceDep = Annotated[SubscriptionsService, Depends(get_subscriptions_service)]
+
+
+def request_language(accept_language: Annotated[str | None, Header()] = None) -> Language:
+    return language(accept_language)
+
+
+Lang = Annotated[Language, Depends(request_language)]
 
 
 def session_token(request: Request) -> str:
@@ -254,3 +282,45 @@ admin_limit = Depends(rate_limit("admin", 120, 60))
 personal_reads = Depends(rate_limit("reads", 300, 60))
 # Photo uploads started (avatar and progress photos): 20 / hour per user, a bound on storage work.
 photo_limit = Depends(rate_limit("photos", 20, 3600))
+# Purchase checks: 30 / hour per user, a bound on calls to the stores' APIs. Verify counts one; restore counts
+# one per purchase it sends (count_purchase_checks).
+PURCHASE_CHECKS_PER_HOUR = 30
+purchase_limit = Depends(rate_limit("purchases", PURCHASE_CHECKS_PER_HOUR, 3600))
+
+
+async def count_purchase_checks(redis: Redis, user_id: uuid.UUID, checks: int) -> None:
+    await limits.enforce(redis, f"purchases:{user_id}", PURCHASE_CHECKS_PER_HOUR, 3600, cost=checks)
+
+
+# Store webhooks: only refused (401) calls count, 60 / min per IP (best effort, ARCHITECTURE §9).
+REFUSED_WEBHOOKS_PER_MIN = 60
+
+
+def refused_webhooks_key(ip: str) -> str:
+    return f"webhooks_refused:{ip}"
+
+
+async def count_refused_webhooks(redis: RedisDep, ip: ClientIp) -> AsyncIterator[None]:
+    """The store's proof is checked first; a refused call over the limit gets 429 instead of 401. Google's
+    pushes come from Google's shared addresses, which anyone's Pub/Sub subscription can use, so a genuine
+    push is never refused here."""
+    try:
+        yield
+    except AppError as error:
+        if error.code == ErrorCode.UNAUTHENTICATED:
+            wait_s = await limits.retry_after(redis, refused_webhooks_key(ip), REFUSED_WEBHOOKS_PER_MIN, 60)
+            if wait_s:
+                raise rate_limited(wait_s) from None
+        raise
+
+
+async def refused_webhooks_gate(redis: RedisDep, ip: ClientIp) -> None:
+    """Apple's hook: an address past the limit gets 429 before its signature chain is checked (Apple sends
+    from its own addresses)."""
+    wait_s = await limits.wait_needed(redis, refused_webhooks_key(ip), REFUSED_WEBHOOKS_PER_MIN, 60)
+    if wait_s:
+        raise rate_limited(wait_s)
+
+
+webhook_refusals = Depends(count_refused_webhooks)
+webhook_gate = Depends(refused_webhooks_gate)

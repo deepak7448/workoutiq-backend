@@ -17,7 +17,7 @@ heart-rate straps and phone-on-arm curl counting stay (2026-12-10); 18+ only; Hi
 | D-5 | Email provider for sign-up codes and resets | **SMTP, provider-neutral, decided 2026-12-10; provider and copy still open.** Amazon SES in Mumbai if hosting on AWS, else Resend or Postmark | Phase 1 (staging) |
 | D-1 | Hosting and data region | AWS Mumbai (ap-south-1) | Phase 11 (staging earlier is nicer) |
 | D-2 | AI provider, model and monthly budget for the coach | one provider behind our own interface; a hard monthly cap | Phase 6 |
-| D-4 | Payments | Google Play Billing + App Store in-app purchase only | Phase 8 |
+| D-4 | Payments | **Decided 2026-12-11:** Google Play Billing + App Store in-app purchase only | Phase 8 |
 
 ---
 
@@ -35,7 +35,7 @@ and it keeps latency low for Indian users.
 
 ## D-2. AI provider, model and limits — **account**
 
-**Decided (user, 2026-12-11):** Groq through LangChain (`langchain-groq`, `ChatGroq`), behind `app/clients/ai.py` so it can change. Model name from env `AI_MODEL`, key `AI_API_KEY` (server env only). Limits: 30 messages per Premium user per day, answers up to 800 tokens, monthly budget cap ₹5,000; all three are config keys editable in the admin. Built and tested with `FakeAI`; the one live streamed answer waits for the user's key.
+**Decided (user, 2026-12-11):** Groq through LangChain (`langchain-groq`, `ChatGroq`), behind `app/clients/ai.py` so it can change. Model name from env `AI_MODEL`, key `AI_API_KEY` (server env only). Limits: 30 messages per Premium user per day, answers up to 800 tokens, monthly budget cap ₹5,000; all three are config keys editable in the admin. Built and tested with `FakeAI`; the one live streamed answer waits for the user's key. Built 2026-12-11: the limits are one admin-editable config key `coach` (with the token prices that price each answer: **placeholders, the user sets them**); model suggestion `openai/gpt-oss-120b` in `.env.example` (Groq lists `llama-3.3-70b-versatile` as deprecated).
 
 Why: cost per message, answer quality in English and Hindi, and what data leaves the server (only the message and
 a small context, ARCHITECTURE §16).
@@ -48,6 +48,8 @@ a small context, ARCHITECTURE §16).
   low cap on staging; legal review of the coach's safety text in Hindi first (pending.md "Content & copy").
 
 ## D-3. Push notifications — **account if B**
+
+**Decided (user, 2026-12-11): A.** Keep local notifications on the phone; the server only stores preferences (`notification_preferences`). No push tokens, no FCM. Accepted: reminders stop if the app isn't opened for 14 days.
 
 Today all six notification types are scheduled on the phone and already work offline (PLAN.md milestone 6).
 
@@ -63,6 +65,9 @@ otherwise accept it.
 ## D-4. Payments — **account**
 
 Spec §26: "platform-compliant billing", "do not simulate successful payments".
+
+**Decided (user, 2026-12-11): A.** Google Play Billing + Apple in-app purchase. Built and tested against fake store clients; the sandbox purchase + restore on each store waits for the user's Play Console and App Store Connect accounts, products and keys.
+Also decided 2026-12-11 (security review): on the live server, store **sandbox** purchases give Premium only to accounts on an admin-editable allow-list (App Review demo account, own testers); TestFlight and internal-track builds point at staging. Each purchase is **tied to its account**: the phone sets Apple `appAccountToken` / Google `obfuscatedExternalAccountId` to the user id and the server refuses a proof stamped for another account (409); other lock-outs go to support by hand for now.
 
 | Option | Notes |
 |---|---|

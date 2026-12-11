@@ -15,6 +15,13 @@ def test_secret_keys_are_dropped() -> None:
     assert drop_secrets(None, "info", event) == {"event": "request", "status": 200}
 
 
+def test_store_purchase_proofs_are_dropped_whatever_their_case() -> None:
+    proofs = {"purchase_token": "t", "purchaseToken": "t", "signed_transactions": ["j"], "signedPayload": "j"}
+    event = {"event": "store_notification", "body": proofs} | proofs
+
+    assert drop_secrets(None, "info", event) == {"event": "store_notification"}
+
+
 def test_hash_for_logs_is_salted_and_stable() -> None:
     assert hash_for_logs("user-1", "salt-a") == hash_for_logs("user-1", "salt-a")
     assert hash_for_logs("user-1", "salt-a") != hash_for_logs("user-1", "salt-b")

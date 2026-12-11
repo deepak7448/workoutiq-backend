@@ -225,3 +225,164 @@ def test_smtp_port_and_timeout_are_bounded(env: pytest.MonkeyPatch, name: str, v
 
     with pytest.raises(ValidationError, match=name.lower()):
         load()
+
+
+# --- the AI coach (DECISIONS D-2) ---
+
+
+@pytest.mark.parametrize("stage", ["staging", "prod"])
+def test_a_placeholder_ai_key_is_refused_online(env: pytest.MonkeyPatch, stage: str) -> None:
+    smtp(env).setenv("ENV", stage)
+    env.setenv("AI_API_KEY", "change-me-groq-key")
+    env.setenv("AI_MODEL", "openai/gpt-oss-120b")
+
+    with pytest.raises(ValidationError, match="AI_API_KEY is a placeholder") as error:
+        load()
+
+    assert "change-me-groq-key" not in str(error.value)
+
+
+def test_prod_starts_with_a_real_looking_ai_key_or_none(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("ENV", "prod")
+    assert load().ai_api_key is None  # the coach answers 503 coach_disabled
+
+    env.setenv("AI_API_KEY", "fake-test-groq-key-0123456789")
+    env.setenv("AI_MODEL", "openai/gpt-oss-120b")
+    settings = load()
+
+    assert settings.ai_api_key is not None
+    assert "fake-test-groq-key" not in repr(settings)
+
+
+def test_an_ai_key_needs_a_model(env: pytest.MonkeyPatch) -> None:
+    env.setenv("AI_API_KEY", "fake-test-groq-key-0123456789")
+
+    with pytest.raises(ValidationError, match="AI_API_KEY needs AI_MODEL") as error:
+        load()
+
+    assert "fake-test-groq-key" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    "name", ["LANGSMITH_TRACING", "LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING", "LANGCHAIN_TRACING_V2"]
+)
+@pytest.mark.parametrize("value", ["true", "false", "1"])
+def test_any_langsmith_tracing_variable_is_refused(env: pytest.MonkeyPatch, name: str, value: str) -> None:
+    # Any value: the libraries' own reading of it changes between versions.
+    env.setenv(name, value)
+
+    with pytest.raises(ValidationError, match=f"{name} would send coach chats to LangSmith"):
+        load()
+
+
+def test_an_empty_tracing_variable_is_allowed(env: pytest.MonkeyPatch) -> None:
+    env.setenv("LANGSMITH_TRACING", "")
+
+    assert load().env == "dev"
+
+
+def test_groq_log_is_refused(env: pytest.MonkeyPatch) -> None:
+    env.setenv("GROQ_LOG", "debug")
+
+    with pytest.raises(ValidationError, match="GROQ_LOG"):
+        load()
+
+
+@pytest.mark.parametrize("stage", ["staging", "prod"])
+def test_debug_logging_is_refused_online(env: pytest.MonkeyPatch, stage: str) -> None:
+    smtp(env).setenv("ENV", stage)
+    env.setenv("LOG_LEVEL", "debug")
+
+    with pytest.raises(ValidationError, match="LOG_LEVEL=debug"):
+        load()
+
+
+# --- the stores (DECISIONS D-4) ---
+
+PLAY = {
+    "PLAY_PACKAGE_NAME": "com.example.workoutiq",
+    "PLAY_SERVICE_ACCOUNT_JSON": '{"type": "service_account", "private_key": "fake-test-key-0123456789"}',
+    "PLAY_PUSH_AUDIENCE": "https://api.example.com/api/v1/webhooks/google-play",
+    "PLAY_PUSH_SERVICE_ACCOUNT": "pubsub-push@example.iam.gserviceaccount.com",
+}
+APPSTORE = {
+    "APPSTORE_BUNDLE_ID": "com.example.workoutiq",
+    "APPSTORE_ISSUER_ID": "fake-test-issuer",
+    "APPSTORE_KEY_ID": "FAKETEST01",
+    "APPSTORE_PRIVATE_KEY": "fake-test-p8-key-0123456789",
+}
+
+
+def stores(env: pytest.MonkeyPatch, **changes: str) -> pytest.MonkeyPatch:
+    for name, value in (PLAY | APPSTORE | changes).items():
+        env.setenv(name, value)
+    return env
+
+
+def test_both_stores_load_with_their_product_ids(env: pytest.MonkeyPatch) -> None:
+    stores(env, PLAY_PRODUCT_IDS='{"monthly": "premium_monthly"}')
+
+    settings = load()
+
+    assert settings.play_product_ids == {"monthly": "premium_monthly"}
+    assert settings.appstore_environment == "sandbox"
+    assert "fake-test-p8-key" not in repr(settings)
+
+
+@pytest.mark.parametrize("missing", [*PLAY, *APPSTORE])
+def test_a_store_is_set_up_whole_or_not_at_all(env: pytest.MonkeyPatch, missing: str) -> None:
+    stores(env).delenv(missing)
+
+    with pytest.raises(ValidationError, match="are set together or not at all"):
+        load()
+
+
+@pytest.mark.parametrize("stage", ["staging", "prod"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"PLAY_SERVICE_ACCOUNT_JSON": '{"private_key": "change-me"}'},
+        {"APPSTORE_PRIVATE_KEY": "change-me"},
+        {"APPSTORE_KEY_ID": "CHANGE-ME"},
+        {"PLAY_PRODUCT_IDS": '{"monthly": "change-me-monthly"}'},
+    ],
+)
+def test_placeholder_store_settings_are_refused_online(
+    env: pytest.MonkeyPatch, stage: str, change: dict[str, str]
+) -> None:
+    stores(smtp(env), APPSTORE_ENVIRONMENT="production", APPSTORE_APP_APPLE_ID="123", **change).setenv(
+        "ENV", stage
+    )
+
+    with pytest.raises(ValidationError, match="PLAY_\\* or APPSTORE_\\* setting is a placeholder") as error:
+        load()
+
+    assert "change-me" not in str(error.value).lower()
+
+
+def test_placeholder_store_settings_are_fine_in_dev(env: pytest.MonkeyPatch) -> None:
+    stores(env, APPSTORE_PRIVATE_KEY="change-me")
+
+    assert load().appstore_bundle_id == "com.example.workoutiq"
+
+
+def test_prod_refuses_the_app_store_sandbox(env: pytest.MonkeyPatch) -> None:
+    stores(smtp(env)).setenv("ENV", "prod")
+
+    with pytest.raises(ValidationError, match="APPSTORE_ENVIRONMENT=sandbox; ENV=prod needs production"):
+        load()
+
+
+def test_app_store_production_needs_the_apps_apple_id(env: pytest.MonkeyPatch) -> None:
+    stores(env, APPSTORE_ENVIRONMENT="production")
+
+    with pytest.raises(ValidationError, match="needs APPSTORE_APP_APPLE_ID"):
+        load()
+
+
+def test_prod_starts_without_stores(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("ENV", "prod")
+
+    settings = load()
+
+    assert (settings.play_package_name, settings.appstore_bundle_id) == (None, None)

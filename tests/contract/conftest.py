@@ -4,6 +4,7 @@ import pytest
 
 from app.core.config import Settings
 from app.main import create_app
+from tests.integration.test_coach import premium  # noqa: F401 (a fixture the coach contract tests use)
 
 
 @pytest.fixture(scope="module")

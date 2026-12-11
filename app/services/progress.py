@@ -161,7 +161,7 @@ class ProgressService:
         """DECISIONS D-19: the free plan reads the ranges in `plans.free_progress_ranges` (week and month);
         another range, or the strength series, is Premium. Records and measurements are never limited."""
         if strength or span not in (await self.meta.plans()).free_progress_ranges:
-            require_premium(user)
+            await require_premium(self.meta, user.id)
         last = today or datetime.now(UTC).date()
         first = monday_of(last) - timedelta(weeks=RANGE_WEEKS[span] - 1)
         weeks = await self.weeks(user.id, first, last)

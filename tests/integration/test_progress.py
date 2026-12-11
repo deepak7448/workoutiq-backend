@@ -12,7 +12,15 @@ from app.models.configuration import ConfigKey
 from app.services.progress import refresh_records
 from app.services.recovery import RecoveryService
 from tests.conftest import Api
-from tests.helpers import bearer, error_code, put_workout, save_config, sign_up, signed_in
+from tests.helpers import (
+    bearer,
+    error_code,
+    premium_plan,
+    put_workout,
+    save_config,
+    sign_up,
+    signed_in,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -80,7 +88,7 @@ async def demo_user(api: Api) -> tuple[uuid.UUID, dict[str, str]]:
 
 
 def premium(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("app.services.users.plan_of", lambda user: "premium")  # plans arrive in phase 8
+    monkeypatch.setattr("app.services.users.plan_of", premium_plan)
 
 
 def half(value: float) -> float:

@@ -13,7 +13,7 @@ from app.core.config import Settings, get_settings
 from app.core.security import hash_password
 from app.db.session import create_engine
 from app.schemas.auth import check_new_password
-from app.seed.load import DEMO_EMAIL, load_catalogue, load_demo_account
+from app.seed.load import DEMO_EMAIL, load_catalogue, load_demo_account, load_store_product_ids
 from app.seed.read import read_seed
 from app.seed.report import Report, SeedError
 from app.services.meta import ensure_config_defaults
@@ -41,6 +41,7 @@ async def seed(settings: Settings, *, with_demo: bool = False) -> tuple[Report, 
         async with engine.begin() as conn:
             await ensure_config_defaults(conn)
             report = await load_catalogue(conn, data)
+            await load_store_product_ids(conn, settings.play_product_ids, settings.appstore_product_ids)
             made_demo = await load_demo_account(conn, data, password_hash) if password_hash else False
     finally:
         await engine.dispose()

@@ -17,7 +17,6 @@ dependencies = [
   "argon2-cffi>=23.1",
   "pyjwt[crypto]>=2.10",
   "structlog>=24.4",
-  "orjson>=3.10",
   "httpx>=0.28",              # outbound calls (stores, AI, Google certs)
   "aioboto3>=13.2",           # S3-compatible storage
   "pillow>=11.0",             # photo re-encoding in the worker (phase 5); imported by the shared services
@@ -31,11 +30,12 @@ dependencies = [
   "jinja2>=3.1.6",
   "regex>=2024.11.6",          # \p{L} etc. in the shared client_name_pattern (stdlib re has no \p)
   "python-magic>=0.4.27",
+  "langchain-groq>=1.2.1",     # the coach's model, Groq (DECISIONS D-2)
+  "sse-starlette>=3.7.1",      # the coach's streamed answers (text/event-stream)
+  "langsmith>=0.16.12",        # already in via langchain-core; imported to switch tracing off
+  "app-store-server-library>=3.1.2",  # Apple's: signed transactions + notifications, App Store Server API
+  "google-auth>=2.63.4",             # Google's: service-account token for the Android Publisher API
 ]
-
-[project.optional-dependencies]
-auth-social = ["google-auth>=2.36"]          # phase 1b
-coach = ["sse-starlette>=2.1"]               # phase 6
 
 [dependency-groups]
 dev = [

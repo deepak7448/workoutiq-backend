@@ -102,10 +102,21 @@ def upload_limit(value: int, info: ValidationInfo) -> int:
     return in_range(value, info, "uploads")
 
 
+def coach_limit(value: int, info: ValidationInfo) -> int:
+    return in_range(value, info, "coach")
+
+
 def no_repeats(values: list[str]) -> list[str]:
     if len(set(values)) != len(values):
         raise invalid_field(FieldError.FIELD_INVALID)
     return values
+
+
+def few_accounts(values: list[str], info: ValidationInfo) -> list[str]:
+    max_accounts = rules_of(info)["sandbox_purchase_accounts_max"]
+    if len(values) > max_accounts:
+        raise invalid_field(FieldError.FIELD_INVALID, max=max_accounts)
+    return no_repeats(values)
 
 
 def thumb_side(value: int, info: ValidationInfo) -> int:
@@ -116,6 +127,10 @@ def thumb_side(value: int, info: ValidationInfo) -> int:
     return value
 
 
+# A user id as the admin shows it (lowercase, with hyphens), so it compares equal to str(user.id).
+USER_ID_PATTERN = "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+UserId = Annotated[str, StringConstraints(pattern=USER_ID_PATTERN)]
+SandboxAccounts = Annotated[list[UserId], AfterValidator(few_accounts)]
 WorkoutLimit = Annotated[int, AfterValidator(workout_limit)]
 DailyLimit = Annotated[int, AfterValidator(daily_limit)]
 
@@ -183,6 +198,24 @@ class Uploads(BaseModel):
 
     photo_max_mb: Annotated[int, AfterValidator(upload_limit)]
     max_photos_total: Annotated[int, AfterValidator(upload_limit)]  # progress photos kept per person
+
+
+CoachLimit = Annotated[int, AfterValidator(coach_limit)]
+
+
+class CoachLimits(BaseModel):
+    """`coach` (server-only; DECISIONS D-2): what the AI coach may cost. Days and months are UTC."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    daily_messages: CoachLimit  # model answers per person per day (fixed safety replies don't count)
+    # Fixed replies (self_harm, red_flag, safety) stored per person per day; past it they stream unsaved.
+    fixed_replies_per_day: CoachLimit
+    max_output_tokens: CoachLimit  # the longest answer
+    monthly_budget_inr: CoachLimit  # for everyone together; at it, 503 `coach_quota_reached` until next month
+    # Rupees per million tokens, so each answer's cost can be counted against the budget.
+    price_per_mtok_in_inr: CoachLimit
+    price_per_mtok_out_inr: CoachLimit
 
 
 # The upload schema's bounds, which a range may not pass (the database CHECKs hold the same numbers).
@@ -260,6 +293,8 @@ CONFIG_TYPES: dict[ConfigKey, Any] = {
     ConfigKey.IMAGE_SIZES: ImageSizes,
     ConfigKey.PLANS: Plans,
     ConfigKey.UPLOADS: Uploads,
+    ConfigKey.COACH: CoachLimits,
+    ConfigKey.SANDBOX_PURCHASE_ACCOUNTS: SandboxAccounts,
 }
 # Each key's default, as JSON: seeded as its row (services/meta.py ensure_config_defaults) and used when a row
 # is missing or invalid. The defaults must pass CONFIG_RULES (checked at startup).
@@ -295,6 +330,19 @@ CONFIG_DEFAULTS: dict[ConfigKey, JsonValue] = {
     },
     ConfigKey.PLANS: {"free_routines": 3, "free_progress_ranges": ["week", "month"]},
     ConfigKey.UPLOADS: {"photo_max_mb": 10, "max_photos_total": 1000},
+    # D-2: 30 answers a day, 800 tokens each, ₹5,000 a month. The two prices are PLACEHOLDERS for the user to
+    # set from the provider's price list for AI_MODEL (above Groq's larger models, so the budget errs safe).
+    ConfigKey.COACH: {
+        "daily_messages": 30,
+        "fixed_replies_per_day": 50,
+        "max_output_tokens": 800,
+        "monthly_budget_inr": 5000,
+        "price_per_mtok_in_inr": 60,
+        "price_per_mtok_out_inr": 80,
+    },
+    # Empty: on the live server no store test purchase gives Premium until the admin lists the account
+    # (the App Review account, testers).
+    ConfigKey.SANDBOX_PURCHASE_ACCOUNTS: [],
 }
 # What the admin may choose, checked by the server and shown to the admin's form.
 CONFIG_RULES: Rules = {
@@ -305,6 +353,8 @@ CONFIG_RULES: Rules = {
     "min_app_version_pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$",
     "client_name_max_chars": 40,
     "client_name_pattern": "^[\\p{L}\\p{M}\\p{N} ()'\u2019-]+$",
+    # Test accounts are a handful (App Review, a few testers); a long list would hand out free Premium.
+    "sandbox_purchase_accounts_max": 50,
     "limits_ranges": {
         "workout": {
             "max_kg": {"min": 100, "max": 1000},
@@ -332,6 +382,15 @@ CONFIG_RULES: Rules = {
         },
         # 10 MB is the user's ceiling for photos in (DECISIONS D-14) and the upload schema's bound.
         "uploads": {"photo_max_mb": {"min": 1, "max": 10}, "max_photos_total": {"min": 100, "max": 2000}},
+        # A bad or stolen admin session can raise the spend at most to these ceilings.
+        "coach": {
+            "daily_messages": {"min": 1, "max": 100},
+            "fixed_replies_per_day": {"min": 10, "max": 200},
+            "max_output_tokens": {"min": 200, "max": 2000},
+            "monthly_budget_inr": {"min": 100, "max": 50000},
+            "price_per_mtok_in_inr": {"min": 1, "max": 5000},
+            "price_per_mtok_out_inr": {"min": 1, "max": 5000},
+        },
     },
 }
 # What PATCH /v1/admin/config/{key} may change: catalog_version is the seed's; grievance_contact waits for
@@ -347,6 +406,8 @@ EDITABLE_KEYS = frozenset(
         ConfigKey.IMAGE_SIZES,
         ConfigKey.PLANS,
         ConfigKey.UPLOADS,
+        ConfigKey.COACH,
+        ConfigKey.SANDBOX_PURCHASE_ACCOUNTS,
     }
 )
 
@@ -369,6 +430,8 @@ class ConfigValues(BaseModel):
     image_sizes: ImageSizes
     plans: Plans
     uploads: Uploads
+    coach: CoachLimits
+    sandbox_purchase_accounts: list[str]
 
 
 class Range(BaseModel):
@@ -387,3 +450,4 @@ class AdminConfig(BaseModel):
     client_name_pattern: str  # for JavaScript `new RegExp(pattern, "u")`
     maintenance_message_forbidden_pattern: str  # the same
     min_app_version_pattern: str
+    sandbox_purchase_accounts_max: int

@@ -64,7 +64,7 @@ class RoutinesService:
             plan_values["tz_offset_min"] = offset_minutes(upload.created_at)
         plan_id, created = await repo.upsert_routine(self.session, user.id, client_id, plan_values)
         # Counted after the insert, under the lock, so two creates at once can't both pass.
-        if created and plan_of(user) != "premium":
+        if created and await plan_of(self.meta, user.id) != "premium":
             free_routines = (await self.meta.plans()).free_routines
             if await repo.routine_count(self.session, user.id) > free_routines:
                 raise AppError(ErrorCode.PREMIUM_REQUIRED)

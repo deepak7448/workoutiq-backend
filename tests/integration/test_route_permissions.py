@@ -45,6 +45,11 @@ PUBLIC = {
     "/api/v1/nutrition/foods",
     "/api/v1/nutrition/foods/{food_id}",
     "/api/v1/nutrition/meal-plans",
+    "/api/v1/subscriptions/plans",
+    # The stores' webhooks prove themselves with the store's signature (Google OIDC, Apple JWS), not our
+    # token; tests/integration/test_subscriptions.py checks that a forged one gets 401.
+    "/api/v1/webhooks/google-play",
+    "/api/v1/webhooks/app-store",
 }
 
 

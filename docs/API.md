@@ -5,7 +5,7 @@ Status: **§3 (except Google/Apple, phase 1b), §5 `/v1/me`, `/profile`, `/setti
 `/meal-plans`, and `/v1/meta/catalog` are built (phase 2); §4 C1–C4 and the first two §4.5 reads are built
 (phase 3); §4 C5–C9, the third §4.5 read and §8 are built (phase 4a); §9 is built (phase 4b, security fix round 1 done);
 §5 goals, active program and avatar, §7 routines and favourites, §10 the food log and water, §11 and §12 are built
-(phase 5, fix round 1 done); the rest is plan.** Date: 2026-12-10. Tables are in [DATA_MODEL.md](DATA_MODEL.md); design reasons in
+(phase 5, fix round 1 done); §13 (phase 6), §14 (phase 7) and §15 (phase 8) are built; the rest is plan.** Date: 2026-12-11. Tables are in [DATA_MODEL.md](DATA_MODEL.md); design reasons in
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
@@ -78,6 +78,7 @@ table and the enum differ.
 | 404 | `not_found` | missing, or another person's record | — (sync endpoints don't return 404, §4.4) |
 | 405 | `method_not_allowed` | the path exists, not with this method | invalid |
 | 409 | `conflict` | a business rule blocks it; `details` says why (e.g. `{"programs": ["full_body_3day"]}`) | — (admin only) |
+| 409 | `purchase_linked_elsewhere` | `POST /v1/subscriptions/verify` or `/restore`: the store purchase is already linked to another account (one purchase, one account), or the purchase names another account (Apple `appAccountToken` / Google `obfuscatedExternalAccountId`) | — (the subscription screen shows the copy) |
 | 413 | `payload_too_large` | body over the limit (1 MB; sync batch 5 MB) | **invalid (new, §4.6)** |
 | 415 | `unsupported_media_type` | a body sent with a `Content-Type` other than `application/json` | invalid |
 | 422 | `validation_failed` | field errors in `fields` | invalid |
@@ -93,14 +94,17 @@ table and the enum differ.
 | 422 | `file_type_not_allowed` | **never a response status**: an `Upload`'s `reason` when rejected: the type sniffed from the bytes isn't JPEG, PNG or WebP (the declared `content_type` and any name are ignored), or the image is animated | — (show the copy; pick another photo) |
 | 422 | `file_too_large` | **never a response status**: an `Upload`'s `reason`: the stored file is over 10 MB or 40 megapixels | — |
 | 422 | `file_unreadable` | **never a response status**: an `Upload`'s `reason`: nothing was uploaded, or the image is truncated or corrupt | — |
+| 422 | `purchase_invalid` | `POST /v1/subscriptions/verify`: the store's server doesn't confirm the purchase (unknown, not paid yet, another app's, or not one of our products) | — (the subscription screen shows the copy; nothing changes) |
 | 422 | `photo_limit_reached` | `POST /v1/progress-photos/uploads` when the person already keeps `uploads.max_photos_total` progress photos (user decision 2026-12-10; avatars don't count) | — (show the copy: delete some photos to add more) |
 | 422 | `file_has_hidden_content` | **never a response status**: an `Upload`'s `reason`: data after the image's end (a second file appended) or script / executable markers in its metadata (ARCHITECTURE §11a); the file is deleted | — (re-save the photo on the phone and try again) |
 | 429 | `rate_limited` | too many requests; `params.retry_after_s` and `Retry-After` | server (retry) |
+| 429 | `coach_daily_limit` | `POST /v1/ai-coach/chat` after the day's `coach.daily_messages` model answers (UTC day); `params {daily_limit, retry_after_s}` and `Retry-After` (seconds to the next UTC day). Red-flag and safety messages are still answered | — (the coach screen shows the copy; `/v1/ai-coach/usage` has the numbers) |
 | 500 | `server_error` | bug | server (retry) |
 | 503 | `unavailable` | the database or Redis can't be reached (or refused for a passing reason, e.g. a deadlock); `Retry-After: 5` | server (retry) |
+| 503 | `coach_disabled` | the coach is switched off (`coach_enabled` false) or the server has no AI key | — (the coach screen shows "unavailable") |
+| 503 | `coach_quota_reached` | the coach's monthly budget (`coach.monthly_budget_inr`, everyone together, UTC month) is used up; until the next month | — (the same) |
+| 503 | `store_unavailable` | a purchase or store notification can't be checked: the store's server failed or can't be reached, or that store isn't set up on this server (`Retry-After` when the store failed) | — (try again later; a store resends its notifications) |
 | 503 | `upload_failed` | **never a response status**: an `Upload`'s `reason` when the worker couldn't check the file after 3 tries (storage or database down) | — (upload the photo again) |
-
-Planned, added to `ErrorCode` by the phase that first sends them: `coach_disabled`, `coach_quota_reached` (503).
 
 `message_key` is always `errors.<code>`. One `code_invalid` for every code failure, so the answer tells a
 guesser nothing.
@@ -552,39 +556,125 @@ A weekly or monthly total is the sum over the days that have data, null when non
 
 ## 13. AI coach (`ai_coach.py`)
 
+Built 2026-12-11 (phase 6, DECISIONS D-2: Groq through LangChain, behind `app/clients/ai.py`).
+
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| POST | `/v1/ai-coach/chat` | U★ | `{conversation_id?, message ≤1000 | prompt_id}` → 200 `text/event-stream`: `event: meta {conversation_id, message_id}` · `event: delta {text}` · `event: done {kind, tokens}` · `event: error {code}` | spec §23 example. IK. Red-flag / safety replies come back as one `delta` with `kind: red_flag|safety`. 503 `coach_disabled`, `coach_quota_reached` |
-| GET | `/v1/ai-coach/conversations` | U★ | Pg → `[Conversation]` | |
-| GET | `/v1/ai-coach/conversations/{id}/messages` | U★ | Pg → `[CoachMessage]` | |
-| DELETE | `/v1/ai-coach/conversations/{id}` | U | → 204 | allowed for free users too (their old chats after Premium ends) |
-| GET | `/v1/ai-coach/usage` | U★ | → 200 `{today_messages, daily_limit}` | |
+| POST | `/v1/ai-coach/chat` | U (model answer U★) | `ChatRequest` → 200 `text/event-stream`: `event: meta {conversation_id, message_id}` · `event: delta {text}` (one or more) · then `event: done {kind, tokens}` or `event: error {code}` | spec §23 example. **IK** (required). See "Chat" below. 403 `premium_required` (model answers only); 404 another person's `conversation_id`; 422 `prompt_id` `field_invalid`; 429 `coach_daily_limit`, `rate_limited` (10 model answers / min; never for a fixed reply); 503 `coach_disabled`, `coach_quota_reached` |
+| GET | `/v1/ai-coach/conversations` | U | Pg → `[Conversation]` | any plan (fixed replies are saved for free users too); latest activity first (keyset on `updated_at`, id) |
+| GET | `/v1/ai-coach/conversations/{id}/messages` | U | Pg → `[CoachMessage]` | any plan; newest first (keyset on `created_at`, id); another person's id → 404 |
+| DELETE | `/v1/ai-coach/conversations/{id}` | U | → 204 | any plan; its messages go with it (also during an answer: the answer is then not kept, but still counted and charged); 204 also when already gone or not the caller's (nothing of anyone else's is touched) |
+| GET | `/v1/ai-coach/usage` | U★ | → 200 `CoachUsage` | |
 
----
+`ChatRequest {conversation_id?, message?, prompt_id?}` (`message`: 1–1000 characters after trimming, no NUL or
+lone surrogate): exactly one of `message` and `prompt_id`, else 422 `body` `field_invalid`. `prompt_id` is a
+coach.json `prompts` id whose label has no `{placeholder}` (`beginner_chest`, `five_day_muscle`,
+`deadlift_alternatives`, `biceps_heads`, `home_no_equipment`); the server sends that label, in the caller's
+language, as the question. For the contextual chips (`alternatives_to`, `explain_muscle`, `adjust_plan`) the phone
+sends its filled-in label as `message`. No `conversation_id` starts a new conversation, titled with the question's
+first 80 characters.
+
+**Chat** (ARCHITECTURE §16; user decisions A and B, 2026-12-11):
+- Order of checks: 422 (body, `prompt_id`), then the **fixed replies** (never refused after this point), then 403 `premium_required`, 503
+  `coach_disabled`, 429 `rate_limited` (10 / min), 503 `coach_quota_reached`, 404 (conversation), 429
+  `coach_daily_limit`. Every refusal comes before the stream, as a normal error body.
+- A **self-harm, red-flag or safety** message (coach.json groups, checked in `fixed_reply_order`: self_harm,
+  red_flag, safety; first match wins) gets that group's fixed reply in the caller's language as one `delta`,
+  then `done {kind: self_harm|red_flag|safety, tokens: 0}`. This is for **every plan, also with the coach
+  switched off**: no model call, and it doesn't count against the daily cap or the budget, so an emergency reply
+  is never refused, and has no per-minute limit. It is saved in a conversation like any chat; a
+  `conversation_id` that is gone or another person's never gives 404 here: the reply starts a new conversation
+  (the other person's is not touched). It is stored **up to `coach.fixed_replies_per_day` (default 50) per person and UTC
+  day** (decision D). Past that the reply still streams, but nothing is saved: `meta {conversation_id: null,
+  message_id: null}`, and the Idempotency-Key is released. **Self-harm** (decision E): the person's words are
+  never stored; their message is saved with empty `content` (kind `self_harm`), a new conversation gets
+  `title: null`, and only the helpline reply is kept. Matching ignores look-alike spellings: the text is NFKC-normalised, invisible format
+  characters (zero-width, soft hyphen, direction marks) are removed and curly apostrophes made straight.
+- Otherwise the model answers in `delta`s, then `done {kind: model, tokens}` (`tokens` = the answer's output
+  tokens). If the provider fails mid-answer, or the answer can't be saved: `error {code: unavailable}` after
+  what was sent. An answer without a word (a failure, or a hang-up before it) is not stored and doesn't use up
+  the day's message. While an answer streams, its question shows `kind: error`; it becomes `model` once the
+  answer is kept (so a stream that never ran leaves no lone question in the history).
+- **`kind` labels the answer**: in `done` and in `CoachMessage`, `model` = written by the AI (the phone shows
+  "AI-generated · not medical advice" on it); `self_harm` / `red_flag` / `safety` = coach.json's fixed text;
+  `error` = a failed answer (and its question, which is then left out of the model's history).
+- The reply language follows `Accept-Language` (fixed replies from the Hindi overlay; the model is told to
+  answer in Hindi).
+- The answer is saved when the stream ends, also when the phone hangs up halfway (what was sent is kept, and
+  counted; a hang-up before the first word counts no output tokens).
+- **Idempotency-Key**: the same key and body again (within 24 h of the answer ending) replays the saved answer
+  as `meta`, one `delta`, `done`/`error`, without a model call, on any plan; while the first request is still
+  answering → 429 `rate_limited` (`retry_after_s` 1). The same key with another body → 422
+  `idempotency_key_reused`. The key is kept only when an answer was saved: a request refused before the
+  stream, an unsaved fixed reply, an answer with no word or a chat deleted during its answer frees it (the same
+  request may be sent again). This is settled after every response, also when the phone hung up before the
+  stream started (a model answer that never started then gives the day's message back; a fixed reply was
+  already saved, so its key is kept). A server that dies mid-answer frees it within 5 minutes.
 
 ## 14. Notifications (`notifications.py`)
 
+Built in phase 7. **DECISIONS D-3 = A** (user, 2026-12-11): the phone schedules and sends every notification itself
+(notifications.json); the server only keeps the person's preferences so they follow them to a new phone. Not built
+(D-3 = A): push device tokens, server-sent notifications and their read marks.
+
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| GET | `/v1/notifications/preferences` | U | → 200 `NotificationPrefs` | |
-| PUT | `/v1/notifications/preferences` | U | `NotificationPrefs` → 200 | spec §25 "allow users to disable" |
-| PUT | `/v1/notifications/devices/{token}` | U | `{platform, app_version, locale}` → 204 | only if D-3 = server push |
-| DELETE | `/v1/notifications/devices/{token}` | U | → 204 | on sign-out |
-| GET | `/v1/notifications` | U | Pg → `[Notification]` | only if D-3 = server push |
-| POST | `/v1/notifications/{id}/read` | U | → 204 | |
+| GET | `/v1/notifications/preferences` | U | → 200 `SavedNotificationPrefs` | before the first PUT: the new-user defaults (`enabled: false`) with `saved: false`, and nothing is written |
+| PUT | `/v1/notifications/preferences` | U | `NotificationPrefs` → 200 `SavedNotificationPrefs` (`saved: true`) | replaces the whole document (every field required, unknown fields → 422); spec §25 "allow users to disable". No `Idempotency-Key`: the person is the identity, so a repeat changes nothing. Write limit 120 / min |
+
+**Phone:** the body is the phone's `SettingsService.notifications` map with every key filled in (`saved` is never
+sent). The new-user defaults are copy_profile.json `settings_defaults.new_user.notifications` (read by the server at
+start-up) with its `types_when_enabled` as the type switches, so a phone that turns notifications on for the first
+time ends up with what it would have chosen anyway. **At sign-in:** GET; if `saved` is false and the phone has local
+choices, PUT them (they are the person's, made before the account or offline); otherwise adopt the server's.
 
 ---
 
 ## 15. Subscriptions (`subscriptions.py`) — spec §26, "do not simulate successful payments"
 
+Built in phase 8 (DECISIONS D-4 = A: Google Play Billing + App Store). Premium comes only from what a store's server
+confirms; the phone sends the store's proof of a purchase and never a plan, status or date (every request body
+refuses unknown fields: 422). Premium = a subscription with status `active`, `in_grace` or `cancelled` whose period
+hasn't ended (DATA_MODEL §13); every Premium check (U★) reads it fresh, so a refund or renewal applies on the next
+request. **Store test (sandbox) purchases** give Premium on dev and staging; on the live server (ENV=prod) only to
+the accounts in the admin's `sandbox_purchase_accounts` list (§19, user decision 2026-12-11), e.g. the App Review
+account.
+
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| GET | `/v1/subscriptions/plans` | P | → 200 `[{id, name, products: [{key, period, play_product_id, app_store_product_id}]}]` | prices are shown from the store, not from us |
-| GET | `/v1/subscriptions/me` | U | → 200 `{plan, status, store, renews_on, access_until}` | |
-| POST | `/v1/subscriptions/verify` | U | `{store, product_key, purchase_token | signed_transaction}` → 200 `Subscription` | IK. Verified with the store server API; never trusts the phone. 422 `purchase_invalid` |
-| POST | `/v1/subscriptions/restore` | U | `{store, purchase_tokens: [...] | signed_transactions: [...]}` → 200 `Subscription | null` | "Restore purchases" |
-| POST | `/v1/webhooks/google-play` | W | Pub/Sub push (RTDN) → 204 | OIDC token checked; dedupe by message id |
-| POST | `/v1/webhooks/app-store` | W | App Store Server Notifications V2 (signed JWS) → 200 | signature chain checked; dedupe by `notificationUUID` |
+| GET | `/v1/subscriptions/plans` | P | → 200 `[SubscriptionPlan]` | prices are shown from the store, not from us; store ids are null until set (env `PLAY_PRODUCT_IDS` / `APPSTORE_PRODUCT_IDS`, written by `make seed`) |
+| GET | `/v1/subscriptions/me` | U | → 200 `Subscription` | `/v1/me`'s `plan` is the same |
+| POST | `/v1/subscriptions/verify` | U | `PurchaseProof {store: google_play|app_store, product_key, purchase_token|null, signed_transaction|null}` → 200 `Subscription` | IK (a repeat with the same key and body checks again; the purchase is stored once). `purchase_token` for `google_play`, `signed_transaction` for `app_store` (422 on the missing field, or on the other store's field). Checked with the store's server API; never trusts the phone. The **store's** product counts: `product_key` is what the phone showed (a downgrade made in the store is honoured). 422 `purchase_invalid`; 409 `purchase_linked_elsewhere`; 503 `store_unavailable`. One of the person's 30 purchase checks an hour |
+| POST | `/v1/subscriptions/restore` | U | `RestoreRequest {store: google_play|app_store, purchase_tokens|null, signed_transactions|null}` (1–20 of the store's kind) → 200 `Subscription | null` | "Restore purchases": links every purchase the store confirms; null when it confirms none; 409 `purchase_linked_elsewhere` when the only ones it confirms are another account's. Each distinct proof counts as one of the 30 purchase checks an hour |
+| POST | `/v1/webhooks/google-play` | W | Pub/Sub push (RTDN) `{message: {data, messageId}, subscription}` → 204 | OIDC token checked (audience `PLAY_PUSH_AUDIENCE`, email `PLAY_PUSH_SERVICE_ACCOUNT`, Google's keys), else 401; dedupe by message id; 503 while the store can't be asked (Pub/Sub sends it again) |
+| POST | `/v1/webhooks/app-store` | W | App Store Server Notifications V2 `{signedPayload}` → 200 | signature chain checked to Apple's root and our bundle id, else 401; dedupe by `notificationUUID` |
+
+`purchase_token`: Google Play Billing's `purchaseToken` (the server keeps only its SHA-256). `signed_transaction`:
+StoreKit 2's `jwsRepresentation`. `product_key`: `monthly` | `yearly` (subscription.json).
+
+**One purchase, one account.** The phone sets the buyer's user id on the purchase: Apple `appAccountToken`, Google
+`obfuscatedExternalAccountId` (BillingFlowParams `setObfuscatedAccountId`). A purchase naming another account is
+refused with 409 `purchase_linked_elsewhere`; a purchase without one goes to the first account that verifies it.
+
+**How notifications change a subscription.** Google SUBSCRIPTION_REVOKED and Apple REVOKE end Premium at once
+(also when they arrive while the purchase is being verified). A Google voided purchase or an Apple REFUND always asks
+the store first (also for a purchase no account has linked yet): Premium ends only if the store no longer grants the current period (a refund of an older renewal
+leaves the paid period; a refund arriving while a verify asks the store makes it ask once more). A refunded or
+revoked subscription gives Premium again only when the store reports a paid period ending later than the refunded
+one (Apple: subscribed again; Google: a paused subscription resumed and paid), or, for a refund only, Apple sends
+REFUND_REVERSED (revoked stays final); a Google resubscription is a new token. Any other notification applies what the store's server reports. An answer the store gave before the one a
+subscription already holds is dropped, so a slow verify or reconcile never puts back an older state.
+
+**Acknowledging a Play purchase.** The phone acknowledges it (`in_app_purchase`'s `completePurchase`) only after
+`/verify` returns 200; the server never acknowledges. Google refunds a purchase not acknowledged within 3 days, so
+the phone retries verify (and then `completePurchase`) on each start until it succeeds. On iOS `completePurchase`
+finishes the transaction, also only after a 200.
+
+Webhooks answer 401 `unauthenticated` when forged. Only refused calls count against a limit, 60 refused calls a
+minute from one address. Google's hook checks the token first and answers 429 only to refused calls once the
+minute is full: Google pushes from shared addresses that anyone's Pub/Sub subscription can use, so a genuine push
+is never refused. Apple's hook answers 429 to any call from that address for the rest of the minute, before
+checking the signature (Apple sends from its own addresses).
 
 ---
 
@@ -683,7 +773,7 @@ and return `total`. 409 `conflict` carries `details` for locked deletes and over
 | `reports.saveNote` | PUT `/v1/admin/reports/{id}/note` | `reports.edit` |
 | `subscriptions.get` | GET `/v1/admin/subscriptions` (plans, premium programs, subscribers — read only; no refunds from the admin) | `subscriptions.view` |
 | `config.get` | GET `/v1/admin/config` → `AdminConfig` (§20): the editable values in force (read fresh) and the rules the form checks | `config.view` |
-| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`, `image_sizes`, `plans`, `uploads`; `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `image_sizes.thumb_side` `too_large {max}` when not below `photo_max_side`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only), `grievance_contact` (D-11) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
+| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`, `image_sizes`, `plans`, `uploads`, `coach`, `sandbox_purchase_accounts`; `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `image_sizes.thumb_side` `too_large {max}` when not below `photo_max_side`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only), `grievance_contact` (D-11) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
 
 Response shapes are the TypeScript types in `workoutiq-admin/src/shared/types/admin.ts` and `api/types.ts`
 (`AdminExercise`, `ModelState`, `MediaRow`, `ReportView`, `DashboardData`, …). A contract test compares the
@@ -698,7 +788,7 @@ today; the real API returns `false`, so the admin type changes to `boolean` (adm
 ```text
 Me            {id, email, email_verified, role: user|admin|content_editor|support, plan: free|premium,
                status, profile: Profile, goals: Goals|null, settings: Settings}
-               (phase 1: plan is always free until phase 8; goals is null until PUT /v1/me/goals)
+               (plan: from the subscriptions, API.md §15; goals is null until PUT /v1/me/goals)
 Profile       {full_name, date_of_birth, height_cm, sex_for_formulas: male|female|prefer_not_to_say|null,
                anatomical_model, units, active_program_id|null, avatar_url|null}   (avatar_url: a 5-minute link, owner only)
 Goals         {goal, experience, activity_level|null, days_per_week, workout_minutes, equipment_preset, equipment_ids,
@@ -725,15 +815,40 @@ Uploads       {photo_max_mb, max_photos_total}   (integer MB: POST …/uploads w
 ClientNames   {mobile, admin}   (what the "new sign-in" email calls each client)
 AdminConfig   {values: ConfigValues, limits_ranges: {workout: {max_kg: Range, …}, daily: {workouts: Range, …},
                image_sizes: {photo_max_side: Range, thumb_side: Range, avatar_side: Range, webp_quality: Range},
-               plans: {free_routines: Range}, uploads: {photo_max_mb: Range, max_photos_total: Range}},
+               plans: {free_routines: Range}, uploads: {photo_max_mb: Range, max_photos_total: Range},
+               coach: {daily_messages: Range, max_output_tokens: Range, monthly_budget_inr: Range,
+               price_per_mtok_in_inr: Range, price_per_mtok_out_inr: Range}},
                maintenance_message_max_chars, maintenance_message_forbidden_pattern, client_name_max_chars,
-               client_name_pattern, min_app_version_pattern}
+               client_name_pattern, min_app_version_pattern, sandbox_purchase_accounts_max}
                (GET /v1/admin/config and the PATCH answer; the rules are defined in the server's code.
                Read both patterns with `new RegExp(pattern, "u")`; client_name_pattern uses \p{…}, and a message
                matching maintenance_message_forbidden_pattern anywhere is refused; client names are trimmed first)
 ConfigValues  {coach_enabled, form_check_enabled, maintenance_message, min_app_version, client_names: ClientNames,
-               limits: Limits, image_sizes: ImageSizes, plans: Plans, uploads: Uploads}
+               limits: Limits, image_sizes: ImageSizes, plans: Plans, uploads: Uploads, coach: CoachLimits,
+               sandbox_purchase_accounts}
+               (sandbox_purchase_accounts: user ids, lowercase with hyphens, at most sandbox_purchase_accounts_max
+               (50), no repeats; default []; on the live server only these accounts get Premium from a store test
+               purchase, §15)
+CoachLimits   {daily_messages, fixed_replies_per_day, max_output_tokens, monthly_budget_inr, price_per_mtok_in_inr,
+               price_per_mtok_out_inr}
+               (integers, server-only, DECISIONS D-2: model answers per person per UTC day; fixed replies stored
+               per person per UTC day (decision D; past it they stream unsaved); the longest answer in tokens; the monthly budget for everyone, in rupees; rupees per million input / output tokens,
+               which price each answer for the budget — defaults are placeholders until set from the provider's
+               price list)
 Range         {min, max}
+Conversation  {id, title|null, created_at, updated_at}   (title: the first question's first 80 characters; null
+               when it started with a self-harm message)
+CoachMessage  {id, role: user|assistant, kind: model|self_harm|red_flag|safety|error, prompt_id|null, content, created_at}
+               (a user message's kind is how it was answered; `model` = AI-written, labelled so in the app;
+               `error` = the answer failed, content is what was sent before; a `self_harm` user message has
+               empty content: the person's words are never stored, decision E)
+CoachUsage    {today_messages, daily_limit}   (model answers today, UTC; fixed replies don't count)
+NotificationPrefs {enabled, reminder_time, workout_reminders, scheduled_workouts, hydration_reminders,
+               workout_completion, progress_reports, personal_records}   (the PUT body; JSON booleans only, never
+               "true" or 1; reminder_time "HH:MM", 24-hour, the phone's local time; one switch per notifications.json
+               type)
+SavedNotificationPrefs NotificationPrefs + {saved}   (the GET and PUT answer; saved: false = never saved, these
+               are the new-user defaults)
 ConfigUpdate  {value}   (PATCH /v1/admin/config/{key} body: the key's whole value)
 Workout       {id (server uuid), client_uuid, local_id, routine_id, name, started_at, duration_s, notes,
                exercises: [{exercise_id, sets: [Set]}], heart_rate: HeartRateSummary|null, received_at}
@@ -826,5 +941,13 @@ PersonalRecord {exercise_id, record_type: heaviest_set|best_e1rm|most_reps_bodyw
                workout_set_id, achieved_at}   (achieved_at: the workout's start, in its local offset)
 Recovery      {estimate, as_of, muscles: [MuscleRecovery], suggestions: [group_id]}
 MuscleRecovery {muscle_id, status: no_data|ready|recovering|fatigued, last_trained_at|null, hours_since|null, load_72h}
+Subscription  {plan: free|premium, status: active|in_grace|on_hold|cancelled|expired|refunded|revoked|null,
+               store: google_play|app_store|null, product_key|null, started_at|null, renews_on|null,
+               access_until|null}
+               (the subscription giving access, else the latest; started_at, renews_on and access_until are UTC
+               instants: started_at is the first purchase, renews_on and access_until are set only while it gives
+               access, renews_on only when it renews by itself; all null on the free plan with no subscription)
+SubscriptionPlan {id: premium, products: [StoreProduct]}
+StoreProduct  {key, period: month|year, play_product_id|null, app_store_product_id|null}
 DataExport    {id, status, download_url?, expires_at?}
 ```

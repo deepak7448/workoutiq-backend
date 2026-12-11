@@ -7,6 +7,7 @@ the others within `CACHE_TTL_S`."""
 
 import asyncio
 import time
+import uuid
 from collections.abc import Callable
 from typing import Any
 
@@ -27,6 +28,7 @@ from app.schemas.meta import (
     AdminConfig,
     AppConfig,
     ClientNames,
+    CoachLimits,
     ConfigValues,
     ImageSizes,
     Limits,
@@ -101,8 +103,11 @@ async def ensure_config_defaults(conn: AsyncConnection) -> None:
 class ConfigCache:
     """One per API process (app.state.configuration), with the code's defaults and rules."""
 
-    def __init__(self, ttl_s: float = CACHE_TTL_S, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(
+        self, ttl_s: float = CACHE_TTL_S, clock: Callable[[], float] = time.monotonic, live: bool = False
+    ) -> None:
         check_rules(CONFIG_RULES)
+        self.live = live  # ENV=prod: settings meant for the live server only apply (sandbox purchases)
         self.rules: Rules = CONFIG_RULES
         self.defaults: dict[ConfigKey, Any] = CONFIG_DEFAULTS
         self.ttl_s = ttl_s
@@ -180,6 +185,22 @@ class MetaService:
         uploads: Uploads = (await self.cache.get(self.session))[ConfigKey.UPLOADS]
         return uploads
 
+    async def coach_enabled(self) -> bool:
+        enabled: bool = (await self.cache.get(self.session))[ConfigKey.COACH_ENABLED]
+        return enabled
+
+    async def coach_limits(self) -> CoachLimits:
+        limits: CoachLimits = (await self.cache.get(self.session))[ConfigKey.COACH]
+        return limits
+
+    async def sandbox_purchases_count_for(self, user_id: uuid.UUID) -> bool:
+        """Whether a store sandbox (test) purchase gives this person Premium: always off the live server; on
+        it (ENV=prod) only for the accounts the admin lists (user decision 2026-12-11)."""
+        if not self.cache.live:
+            return True
+        accounts: list[str] = (await self.cache.get(self.session))[ConfigKey.SANDBOX_PURCHASE_ACCOUNTS]
+        return str(user_id) in accounts
+
     async def client_names(self) -> ClientNames:
         names: ClientNames = (await self.cache.get(self.session))[ConfigKey.CLIENT_NAMES]
         return names
@@ -198,6 +219,7 @@ class MetaService:
             client_name_pattern=rules["client_name_pattern"],
             maintenance_message_forbidden_pattern=rules["maintenance_message_forbidden_pattern"],
             min_app_version_pattern=rules["min_app_version_pattern"],
+            sandbox_purchase_accounts_max=rules["sandbox_purchase_accounts_max"],
         )
 
     async def set_config(self, admin: User, role: str, key: ConfigKey, value: Any) -> AdminConfig:

@@ -49,6 +49,18 @@ async def retry_after(redis: Redis, key: str, limit: int, window_s: int, cost: i
     item, rate_limiter = Limit(limit, window_s), limiter(redis)
     if await rate_limiter.hit(item, key, cost=cost):
         return 0
+    return await seconds_to_wait(rate_limiter, item, key)
+
+
+async def wait_needed(redis: Redis, key: str, limit: int, window_s: int) -> int:
+    """Like retry_after, but records nothing: for limits that only count failures."""
+    item, rate_limiter = Limit(limit, window_s), limiter(redis)
+    if await rate_limiter.test(item, key):
+        return 0
+    return await seconds_to_wait(rate_limiter, item, key)
+
+
+async def seconds_to_wait(rate_limiter: MovingWindowRateLimiter, item: Limit, key: str) -> int:
     stats = await rate_limiter.get_window_stats(item, key)
     return max(1, math.ceil(stats.reset_time - time.time()))
 

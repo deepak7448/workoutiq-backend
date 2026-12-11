@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1 import (
     activity,
     admin_config,
+    ai_coach,
     anatomy,
     auth,
     equipment,
@@ -12,11 +13,13 @@ from app.api.v1 import (
     measurements,
     meta,
     muscles,
+    notifications,
     nutrition,
     privacy,
     programs,
     progress,
     recovery,
+    subscriptions,
     users,
     workouts,
 )
@@ -49,3 +52,7 @@ api_router.include_router(activity.router)
 api_router.include_router(measurements.router)
 api_router.include_router(progress.router)
 api_router.include_router(recovery.router)
+api_router.include_router(ai_coach.router)
+api_router.include_router(notifications.router)
+api_router.include_router(subscriptions.router)
+api_router.include_router(subscriptions.webhooks_router)

@@ -34,7 +34,7 @@ from app.schemas.auth import AdminSession, RegisterRequest, SignedIn, Tokens, Ve
 from app.services import audit, rate_limit
 from app.services.meta import MetaService
 from app.services.otp import OtpService, no_hint_floor
-from app.services.users import UsersService, plan_of, role_of
+from app.services.users import UsersService, role_of
 
 Client = Literal["mobile", "admin"]
 log = structlog.get_logger()
@@ -87,7 +87,7 @@ class AuthService:
         self.email = email
         self.settings = settings
         self.otp = OtpService(session, redis, email, settings)
-        self.users = UsersService(session, storage)
+        self.users = UsersService(session, storage, meta)
         self.meta = meta
 
     def email_key(self, email: str) -> str:
@@ -298,7 +298,7 @@ class AuthService:
             sub=user.id,
             family_id=family_id,
             ttl=timedelta(seconds=self.settings.access_token_ttl_s),
-            extra={"role": role_of(user), "plan": plan_of(user), "cli": client},
+            extra={"role": role_of(user), "cli": client},
         )
         return Tokens(
             access_token=access_token,

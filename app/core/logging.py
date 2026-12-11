@@ -32,6 +32,15 @@ REDACTED_KEYS = frozenset(
         "otp",
         "email",
         "body",
+        # Store purchase proofs: each one lets anyone ask the store about the purchase (keys are compared
+        # lowercased, so Google's purchaseToken is "purchasetoken").
+        "purchase_token",
+        "purchasetoken",
+        "purchase_tokens",
+        "signed_transaction",
+        "signed_transactions",
+        "signedpayload",
+        "signed_payload",
     }
 )
 
@@ -67,6 +76,8 @@ def exception_type_only(_: Any, __: str, event: MutableMapping[str, Any]) -> Mut
         event["error_type"] = exc_info[0].__name__
     return event
 
+
+QUIET_LIBRARIES = ("groq", "httpcore", "httpx", "langchain", "langchain_core", "langchain_groq", "langsmith")
 
 # One stdout handler for the standard-library loggers (uvicorn, arq, sqlalchemy), rendered by the same
 # structlog chain, so their lines are JSON and pass the redaction too.
@@ -105,8 +116,10 @@ def configure_logging(level: str) -> None:
         logging.getLogger(name).propagate = True
     # Our access_log middleware writes the one line per request; uvicorn's would add the raw path and query.
     logging.getLogger("uvicorn.access").disabled = True
-    # httpx logs every outgoing URL at INFO; provider URLs can carry an address or a token.
-    logging.getLogger("httpx").setLevel(logging.WARNING)
+    # Below WARNING these log outgoing URLs (which can carry an address or a token) and request bodies (a
+    # coach prompt holds a person's goals and questions), whatever LOG_LEVEL is.
+    for name in QUIET_LIBRARIES:
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def hash_for_logs(value: str, salt: str) -> str:

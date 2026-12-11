@@ -1,3 +1,5 @@
+import os
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Self
@@ -11,6 +13,8 @@ MIN_SECRET_BYTES = 32
 PLACEHOLDER_MARK = "change-me"
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
+# LangChain sends every chat to LangSmith when one of these is set (LANGSMITH_TRACING, LANGCHAIN_TRACING_V2…).
+TRACING_ENV = re.compile(r"^(LANGSMITH|LANGCHAIN)_TRACING(_V2)?$")
 
 
 class JwtKey(BaseModel):
@@ -72,6 +76,27 @@ class Settings(BaseSettings):
     s3_secret_access_key: SecretStr | None = None
     s3_private_bucket: str = "wiq-private"
 
+    # The AI coach (DECISIONS D-2: Groq through LangChain). The key never leaves the server. No key: staging
+    # and prod answer 503 `coach_disabled`; dev and test use the labelled FakeAI (app/clients/ai.py).
+    ai_api_key: SecretStr | None = None
+    ai_model: str | None = None  # a Groq model id; .env.example has a suggestion
+
+    # Store purchases (DECISIONS D-4). Unset store = its purchases can't be checked (503 `store_unavailable`);
+    # nothing is ever granted without the store's server. Product ids map subscription.json price ids
+    # (`monthly`, `yearly`) to the store's product ids; `make seed` writes them to subscription_products.
+    play_package_name: str | None = None
+    play_service_account_json: SecretStr | None = None  # the key file of a service account with Play access
+    play_push_audience: str | None = None  # the audience set on the Pub/Sub push subscription
+    play_push_service_account: str | None = None  # the service account email Pub/Sub signs pushes with
+    play_product_ids: dict[str, str] = {}
+    appstore_bundle_id: str | None = None
+    appstore_app_apple_id: int | None = None  # needed for production
+    appstore_environment: Literal["sandbox", "production"] = "sandbox"
+    appstore_issuer_id: str | None = None
+    appstore_key_id: str | None = None
+    appstore_private_key: SecretStr | None = None  # the In-App Purchase key (.p8 contents)
+    appstore_product_ids: dict[str, str] = {}
+
     # Only the test suite reads these.
     test_database_url: str | None = None
     test_redis_url: str | None = None
@@ -119,6 +144,61 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"S3_ACCESS_KEY_ID or S3_SECRET_ACCESS_KEY is a placeholder; set it before ENV={self.env}"
             )
+        # Debug lines of the AI and HTTP libraries can hold a coach prompt (a person's goals and questions).
+        if self.log_level == "debug":
+            raise ValueError(f"LOG_LEVEL=debug can log personal data; ENV={self.env} needs info or higher")
+        # The admin can switch the coach on at any time, so a placeholder key is refused up front.
+        if self.ai_api_key and is_placeholder(self.ai_api_key.get_secret_value()):
+            raise ValueError(f"AI_API_KEY is a placeholder; set it (or leave it unset) before ENV={self.env}")
+        store_values = [*self.play_settings, *self.appstore_settings]
+        store_values += [*self.play_product_ids.values(), *self.appstore_product_ids.values()]
+        if any(is_placeholder(value) for value in store_values):
+            raise ValueError(f"a PLAY_* or APPSTORE_* setting is a placeholder; set it before ENV={self.env}")
+        # The live server must ask Apple's production servers about real purchases. It also checks sandbox
+        # (test) purchases for App Review, but those give Premium only to the accounts the admin lists
+        # (ConfigKey.SANDBOX_PURCHASE_ACCOUNTS); set to sandbox, it would see test purchases only.
+        if self.env == "prod" and self.appstore_bundle_id and self.appstore_environment == "sandbox":
+            raise ValueError("APPSTORE_ENVIRONMENT=sandbox; ENV=prod needs production")
+        return self
+
+    @property
+    def play_settings(self) -> tuple[str, ...]:
+        """Google Play: all four or none ("" = unset)."""
+        key = self.play_service_account_json
+        return (
+            self.play_package_name or "",
+            key.get_secret_value() if key else "",
+            self.play_push_audience or "",
+            self.play_push_service_account or "",
+        )
+
+    @property
+    def appstore_settings(self) -> tuple[str, ...]:
+        """App Store: all four or none ("" = unset)."""
+        key = self.appstore_private_key
+        return (
+            self.appstore_bundle_id or "",
+            self.appstore_issuer_id or "",
+            self.appstore_key_id or "",
+            key.get_secret_value() if key else "",
+        )
+
+    @model_validator(mode="after")
+    def check_store_settings(self) -> Self:
+        # Half a store set up would fail on the first purchase; say so at startup instead.
+        if any(self.play_settings) and not all(self.play_settings):
+            raise ValueError(
+                "PLAY_PACKAGE_NAME, PLAY_SERVICE_ACCOUNT_JSON, PLAY_PUSH_AUDIENCE and "
+                "PLAY_PUSH_SERVICE_ACCOUNT are set together or not at all"
+            )
+        if any(self.appstore_settings) and not all(self.appstore_settings):
+            raise ValueError(
+                "APPSTORE_BUNDLE_ID, APPSTORE_ISSUER_ID, APPSTORE_KEY_ID and APPSTORE_PRIVATE_KEY are set "
+                "together or not at all"
+            )
+        apple_production = self.appstore_bundle_id and self.appstore_environment == "production"
+        if apple_production and not self.appstore_app_apple_id:
+            raise ValueError("APPSTORE_ENVIRONMENT=production needs APPSTORE_APP_APPLE_ID")
         return self
 
     @field_validator("app_public_url", "email_logo_url")
@@ -141,6 +221,19 @@ class Settings(BaseSettings):
         if self.smtp_security == "tls" and self.smtp_port == 587:
             # 587 is the STARTTLS port; implicit TLS there just hangs until the timeout.
             raise ValueError("SMTP_SECURITY=tls uses port 465 (SMTP_PORT=465); port 587 is for starttls")
+        return self
+
+    @model_validator(mode="after")
+    def check_ai_settings(self) -> Self:
+        if self.ai_api_key and not self.ai_model:
+            raise ValueError("AI_API_KEY needs AI_MODEL")
+        # Coach chats go to the AI provider only (ARCHITECTURE §18). These libraries read the process
+        # environment, not this class, so that is what is checked.
+        tracing = [name for name, value in os.environ.items() if TRACING_ENV.match(name) and value]
+        if tracing:
+            raise ValueError(f"{', '.join(tracing)} would send coach chats to LangSmith; unset it")
+        if os.environ.get("GROQ_LOG"):
+            raise ValueError("GROQ_LOG makes the Groq client log requests, coach prompts included; unset it")
         return self
 
     @model_validator(mode="after")

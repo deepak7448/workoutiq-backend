@@ -1,12 +1,16 @@
 import asyncio
 import email.message
+from collections.abc import AsyncGenerator
 from email import message_from_bytes
 from email.policy import default
 from typing import cast
 
 from aiosmtpd.smtp import SMTP, Envelope, Session
 
+from app.clients.ai import FakeAI, Message, Usage
+from app.clients.app_store import AppStoreNotice
 from app.clients.email import EmailMessage
+from app.clients.stores import Environment, NotificationRefused, StorePurchase, StoreUnavailable
 
 
 class FakeEmailClient:
@@ -80,3 +84,62 @@ class MemoryStorage:
 
 # The anti-virus test file (eicar.org): harmless text that every scanner flags.
 EICAR = rb"X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+
+
+class RecordingAI(FakeAI):
+    """FakeAI that keeps every (messages, max_tokens) it was sent, for tests about the prompt."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[Message], int]] = []
+
+    def stream(self, messages: list[Message], max_tokens: int) -> AsyncGenerator[str | Usage]:
+        self.calls.append((messages, max_tokens))
+        return super().stream(messages, max_tokens)
+
+
+class FakePlayBilling:
+    """The PlayBilling interface in memory: a test says what Google's server reports for each purchase token
+    (`purchases`), and which Authorization header a genuine push carries."""
+
+    package_name = "com.example.workoutiq"
+    genuine_push = "Bearer genuine-google-oidc-token"
+
+    def __init__(self) -> None:
+        self.purchases: dict[str, StorePurchase] = {}
+        self.down = False
+
+    async def fetch(self, purchase_token: str) -> StorePurchase | None:
+        if self.down:
+            raise StoreUnavailable
+        return self.purchases.get(purchase_token)
+
+    async def check_push(self, authorization: str | None) -> None:
+        if authorization != self.genuine_push:
+            raise NotificationRefused
+
+
+class FakeAppStore:
+    """The AppStore interface in memory: `transactions` maps a signed transaction to its
+    originalTransactionId, `purchases` an originalTransactionId to what Apple's server reports, `notices` a
+    signed payload to the notification it carries (anything else counts as forged)."""
+
+    def __init__(self) -> None:
+        self.transactions: dict[str, str] = {}
+        self.purchases: dict[str, StorePurchase] = {}
+        self.notices: dict[str, AppStoreNotice] = {}
+        self.down = False
+
+    async def purchase_of(self, signed_transaction: str) -> tuple[str, StorePurchase] | None:
+        original_id = self.transactions.get(signed_transaction)
+        purchase = await self.fetch(original_id, "sandbox") if original_id else None
+        return (original_id, purchase) if original_id and purchase else None
+
+    async def fetch(self, original_transaction_id: str, environment: Environment) -> StorePurchase | None:
+        if self.down:
+            raise StoreUnavailable
+        return self.purchases.get(original_transaction_id)
+
+    async def notice_of(self, signed_payload: str) -> AppStoreNotice:
+        if signed_payload not in self.notices:
+            raise NotificationRefused
+        return self.notices[signed_payload]

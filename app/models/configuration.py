@@ -28,6 +28,9 @@ class ConfigKey(StrEnum):
     IMAGE_SIZES = "image_sizes"  # stored photo and avatar sizes in px (DECISIONS D-14)
     PLANS = "plans"  # what the free plan gets (DECISIONS D-19)
     UPLOADS = "uploads"  # the largest photo a person may upload
+    COACH = "coach"  # the AI coach's cost limits (DECISIONS D-2)
+    # On the live server (ENV=prod), the accounts whose store sandbox purchases give Premium (2026-12-11).
+    SANDBOX_PURCHASE_ACCOUNTS = "sandbox_purchase_accounts"
 
 
 class Configuration(Base):

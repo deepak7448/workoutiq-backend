@@ -1,6 +1,6 @@
 # workoutIQ backend: system design and architecture
 
-Status: **phases 0–3 built (phase 3 reviews pending); the rest is plan.** Date: 2026-12-10.
+Status: **phases 0–8 built (phase 8: subscriptions, real store sandbox checks still open); the rest is plan.** Date: 2026-12-11.
 
 Companion docs: [DATA_MODEL.md](DATA_MODEL.md) (tables), [API.md](API.md) (endpoints), [BUILD_PLAN.md](BUILD_PLAN.md)
 (phases and setup), [DECISIONS.md](DECISIONS.md) (questions for you). Decisions in this file are marked
@@ -56,7 +56,6 @@ Things the backend never receives: camera frames, raw motion samples, location, 
                              idempotency, photos, exports)              App Store
                              job queue)                                 Server API)
                                                                          + Email sender
-                                                                         + Push (FCM/APNs)
    Health Connect / HealthKit are read ON THE PHONE only. The server never talks to them (activity spec §7).
 ```
 
@@ -79,7 +78,6 @@ flowchart LR
   AI[AI provider<br/>D-2]
   ST[Google Play / App Store<br/>server APIs + webhooks]
   EM[Email sender<br/>D-5]
-  PU[FCM / APNs<br/>D-3]
 
   M -->|/api/v1| API
   A -->|/api/v1/admin| API
@@ -90,7 +88,6 @@ flowchart LR
   W --> R
   W --> S3
   W --> EM
-  W --> PU
   API -->|stream| AI
   ST -->|webhooks| API
   API --> ST
@@ -134,7 +131,7 @@ workoutiq-backend/
         measurements.py    body measurements (weight + tape), progress photos
         recovery.py        recovery estimate
         ai_coach.py        coach chat (SSE streaming), conversations
-        notifications.py   notification prefs, push device tokens, in-app notifications
+        notifications.py   notification preferences only (D-3 = A: the phone sends every notification)
         subscriptions.py   plans, status, verify purchase, restore, store webhooks
         admin.py           admin router: mounts the admin_* routers below
         programs.py   (+)  programs (catalogue) + the person's custom routines + active program
@@ -157,7 +154,7 @@ workoutiq-backend/
     schemas/               Pydantic v2 request/response models, one file per area
     repositories/          DB access only (queries); no business rules
     services/              business rules; call repositories and clients; own the transaction
-    clients/          (+)  outside systems behind small interfaces: storage.py, ai.py, email.py, push.py,
+    clients/          (+)  outside systems behind small interfaces: storage.py, ai.py, email.py,
                            play_billing.py, app_store.py, google_id.py, apple_id.py
     db/
       base.py              DeclarativeBase, naming convention, UUID/timestamp mixins
@@ -215,7 +212,7 @@ dependencies:
   ▼
 service → repositories (one transaction: BEGIN … COMMIT; rollback on any error)
   ▼
-response model (Pydantic) → JSON (orjson)
+response model (Pydantic) → JSON (Pydantic's own serializer)
   ▼
 exception handlers turn AppError / HTTPException / ValidationError / anything else into the one error format (§12)
 ```
@@ -276,7 +273,7 @@ exception handlers turn AppError / HTTPException / ValidationError / anything el
 
 | Token | Form | Life | Where kept |
 |---|---|---|---|
-| Access | JWT (HS256, `kid` header so keys can rotate), claims: `iss` (`workoutiq-<env>`), `aud` (`workoutiq-api`), `typ`, `sub` (user UUID), `fam` (family id), `role`, `plan`, `iat`, `exp`, `jti`; all required on decode | 15 min | Phone: memory + secure storage. Admin: httpOnly cookie `__Host-wiq_at` |
+| Access | JWT (HS256, `kid` header so keys can rotate), claims: `iss` (`workoutiq-<env>`), `aud` (`workoutiq-api`), `typ`, `sub` (user UUID), `fam` (family id), `role`, `iat`, `exp`, `jti`; all required on decode. No `plan` claim (removed in phase 8: a token would keep Premium for 15 min after a refund; every Premium check reads `subscriptions`) | 15 min | Phone: memory + secure storage. Admin: httpOnly cookie `__Host-wiq_at` |
 | Refresh | JWT with `jti` + `fam` (family id). The SHA-256 of its `jti` is stored in the user's one `refresh_tokens` row. | 30 days from sign-in (not extended by refresh) | Phone: secure storage (Keychain / Keystore). Admin: httpOnly cookie `wiq_rt`, path `/api/v1/auth` |
 
 **One device at a time (user decision 2026-12-10; replaces the earlier one-row-per-refresh-token design).**
@@ -442,6 +439,8 @@ Two layers, because the PUT endpoints are also used for edits:
      a C2, an edit or a delete, an earlier body sent again is applied again rather than skipped.
    - C5 to C9 (imports and heart rate, phase 4a) use neither the lock nor the replay cache: each is one upsert or
      delete keyed by the path, which a repeat simply applies again, so nothing of theirs is kept in Redis.
+   - Notification preferences (phase 7) use neither: `PUT /v1/notifications/preferences` replaces the
+     person's one row (`INSERT … ON CONFLICT (user_id)`), so a repeat changes nothing and needs no key.
    - Activity (phase 4b) uses neither either: `POST /v1/activity/sync` is one bulk upsert per table keyed by
      (person, day, metric) and (person, platform, record id), and `POST /v1/activity/goals` upserts the one
      active goal per (metric, period), so both are safe to repeat without an `Idempotency-Key`.
@@ -476,11 +475,13 @@ needs different numbers. Starting values:
 | `POST /auth/password/change` | 5 / min per user |
 | `POST /auth/register`, `/auth/password/forgot` | 5 / hour per IP, plus the code send limits in §6.1 "OTP codes" (60 s cool-down per email + purpose, 5 / hour per email, 20 / hour per IP) |
 | `POST /auth/verify-email`, `/auth/password/reset` | 20 / hour per IP, 10 / hour and 30 / day per email (phase 1: 5 / hour per IP would lock out a whole mobile-carrier NAT after a few typos; each code also dies after 5 wrong tries) |
-| Sync writes (workouts, sets, heart rate, imports, activity) | 120 / min per user (a big backlog after a long offline trip still fits) |
+| Sync writes (workouts, sets, heart rate, imports, activity, notification preferences) | 120 / min per user (a big backlog after a long offline trip still fits) |
 | Workout writes (C1 + C2) | `limits.daily.workouts` (default 50; §15) per user in any 24 h (user decision 2026-12-10; moving window). A backlog over the cap waits for Retry-After (up to a day) |
 | Health uploads (C6 + C9 + `POST /v1/activity/sync`) | `limits.daily.health_uploads` (default 500; §15) per user in any 24 h (`health_day`; decided 2026-12-10, far above a first 30-day import). Counted in the service, only once the upload is valid and allowed (an activity sync: once per call, after the switch check, and only when it stores or deletes something), so a 422 or an all-rejected sync never uses it up |
 | New activity sessions | `limits.daily.new_activity_sessions` (default 1,000; §15) per user in any 24 h (`activity_sessions_day`; user decision 2026-12-10). Counts only newly inserted sessions (updates are free), with the `limits` cost of that sync, checked before commit: over it → 429 + `Retry-After` and that sync stores nothing. A first multi-year import fills in over a few days |
-| Coach | 10 / min per user + daily cap (D-2) |
+| Coach | 10 model answers / min per user (`coach`; fixed replies have none, only `coach.fixed_replies_per_day` stored a day), plus the daily cap `coach.daily_messages` (default 30 model answers per UTC day; 429 `coach_daily_limit`, §16) |
+| Subscription verify + restore | 30 purchase checks / hour per user (`purchases`): verify counts one, restore one per distinct proof (each is a store API call) |
+| Store webhooks | only refused (401) calls count: 60 / min per IP (`webhooks_refused`). Google's hook checks the OIDC token first and answers 429 only to refused calls past the limit, so a genuine push (from Google's shared addresses, which anyone's Pub/Sub subscription can use) is never refused. Apple's hook answers 429 to every call from the address for the rest of the minute, before the signature check. Forged calls are refused before any store call or write. Best effort: the window is per IP and a forger with many addresses gets more tries, which only cost a signature check each |
 | Other reads | 300 / min per user |
 | Admin | 120 / min per staff member (`admin`); uploads 20 / hour |
 
@@ -510,8 +511,7 @@ Jobs:
 | `build_data_export` (JSON + photos zip to private bucket, link valid 24 h) | `POST /v1/me/export` |
 | `purge_account` (hard delete rows + objects) | account deletion, then a daily sweep |
 | `purge_expired` (refresh tokens, email codes, staging uploads, old exports, idempotency rows) | cron, nightly |
-| `send_push` | schedule / event (phase 7, only if D-3 says so) |
-| `reconcile_subscriptions` (re-check entitlements near expiry) | cron, hourly |
+| `reconcile_subscriptions` (re-check entitlements near expiry) | cron, hourly (minute 17). App Store rows whose period ends within a day or ended in the last 60 days, unchecked for an hour, 50 a run (arq timeout 10 min): asked again from Apple's status API with no transaction open, then each row is locked, updated and committed on its own (a notification applied meanwhile is never overwritten, and an outage keeps what is done). Google rows can't be asked again (only the token's hash is kept), so they follow the notifications; one more than a day past its period is labelled `expired` (access already ended with the period; `on_hold` is left to the store). A store outage fails the run (logged as its type only) and the next hour tries again |
 | `refresh_admin_dashboard` (KPIs) | cron, every 15 min |
 
 ### 10.1 Email (decided 2026-12-10: provider-neutral SMTP, D-5)
@@ -765,28 +765,68 @@ for by the sources.
 
 ## 16. AI coach proxy (spec §14, `coach.json`)
 
+Built 2026-12-11 (phase 6). Provider (DECISIONS D-2): **Groq through LangChain** (`langchain-groq` `ChatGroq`,
+`astream`), behind `app/clients/ai.py` (`CoachAI`: `stream(messages, max_tokens)` yields text pieces, then one
+`Usage {tokens_in, tokens_out}` from the stream's usage metadata). `GroqAI` when `AI_API_KEY` + `AI_MODEL` are
+set; without a key, dev and test use `FakeAI` (labelled fake answers, no network) and staging / prod answer
+503 `coach_disabled`.
+
 ```
-phone ──POST /v1/ai-coach/chat (SSE)──▶ api
-                                         1. auth, premium check (coach.json access = "premium"), coach_enabled
-                                         2. rate + daily quota (Redis counter, per user per day)
-                                         3. red-flag patterns (coach.json red_flag) → fixed reply, no model call
-                                         4. safety patterns (coach.json safety)     → fixed reply, no model call
-                                         5. build context: ONLY experience, equipment, goal, active program name,
-                                            last 4 weeks' workout counts per muscle group (no notes, no heart rate,
-                                            no body measurements, no name, no email)
-                                         6. stream from provider (D-2) with system prompt: fitness only, no diagnosis,
-                                            no injury treatment, estimates labelled, refer to a professional
-                                         7. save user + assistant messages, tokens used
-  ◀── text/event-stream: event: delta {text} … event: done {message_id, tokens}
+phone ──POST /v1/ai-coach/chat (SSE, Idempotency-Key)──▶ api
+   0. Idempotency-Key claimed in Redis (`ik:{user}:coach:{key}` → {body_sha256, answer_id}, 5 min); when the
+      response ends (a background task of the EventSourceResponse, which also runs when the phone hung up
+      before the stream started) it is made 24 h if the answer was saved, else released; a model answer that
+      never started then also gives the day's message back. A repeat replays the saved answer (any plan)
+   1. auth; the question: `message` (no NUL / lone surrogate), or a chip's label (`prompt_id`) in the caller's
+      language → 422
+   2. fixed replies, in coach.json `fixed_reply_order` (self_harm, red_flag, safety; first match wins), on the
+      NFKC-normalised text without invisible format characters → that group's reply, no model call, saved in
+      the conversation (locked FOR KEY SHARE before the day's count; one that is gone or not the caller's →
+      a new conversation, never 404). On ANY plan and also with the coach off (user decision A, 2026-12-11):
+      an emergency reply is never refused, and has no per-minute limit or budget. Stored up to
+      coach.fixed_replies_per_day per person and UTC day (coach_usage_daily.fixed_replies, the same atomic
+      upsert as the daily cap; decision D); past it the reply streams unsaved and the key is released.
+      self_harm (decision E): the person's words are never stored (empty content, NULL title), only the reply
+   3. premium check (coach.json access = "premium") → 403; coach_enabled and an AI client → 503 coach_disabled;
+      10 model answers / min (§9) → 429 rate_limited
+   4. monthly budget: coach_spend_monthly.cost_inr for this UTC month ≥ coach.monthly_budget_inr → 503
+      coach_quota_reached; the conversation (own only, locked FOR KEY SHARE until the commit) → 404; daily cap:
+      one atomic upsert on coach_usage_daily (messages < coach.daily_messages) → else 429 coach_daily_limit
+   5. build context: ONLY experience, equipment, goal, active program name, last 4 weeks' workout counts per
+      muscle group (no notes, no heart rate, no body measurements, no name, no email); plus the conversation's
+      last 6 model messages (fixed replies and failed exchanges left out)
+   6. save the question as kind `error` (it becomes `model` when its answer is kept, so a stream that never
+      ran leaves no lone question), commit (no connection held while streaming), then stream from the provider with the
+      system prompt (fitness only, no diagnosis, no injury treatment, estimates labelled, refer to a
+      professional, reply in the caller's language) and max_tokens = coach.max_output_tokens
+   7. when the stream ends — also on a provider failure or when the phone hangs up (sse-starlette closes the
+      event generator; `aclosing` passes that on to the coach's generator and the provider's stream, and the
+      save runs in a shielded cancel scope, before the request ends) — first charge the day's tokens and cost
+      and the month's spend (committed on their own: the provider is owed even if the chat is gone), then, if
+      the conversation still exists (locked FOR KEY SHARE) and a word was sent, save the answer (what was sent)
+      with its tokens and mark the question `model` (unless the provider failed). An answer without a word is
+      not saved and gives the day's message back
+  ◀── text/event-stream: meta {conversation_id, message_id} · delta {text}… · done {kind, tokens} | error {code}
 ```
 
-- The **API key** lives only in the server env (`AI_API_KEY`); never in the app, never logged (spec §14, §27).
-- **Cost limits:** per-user daily message cap and max output tokens per answer (config), plus a **global monthly
-  budget** counter; when it is reached the coach returns `503 coach_quota_reached` (the app shows its "coach is
-  unavailable" state). Numbers are **Open → D-2**.
-- The red-flag and safety regexes are read from `coach.json` at seed/startup (not copied into Python), and the
-  existing `fitzone-design/tools/check_coach.py` test cases are reused as server tests.
-- Hindi: the reply language follows `Accept-Language`.
+- The **API key** lives only in the server env (`AI_API_KEY`, a `SecretStr`); never in the app, never logged,
+  never in an error or response (a provider failure is logged as its exception type only). Staging and prod
+  refuse a placeholder key. LangSmith tracing would send chats to a third party: a non-empty
+  `LANGSMITH_TRACING`, `LANGSMITH_TRACING_V2`, `LANGCHAIN_TRACING` or `LANGCHAIN_TRACING_V2` in the process
+  environment stops startup, and `langsmith.configure(enabled=False)` turns it off in code. `GROQ_LOG` is refused,
+  the `groq`, `httpx`, `httpcore`, `langchain*` and `langsmith` loggers stay at WARNING whatever `LOG_LEVEL` is,
+  and staging / prod refuse `LOG_LEVEL=debug` (library debug lines hold request bodies, i.e. the prompt).
+- **Cost limits** (config key `coach`, admin-editable, DECISIONS D-2): 30 model answers per person per UTC day,
+  800 output tokens per answer, ₹5,000 a month for everyone. The token prices that turn usage into rupees are
+  config too (placeholders until the user sets them). The budget is a hard stop between answers; answers already
+  streaming when it is reached finish, so the overshoot is at most a few answers. The month's spend is its own
+  table (`coach_spend_monthly`, one row per month, no user id), so deleting an account doesn't lower it.
+- Every model answer is labelled in the app ("AI-generated · not medical advice", user decision C): the server
+  gives `kind: model` in `done` and in `CoachMessage` for that.
+- The self-harm, red-flag and safety regexes are read from `coach.json` at startup (not copied into Python), and the
+  `fitzone-design/tools/check_coach.py` English, Hindi and Hinglish cases are the server's tests
+  (`tests/unit/test_coach_guard.py`, and every case through the API in `tests/integration/test_coach.py`).
+- Hindi: the reply language follows `Accept-Language` (fixed replies from `i18n/hi_IN/coach.json`).
 - Activity summaries as coach context come later (activity spec §9; pending.md #6) and only if the person turned
   activity sync on.
 - Users can report a coach answer (admin report type `coach_answer`); the report stores the message id, not a copy
@@ -807,7 +847,7 @@ phone ──POST /v1/ai-coach/chat (SSE)──▶ api
 | SSRF (API7) | The server never fetches client-supplied URLs; uploads go to presigned S3 keys we choose |
 | Misconfiguration (API8) | Security headers, CORS allow-list, debug off, docs (`/docs`, `/openapi.json`) on in dev only, non-root container |
 | Inventory (API9) | One OpenAPI file generated in CI and committed to `docs/openapi.json` (phase 11) |
-| Unsafe consumption (API10) | Store webhooks verified (Google Pub/Sub OIDC token; Apple signed JWS chain) |
+| Unsafe consumption (API10) | Store webhooks verified (Google Pub/Sub OIDC token: Google's keys via PyJWT's cached `PyJWKClient`, audience, issuer, service-account email + `email_verified`; Apple: signed JWS chain to Apple Root CA G3, bundle id, via `app-store-server-library`). A webhook only says "look again": the state always comes from the store's server API (REVOKE / SUBSCRIPTION_REVOKED end access at once; a refund ends it only if the store no longer grants the period). No database transaction or row lock is held while a store is asked (deadlocks, pool exhaustion); one purchase's writes serialise on an advisory lock, restores take them in sorted order. Each store answer carries the database time it was asked (`clock_timestamp()`); a row holding a later answer or notification (`last_verified_at`) drops it, and a refund that arrives during a verify's store call makes it ask once more. **Play purchase acknowledgement:** the phone's `completePurchase`, only after `/verify` returns 200 (never the server); Google refunds a purchase not acknowledged within 3 days, so an unverified purchase is never kept by mistake. A purchase naming another account (appAccountToken / obfuscatedExternalAccountId) is refused (409); on the live server store test purchases give Premium only to the admin's `sandbox_purchase_accounts` |
 | Input validation | Pydantic v2 strict models, bounds, enums; SQL only via SQLAlchemy parameters |
 | Secrets | Env vars only; `.env.example` in git with placeholders; real `.env` blocked by the repo's guard hook; prod secrets in the host's secret manager (D-1) |
 | Audit logging | `audit_logs` for every staff write and for sensitive user actions (login from a new device is **not** tracked — not asked for) |
@@ -876,7 +916,7 @@ DB pool: 10 per API replica (asyncpg), `statement_timeout` 5 s for API, 60 s for
 |---|---|---|---|
 | Where | your machine, native Postgres + Redis (D-12 note) | same host type as prod, smaller | D-1 |
 | Data | seed + test users | seed + test accounts; never real people | real |
-| AI / store / email / push | fakes by default; real sandbox keys optional | sandbox (Play test track, App Store sandbox, test email) | live |
+| AI / store / email | fakes by default; real sandbox keys optional | sandbox (Play test track, App Store sandbox, test email) | live |
 | Docs `/docs`, `/openapi.json` | on | off (phase 1 fix round; `make openapi` builds the file) | off |
 | Deploy | `make dev` | auto on merge to `main` | manual approval of a tagged release |
 
@@ -889,8 +929,8 @@ with kid rotation · refresh rotation with family reuse detection · cookies + C
 DB-first idempotency + Redis replay · last-write-wins · presigned uploads · one error format with copy keys ·
 cursor pagination · Hindi via overlay JSONB · `/api` base URL so the Flutter `/v1/...` paths stay as written.
 
-Open (DECISIONS.md): D-1 hosting/region · D-2 AI provider and limits · D-3 push · D-4 payments · D-5 email provider and copy (SMTP decided) ·
+Open (DECISIONS.md): D-1 hosting/region · D-2 AI provider and limits · D-4 payments · D-5 email provider and copy (SMTP decided) ·
 D-6 reset by code or link · D-7 Google/Apple accounts · D-8 activity data level · D-9 retention · D-10 two phones ·
 D-11 grievance contact · D-12 local object store · D-13 error tracker · D-14 upload limits · D-15 field encryption ·
 D-16 heart-rate switch final · D-17 catalogue ids · D-18 user reports from the app · D-19 free vs Premium ·
-D-20 code repo and GitHub. (D-21 decided: password set on the code screen.)
+D-20 code repo and GitHub. (D-21 decided: password set on the code screen. D-3 decided: no server push.)

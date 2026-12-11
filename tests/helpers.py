@@ -1,5 +1,6 @@
 """Small steps the auth tests share."""
 
+import ast
 import base64
 import copy
 import json
@@ -10,9 +11,13 @@ from typing import Any
 from httpx import AsyncClient, Response
 from sqlakeyset import serialize_bookmark
 from sqlakeyset.types import Marker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.configuration import ConfigKey, Configuration
+from app.services.meta import MetaService
+from app.services.users import UsersService
 from tests.conftest import Api
+from tests.fakes import MemoryStorage
 
 PASSWORD = "correct-horse-battery"  # long and not in the common list
 
@@ -241,3 +246,63 @@ async def save_config(api: Api, key: ConfigKey, value: Any) -> None:
         await session.merge(Configuration(key=key, value=value))
         await session.commit()
     api.app.state.configuration.loaded_at = None
+
+
+# --- the AI coach (API.md §13) ---
+
+CHECK_COACH = Path(__file__).resolve().parents[2] / "fitzone-design" / "tools" / "check_coach.py"
+CHECK_COACH_LISTS = ("TEJ_PRE", "TEJ_DEC", "TEJ_NONE", "ML_SELF_HARM", "ML_RED", "ML_SAFETY", "ML_NONE")
+CHECK_COACH_CASES = ("ML_SELF_HARM", "ML_RED", "ML_SAFETY", "ML_NONE")
+
+
+def check_coach_cases() -> dict[str, list[str]]:
+    """The English, Hindi and Hinglish test messages of fitzone-design/tools/check_coach.py (`ML_SELF_HARM`,
+    `ML_RED`, `ML_SAFETY`, `ML_NONE`), taken from its own assignments, so the server tests use the same
+    cases without a copy."""
+    tree = ast.parse(CHECK_COACH.read_text(encoding="utf-8"))
+    wanted: list[ast.stmt] = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and {name.id for name in ast.walk(node.targets[0]) if isinstance(name, ast.Name)}
+        & set(CHECK_COACH_LISTS)
+    ]
+    found: dict[str, Any] = {}
+    # Only those assignments (string literals and lists of them), run without builtins.
+    module = compile(ast.Module(wanted, type_ignores=[]), str(CHECK_COACH), "exec")
+    exec(module, {"__builtins__": {}}, found)  # noqa: S102
+    return {name: found[name] for name in CHECK_COACH_CASES}
+
+
+def sse_events(text: str) -> list[tuple[str, dict[str, Any]]]:
+    """A text/event-stream body → [(event, data)], skipping keep-alive comments."""
+    events = []
+    for block in text.replace("\r\n", "\n").split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if not line.startswith(":"))
+        if fields:
+            events.append((fields["event"], json.loads(fields["data"])))
+    return events
+
+
+async def coach_chat(
+    client: AsyncClient, headers: dict[str, str], key: str = "ik-1", **body: Any
+) -> Response:
+    return await client.post("/api/v1/ai-coach/chat", json=body, headers=headers | {"Idempotency-Key": key})
+
+
+# --- plans (API.md §15) ---
+
+
+async def premium_plan(meta: object, user_id: object) -> str:
+    """Stands in for `plan_of` where a test only needs every caller on Premium; subscriptions themselves are
+    tested in test_subscriptions.py."""
+    return "premium"
+
+
+async def free_plan(meta: object, user_id: object) -> str:
+    return "free"
+
+
+def users_service(api: Api, session: AsyncSession) -> UsersService:
+    """UsersService on its own session, as the API builds it."""
+    return UsersService(session, MemoryStorage(), MetaService(session, api.app.state.configuration))

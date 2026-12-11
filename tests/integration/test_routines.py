@@ -7,7 +7,7 @@ from sqlalchemy import text
 
 from app.models.configuration import ConfigKey
 from tests.conftest import Api
-from tests.helpers import error_code, save_config, signed_in
+from tests.helpers import error_code, premium_plan, save_config, signed_in
 
 pytestmark = pytest.mark.integration
 # The phone writes rep ranges with an en dash.
@@ -71,7 +71,7 @@ async def test_the_free_plan_keeps_three_routines(catalog_api: Api, monkeypatch:
 
     fourth = await put_routine(catalog_api, headers, "r3")
     replace = await put_routine(catalog_api, headers, "r1", name="Still fine")
-    monkeypatch.setattr("app.services.routines.plan_of", lambda user: "premium")
+    monkeypatch.setattr("app.services.routines.plan_of", premium_plan)
     premium_fourth = await put_routine(catalog_api, headers, "r3")
 
     assert (fourth.status_code, error_code(fourth)) == (403, "premium_required")
@@ -188,7 +188,7 @@ async def test_a_premium_program_needs_premium(catalog_api: Api, monkeypatch: py
     refused = await catalog_api.client.put(
         "/api/v1/me/active-program", json={"program_id": premium_key}, headers=headers
     )
-    monkeypatch.setattr("app.services.users.plan_of", lambda user: "premium")
+    monkeypatch.setattr("app.services.users.plan_of", premium_plan)
     allowed = await catalog_api.client.put(
         "/api/v1/me/active-program", json={"program_id": premium_key}, headers=headers
     )

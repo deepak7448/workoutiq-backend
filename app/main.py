@@ -15,7 +15,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1 import MAX_JSON_BODY_BYTES, api_router, workouts
+from app.clients.ai import ai_client
+from app.clients.app_store import app_store_client
 from app.clients.email import QueuedEmailClient
+from app.clients.play_billing import play_billing_client
 from app.clients.storage import s3_storage
 from app.core.config import Settings, get_settings
 from app.core.errors import install_error_handlers
@@ -27,6 +30,8 @@ from app.middleware.access_log import AccessLogMiddleware
 from app.middleware.body_limit import ContentLengthLimitMiddleware
 from app.middleware.request_id import RequestIdMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.schemas.notifications import NotificationPrefs
+from app.services.coach.guard import CoachRules
 from app.services.meta import ConfigCache, ensure_config_defaults
 from app.services.otp import CODE_TTL
 from app.services.progress import ProgressRules
@@ -61,6 +66,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async with AsyncExitStack() as resources:
             # Private photos (presigned links only; nothing is uploaded through the API).
             app.state.storage = await resources.enter_async_context(s3_storage(settings))
+            # The stores' servers (DECISIONS D-4); None where a store isn't set up.
+            app.state.play_billing = await resources.enter_async_context(play_billing_client(settings))
+            app.state.app_store = await resources.enter_async_context(app_store_client(settings))
             structlog.get_logger().info("app_started", env=settings.env)
             yield
         await app.state.redis.aclose()
@@ -78,10 +86,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.rbac = parse_matrix(admin_demo)
-    app.state.configuration = ConfigCache()
+    app.state.configuration = ConfigCache(live=settings.env == "prod")
     app.state.progress_rules = ProgressRules.from_json(
         read_seed_json(settings.seed_data_dir, "progress.json")
     )
+    app.state.coach_rules = CoachRules.from_seed(settings.seed_data_dir)
+    app.state.notification_defaults = NotificationPrefs.new_user(
+        read_seed_json(settings.seed_data_dir, "copy_profile.json")
+    )
+    app.state.ai = ai_client(settings)  # None: the coach answers 503 coach_disabled
     install_error_handlers(app)
     # The last one added runs first. Outermost first: request id, security headers, CORS, access log, body
     # limit (ARCHITECTURE §5).

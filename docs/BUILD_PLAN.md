@@ -733,6 +733,24 @@ mock (pending.md #15). Admin: Subscriptions screen shows real rows (read-only).
 `0006_configuration`: `app_config` renamed, keys limited to `ConfigKey`), with the new `client_names` and
 `limits` keys (ARCHITECTURE §15). Phase 9 keeps it and adds the rest.
 
+**Status (2026-12-11).** Parts 1–2 built: users, dashboard, audit, lookups, reports (admin and `POST
+/v1/reports`), subscriptions (read only), exercises, mapping, muscles and groups, programs, foods, featured, the
+role-matrix test and the admin contract test; migration `0013_admin` (the plan's `0011_admin`: user_reports,
+`updated_by` on the other edited catalogue tables, admin list indexes, D-14 fields in `uploads`). **Parts 3–4 built the same day:** exercise media
+(`admin_media.py`, `services/admin/media.py`, `services/video.py`: images re-encoded to WebP, videos probed and
+re-encoded to MP4 by ffmpeg under prlimit) and 3D model versions (`admin_anatomy.py`,
+`services/anatomy_versions.py`, `services/glb.py`: drafts, mesh mapping, accept-loss, publish / rollback / draft
+delete, never-reused numbers, `upload_fixtures` parity); migration `0014_anatomy_mesh_order`; the worker's
+`process_upload` picks the check by purpose; Docker target `worker` adds ffmpeg. **Fix round 1 for parts 1–2
+(2026-12-11, migration `0015_admin_fix_round_1`):** deletes always archive (the seed never revives them; flag
+`admin_edited_at`), global routine ids checked up front, `audit.view` + `user.view` (D-14), staff-only names in
+audit lines, per-person report limit, locks against the featured/slug/suspend races, column-sized text limits,
+one bracketed field-path style, 409 details (`featured`, `programs`, `usage`), `audit_logs` append-only trigger. Public links for the kept
+files wait for the CDN (phase 11). Left: the admin's suite in http mode (admin-web-engineer). Routers are split per screen
+(`admin_dashboard`, `admin_users`, `admin_reports`, `admin_subscriptions`, `admin_catalogue`, `admin_mapping`,
+`admin_programs`, `admin_foods`, `admin_featured`); no `admin.py` aggregate and no `dashboard` worker job (the
+counts take 2–60 ms on 100k users / 100k workouts).
+
 **Goal.** Every `AdminApi` method has a real, role-checked, audited endpoint, so the admin switches from local
 data to the API.
 

@@ -47,6 +47,10 @@ class NutritionFood(UuidPk, Timestamps, CatalogueKey, Translated, Base):
     note: Mapped[str | None] = mapped_column(Text)
     flag: Mapped[str | None] = mapped_column(Text)
     archived_at: Mapped[datetime | None]
+    # The staff member who last edited it (NULL once that account is purged).
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Set by every admin edit; NULL = an untouched seed row, which the seed may update (DATA_MODEL §17).
+    admin_edited_at: Mapped[datetime | None]
 
     portions: Mapped[list["FoodPortion"]] = relationship(order_by=lambda: FoodPortion.position, lazy="raise")
 

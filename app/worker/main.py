@@ -1,8 +1,10 @@
 """arq workers (ARCHITECTURE §10), one process each:
-- `uv run arq app.worker.main.WorkerSettings`: the default queue (progress rebuilds, photo checks) and the
-  hourly `reconcile_subscriptions`;
+- `uv run arq app.worker.main.WorkerSettings`: the default queue (progress rebuilds, photo, image and 3D
+  model checks) and the hourly `reconcile_subscriptions`;
 - `uv run arq app.worker.main.EmailWorkerSettings`: emails on their own queue, so a code never waits behind a
-  backlog of other jobs.
+  backlog of other jobs;
+- `uv run arq app.worker.main.VideoWorkerSettings`: video checks on their own queue, one at a time, so an
+  encode never holds up the other jobs.
 """
 
 import logging
@@ -28,10 +30,13 @@ from app.clients.play_billing import play_billing_client
 from app.clients.storage import s3_storage
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.core.permissions import parse_matrix
 from app.core.seed_files import read_seed_json
 from app.db.session import create_engine
 from app.services.meta import ConfigCache
 from app.services.progress import ProgressRules
+from app.services.uploads import VIDEO_QUEUE
+from app.services.video import ENCODE_TIMEOUT_S, PROBE_TIMEOUT_S
 from app.worker.jobs.progress import refresh_progress_records
 from app.worker.jobs.subscriptions import reconcile_subscriptions
 from app.worker.jobs.uploads import process_upload
@@ -93,6 +98,14 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["app_store"] = await ctx["resources"].enter_async_context(app_store_client(settings))
     # The upload check reads `image_sizes` like the API reads its settings (once a minute at most).
     ctx["configuration"] = ConfigCache(live=settings.env == "prod")
+    # Staff uploads are kept only while the uploader still has the permission (the API's matrix, same file).
+    ctx["rbac"] = parse_matrix(read_seed_json(settings.seed_data_dir, "admin_demo.json"))
+    ctx["upload_time_limit_s"] = UPLOAD_JOB_TIMEOUT_S - CHECK_MARGIN_S
+
+
+async def video_startup(ctx: dict[str, Any]) -> None:
+    await startup(ctx)
+    ctx["upload_time_limit_s"] = VIDEO_JOB_TIMEOUT_S - CHECK_MARGIN_S
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
@@ -103,6 +116,13 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 # arq reads only a settings class's own attributes (`__dict__`), not inherited ones, so each class spells out
 # everything; a subclass would silently fall back to arq's defaults (Redis on localhost, DB 0).
 RECONCILE_TIMEOUT_S = 600
+UPLOAD_JOB_TIMEOUT_S = 300  # arq's default, spelled out: the upload check's limit is taken from it
+# A video check probes and re-encodes (each with its own time limit, services/video.py), plus a minute to
+# read the upload and store the result; arq's default 300 s would cut it.
+VIDEO_JOB_TIMEOUT_S = PROBE_TIMEOUT_S + ENCODE_TIMEOUT_S + 60
+# An upload check stops itself this long before arq's job timeout, leaving time to reject the upload (a job
+# arq times out would leave it pending; a cancel is kept for the worker stopping, which arq re-runs).
+CHECK_MARGIN_S = 20
 REDIS_SETTINGS = RedisSettings.from_dsn(get_settings().redis_url)
 
 
@@ -112,6 +132,7 @@ class WorkerSettings:
     # A run asks Apple about at most RECHECK_BATCH (50) rows at up to 10 s each, so it ends well within 10 min
     # (arq's default 5 min could cut a slow run short).
     cron_jobs: ClassVar[list[Any]] = [cron(reconcile_subscriptions, minute=17, timeout=RECONCILE_TIMEOUT_S)]
+    job_timeout = UPLOAD_JOB_TIMEOUT_S
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = REDIS_SETTINGS
@@ -126,3 +147,15 @@ class EmailWorkerSettings:
     redis_settings = REDIS_SETTINGS
     keep_result = 0
     max_tries = EMAIL_MAX_TRIES
+
+
+class VideoWorkerSettings:
+    functions: ClassVar[list[Any]] = [process_upload]
+    queue_name = VIDEO_QUEUE
+    # One encode at a time: each takes two CPU threads and up to 1.5 GiB (services/video.py).
+    max_jobs = 1
+    job_timeout = VIDEO_JOB_TIMEOUT_S
+    on_startup = video_startup
+    on_shutdown = shutdown
+    redis_settings = REDIS_SETTINGS
+    keep_result = 0

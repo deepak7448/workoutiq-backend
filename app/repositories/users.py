@@ -123,3 +123,14 @@ async def set_active_plan(session: AsyncSession, user_id: uuid.UUID, plan_id: uu
         .where(Profile.user_id == user_id)
         .values(active_plan_id=plan_id, updated_at=func.now())
     )
+
+
+async def active_staff_role(session: AsyncSession, user_id: uuid.UUID) -> str | None:
+    """The person's staff role; None for an app user, someone no longer staff, or a suspended or deleted
+    account."""
+    query = (
+        select(UserRole.role)
+        .join(User, User.id == UserRole.user_id)
+        .where(UserRole.user_id == user_id, User.status == "active")
+    )
+    return await session.scalar(query)

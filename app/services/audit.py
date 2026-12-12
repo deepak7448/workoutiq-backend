@@ -16,6 +16,7 @@ async def record(
     action: str,
     target_type: str,
     target_id: str,
+    target_version: int | None = None,
     details: dict[str, Any] | None = None,
 ) -> None:
     """Adds an audit row to the caller's transaction. `details` must never hold personal data."""
@@ -26,6 +27,7 @@ async def record(
         action=action,
         target_type=target_type,
         target_id=target_id,
+        target_version=target_version,
         details=details or {},
         request_id=uuid.UUID(request_id) if request_id else None,
     )

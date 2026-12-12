@@ -11,8 +11,8 @@ in the worker, after the presigned PUT and `complete`, before anything of it is 
 5. a re-encode from pixels only (no EXIF, GPS, XMP, ICC or comments): the main protection, since only
    pixels survive it.
 
-No antivirus engine (user decision 2026-12-10). Images only for now; video and GLB files can't be
-re-encoded like this, so their phases revisit it (DECISIONS D-14).
+No antivirus engine (user decision 2026-12-10). Videos (services/video.py: re-encoded by ffmpeg) and 3D models
+(services/glb.py: a strict parse) reuse steps 1 and 3 (DECISIONS D-14, 2026-12-11).
 """
 
 import asyncio
@@ -259,9 +259,10 @@ def open_image(data: bytes, image_format: str) -> Any:
         raise unreadable() from None
 
 
-def decode(data: bytes, max_side: int) -> Any:
-    """Steps 2 to 4. Raises FileRefused. A JPEG is decoded at the smallest scale still at least `max_side`
-    (libjpeg's draft mode), which saves most of the memory of a big photo."""
+def decode(data: bytes, max_side: int, min_side: int) -> Any:
+    """Steps 2 to 4, and the shorter side at least `min_side`. Raises FileRefused. A JPEG is decoded at the
+    smallest scale still at least `max_side` (libjpeg's draft mode), which saves most of the memory of a big
+    photo."""
     image_format = IMAGE_FORMATS.get(magic.from_buffer(data[:SNIFF_BYTES], mime=True))
     if image_format is None:
         raise FileRefused(ErrorCode.FILE_TYPE_NOT_ALLOWED)  # SVG, HTML, PDF, archives, scripts, ...
@@ -276,6 +277,8 @@ def decode(data: bytes, max_side: int) -> Any:
         raise FileRefused(ErrorCode.FILE_TYPE_NOT_ALLOWED)  # animated
     if image.width * image.height > MAX_PIXELS:
         raise FileRefused(ErrorCode.FILE_TOO_LARGE)
+    if min(image.width, image.height) < min_side:
+        raise FileRefused(ErrorCode.IMAGE_TOO_SMALL)
     if image_format == "JPEG":
         image.draft("RGB", (max_side, max_side))
     try:
@@ -309,10 +312,12 @@ def flat_rgb(image: Image.Image) -> Image.Image:
     return image.convert("RGB")
 
 
-def clean_image(data: bytes, max_side: int, thumb_side: int | None, quality: int) -> CleanImage:
+def clean_image(
+    data: bytes, max_side: int, thumb_side: int | None, quality: int, min_side: int = 0
+) -> CleanImage:
     """Steps 2 to 5; CPU work, so run in a thread. Shrunk in place before anything else, so only the small
     image is turned and converted."""
-    with CHECKS_AT_ONCE, decode(data, max_side) as decoded:
+    with CHECKS_AT_ONCE, decode(data, max_side, min_side) as decoded:
         decoded.thumbnail((max_side, max_side))  # only ever shrinks, keeps the aspect ratio
         # Turned upright by its orientation tag before the tags are dropped.
         ImageOps.exif_transpose(decoded, in_place=True)
@@ -325,20 +330,35 @@ def clean_image(data: bytes, max_side: int, thumb_side: int | None, quality: int
     return CleanImage(main, thumb, width, height)
 
 
-async def checked_image(
-    storage: Storage, key: str, max_bytes: int, max_side: int, thumb_side: int | None, quality: int
-) -> CleanImage:
-    """The whole pipeline for an uploaded image at `key`. Raises FileRefused."""
+async def read_upload(storage: Storage, key: str, max_bytes: int) -> bytes:
+    """Step 1: the size from a HEAD request, then the bytes. Raises FileRefused."""
     size = await storage.size_of(key)
     if size is None:
         raise unreadable()  # never uploaded
     if size > max_bytes:
         raise FileRefused(ErrorCode.FILE_TOO_LARGE)
-    original = await storage.read(key)
+    return await storage.read(key)
+
+
+def log_refusal(refused: FileRefused, original: bytes) -> None:
+    """A security event: the reason and a hash prefix to match reports, never the content or person."""
+    digest = hashlib.sha256(original).hexdigest()
+    log.warning("upload_refused", reason=refused.reason, sha256_prefix=digest[:12])
+
+
+async def checked_image(
+    storage: Storage,
+    key: str,
+    max_bytes: int,
+    max_side: int,
+    thumb_side: int | None,
+    quality: int,
+    min_side: int = 0,
+) -> CleanImage:
+    """The whole pipeline for an uploaded image at `key`. Raises FileRefused."""
+    original = await read_upload(storage, key, max_bytes)
     try:
-        return await asyncio.to_thread(clean_image, original, max_side, thumb_side, quality)
+        return await asyncio.to_thread(clean_image, original, max_side, thumb_side, quality, min_side)
     except FileRefused as refused:
-        # A security event: the reason and a hash prefix to match reports, never the content or person.
-        digest = hashlib.sha256(original).hexdigest()
-        log.warning("upload_refused", reason=refused.reason, sha256_prefix=digest[:12])
+        log_refusal(refused, original)
         raise

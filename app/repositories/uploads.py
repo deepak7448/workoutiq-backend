@@ -2,6 +2,7 @@
 the upload worker reads a row by the id its job was given."""
 
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi_pagination.ext.sqlalchemy import apaginate
@@ -21,18 +22,28 @@ async def add_upload(session: AsyncSession, **values: Any) -> MediaUpload:
 
 
 async def upload(
-    session: AsyncSession, user_id: uuid.UUID, upload_id: uuid.UUID, lock: bool = False
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    upload_id: uuid.UUID,
+    purposes: Sequence[str],
+    lock: bool = False,
 ) -> MediaUpload | None:
-    """The person's own staging row (another person's is simply not found)."""
-    query = select(MediaUpload).where(MediaUpload.user_id == user_id, MediaUpload.id == upload_id)
+    """The person's own staging row of one of these purposes (another person's is simply not found)."""
+    query = select(MediaUpload).where(
+        MediaUpload.user_id == user_id, MediaUpload.id == upload_id, MediaUpload.purpose.in_(purposes)
+    )
     if lock:
         query = query.with_for_update()
     return await session.scalar(query)
 
 
-async def upload_for_worker(session: AsyncSession, upload_id: uuid.UUID) -> MediaUpload | None:
-    """Locked until commit, so a repeated job waits and then sees the row already done."""
-    return await session.scalar(select(MediaUpload).where(MediaUpload.id == upload_id).with_for_update())
+async def upload_for_worker(session: AsyncSession, upload_id: uuid.UUID, lock: bool) -> MediaUpload | None:
+    """Fresh from the database; with `lock`, locked until commit, so a repeated job waits and then sees the
+    row already done."""
+    query = select(MediaUpload).where(MediaUpload.id == upload_id)
+    if lock:
+        query = query.with_for_update()
+    return await session.scalar(query.execution_options(populate_existing=True))
 
 
 async def add_photo(session: AsyncSession, **values: Any) -> None:

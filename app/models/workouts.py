@@ -41,6 +41,8 @@ class UserWorkout(UuidPk, Timestamps, Base):
         CheckConstraint("tz_offset_min BETWEEN -1080 AND 1080", name="tz_offset_min"),
         # History pages: newest first, keyset on (started_at, id).
         Index("ix_user_workouts_user_id_started_at_id", "user_id", "started_at", "id"),
+        # The admin dashboard's counts over everyone's recent workouts.
+        Index("ix_user_workouts_started_at", "started_at"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk())

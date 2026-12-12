@@ -50,6 +50,11 @@ class MuscleGroup(UuidPk, Timestamps, CatalogueKey, Translated, Base):
     sort_order: Mapped[int] = mapped_column(SmallInteger)
     # Made in the admin; only these can be deleted, and only when empty.
     custom: Mapped[bool] = mapped_column(server_default="false")
+    # The staff member who last edited it (NULL once that account is purged).
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Set by every admin edit; NULL = an untouched seed row, which the seed may update (DATA_MODEL §17).
+    admin_edited_at: Mapped[datetime | None]
+    archived_at: Mapped[datetime | None]
 
 
 muscle_related = Table(
@@ -88,6 +93,10 @@ class AnatomicalMuscle(UuidPk, Timestamps, CatalogueKey, Translated, Base):
     secondary_function: Mapped[str | None] = mapped_column(Text)
     layer: Mapped[str] = mapped_column(Text)
     views: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    # The staff member who last edited it (NULL once that account is purged).
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Set by every admin edit; NULL = an untouched seed row, which the seed may update (DATA_MODEL §17).
+    admin_edited_at: Mapped[datetime | None]
 
     group: Mapped[MuscleGroup] = relationship(lazy="raise")
     related: Mapped[list["AnatomicalMuscle"]] = relationship(
@@ -169,8 +178,10 @@ class Exercise(UuidPk, Timestamps, CatalogueKey, Translated, Base):
     recommended_reps: Mapped[str] = mapped_column(Text)
     recommended_rest: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, server_default="draft")
-    # Set by the admin (phase 9); NULL = an untouched seed row, which the seed may update.
+    # The staff member who last edited it (NULL once that account is purged).
     updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Set by every admin edit; NULL = an untouched seed row, which the seed may update (DATA_MODEL §17).
+    admin_edited_at: Mapped[datetime | None]
     archived_at: Mapped[datetime | None]
 
     equipment: Mapped[list[Equipment]] = relationship(
@@ -216,6 +227,11 @@ class ExerciseMedia(UuidPk, Timestamps, Base):
     # use_alter: media_files points back at this table.
     current_file_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("media_files.id", ondelete="SET NULL", use_alter=True)
+    )
+
+    # Every version ever uploaded, newest first (removing a file only clears `current_file_id`).
+    files: Mapped[list["MediaFile"]] = relationship(
+        foreign_keys="MediaFile.exercise_media_id", order_by="MediaFile.version.desc()", lazy="raise"
     )
 
 
@@ -311,6 +327,10 @@ class AnatomyModel(UuidPk, Timestamps, CatalogueKey, Base):
     generator: Mapped[str | None] = mapped_column(Text)
     published_at: Mapped[datetime | None]
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # The staff member who last edited it (NULL once that account is purged).
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Set by every admin edit; NULL = an untouched seed row, which the seed may update (DATA_MODEL §17).
+    admin_edited_at: Mapped[datetime | None]
 
 
 class AnatomyMesh(UuidPk, Timestamps, Base):
@@ -323,6 +343,8 @@ class AnatomyMesh(UuidPk, Timestamps, Base):
 
     model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("anatomy_models.id", ondelete="CASCADE"))
     mesh_name: Mapped[str] = mapped_column(Text)
+    # Where the name comes in the file (the manifest keeps the file's order).
+    position: Mapped[int]
     side: Mapped[str | None] = mapped_column(Text)
     layer: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str | None] = mapped_column(Text)

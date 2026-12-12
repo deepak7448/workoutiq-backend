@@ -2,6 +2,7 @@
 
 from app.models import (
     activity,
+    admin,
     auth,
     billing,
     body,
@@ -17,6 +18,7 @@ from app.models import (
 
 __all__ = [
     "activity",
+    "admin",
     "auth",
     "billing",
     "body",

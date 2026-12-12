@@ -291,9 +291,15 @@ def muscle_body(row: AnatomicalMuscle, lang: Language) -> out.Muscle:
     )
 
 
+def media_status(row: Exercise) -> str:
+    """An exercise's media: `ready` once a slot has a file, `failed` when an upload was refused and none has,
+    else `pending`."""
+    statuses = {slot.status for slot in row.media}
+    return "ready" if "ready" in statuses else "failed" if "failed" in statuses else "pending"
+
+
 def card(row: Exercise, lang: Language) -> dict[str, Any]:
     """The ExerciseCard fields, shared by lists, a muscle's exercises and the detail."""
-    ready = any(slot.status == "ready" for slot in row.media)
     return {
         "id": row.key,
         "category": row.category,
@@ -302,7 +308,7 @@ def card(row: Exercise, lang: Language) -> dict[str, Any]:
         "equipment_ids": [item.key for item in row.equipment],
         "primary_muscles": sorted(m.muscle.key for m in row.muscles if m.role == "primary"),
         "thumbnail_url": None,
-        "media_status": "ready" if ready else "pending",
+        "media_status": media_status(row),
         **localized(row, lang, "name"),
     }
 

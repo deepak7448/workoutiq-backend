@@ -77,7 +77,7 @@ table and the enum differ.
 | 403 | `premium_required` | a Premium-only part on the free plan: a premium program's body, a 4th custom routine, `/v1/progress` beyond `plans.free_progress_ranges` or with `strength=true` | **show the upgrade prompt and don't retry; keep the item local** (a refused routine stays on the phone and syncs after an upgrade) |
 | 404 | `not_found` | missing, or another person's record | — (sync endpoints don't return 404, §4.4) |
 | 405 | `method_not_allowed` | the path exists, not with this method | invalid |
-| 409 | `conflict` | a business rule blocks it; `details` says why (e.g. `{"programs": ["full_body_3day"]}`) | — (admin only) |
+| 409 | `conflict` | a business rule blocks it; `details` says why (`reason`) and what blocks (e.g. `{"reason": "published_programs", "programs": [{"id": "full_body_3day", "name": "Full body, 3 days"}]}`) | — (admin only) |
 | 409 | `purchase_linked_elsewhere` | `POST /v1/subscriptions/verify` or `/restore`: the store purchase is already linked to another account (one purchase, one account), or the purchase names another account (Apple `appAccountToken` / Google `obfuscatedExternalAccountId`) | — (the subscription screen shows the copy) |
 | 413 | `payload_too_large` | body over the limit (1 MB; sync batch 5 MB) | **invalid (new, §4.6)** |
 | 415 | `unsupported_media_type` | a body sent with a `Content-Type` other than `application/json` | invalid |
@@ -97,6 +97,9 @@ table and the enum differ.
 | 422 | `purchase_invalid` | `POST /v1/subscriptions/verify`: the store's server doesn't confirm the purchase (unknown, not paid yet, another app's, or not one of our products) | — (the subscription screen shows the copy; nothing changes) |
 | 422 | `photo_limit_reached` | `POST /v1/progress-photos/uploads` when the person already keeps `uploads.max_photos_total` progress photos (user decision 2026-12-10; avatars don't count) | — (show the copy: delete some photos to add more) |
 | 422 | `file_has_hidden_content` | **never a response status**: an `Upload`'s `reason`: data after the image's end (a second file appended) or script / executable markers in its metadata (ARCHITECTURE §11a); the file is deleted | — (re-save the photo on the phone and try again) |
+| 422 | `image_too_small` | **never a response status**: an admin exercise image's `reason`: its shorter side is under `uploads.image_min_px` (D-14) | — (admin: pick a larger image) |
+| 422 | `video_too_long` | **never a response status**: an admin exercise video's `reason`: longer than `uploads.video_max_s` (D-14) | — (admin: trim it) |
+| 422 | `duplicate_meshes` | **never a response status**: a 3D model upload's `reason`: a mesh name is used more than once in the file; `result.duplicates` lists them (no draft is made) | — (admin: rename them in the file) |
 | 429 | `rate_limited` | too many requests; `params.retry_after_s` and `Retry-After` | server (retry) |
 | 429 | `coach_daily_limit` | `POST /v1/ai-coach/chat` after the day's `coach.daily_messages` model answers (UTC day); `params {daily_limit, retry_after_s}` and `Retry-After` (seconds to the next UTC day). Red-flag and safety messages are still answered | — (the coach screen shows the copy; `/v1/ai-coach/usage` has the numbers) |
 | 500 | `server_error` | bug | server (retry) |
@@ -125,6 +128,9 @@ Field keys (`fields[path].key` = `errors.<key>`, `FieldError` in `app/core/messa
 | `errors.password_common` | |
 | `errors.password_wrong` | |
 | `errors.age_under_18` | `{min}` |
+| `errors.already_used` | |
+| `errors.mesh_not_in_manifest` | `{mesh}` |
+| `errors.mesh_already_used` | `{mesh, muscle}` (the muscle id that has it) |
 
 Field paths use the admin's form: `exercises[0].sets[2].reps`; an error about the whole body has the path
 `body`. Limit params are always `{min}` / `{max}`.
@@ -189,7 +195,8 @@ WorkoutUpload {
   started_at:  ISO 8601 with offset  // required; not more than 24 h in the future
   duration_s:  int 1–86400           // "end after start"
   notes:       string ≤2000 | null
-  exercises:   [ { exercise_id: catalogue key (must exist, published or archived),
+  exercises:   [ { exercise_id: catalogue key (must exist: published, archived, or one this person logged
+                                 before in any status, so old workouts sync after an unpublish; D-14),
                    sets: [SetUpload] ≤100 } ] ≤60
 }
 SetUpload {
@@ -713,7 +720,7 @@ settings, devices, sync state) are not on the server, so the phone's own export 
 
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| POST | `/v1/reports` | U | `{type, target_type?, target_id?, coach_message_id?, description ≤1000, platform, app_version}` → 201 | IK. The admin Reports screen reads these. The phone has no report screen yet: D-18 |
+| POST | `/v1/reports` | U | `{type: content_error\|bug\|coach_answer, target_type?: exercise\|food\|program, target_id?, coach_message_id?, description 1–1000, platform: android\|ios, app_version "1.4.0"}` → 201 `{id}` | IK (the same key and body answer the first id). A content error names a published catalogue item (a draft's or deleted item's key is 422, so keys can't be probed), a coach answer one of the caller's own coach answers, a bug neither (else 422 on that field). 20 saved reports in any 24 h per person (429; replays and refused reports don't count, and people behind one address don't share it). The admin Reports screen reads these. The phone has no report screen yet: D-18. Built 2026-12-11 |
 
 ---
 
@@ -729,51 +736,122 @@ and return `total`. 409 `conflict` carries `details` for locked deletes and over
 | `auth.signOut` | POST `/v1/auth/logout` | staff |
 | `auth.verify` | GET `/v1/me` | staff |
 | `lookups` | GET `/v1/admin/lookups` | `dashboard.view` |
-| `dashboard.get` | GET `/v1/admin/dashboard` (KPIs: users, active_this_week, premium, workouts_this_week; series) | `dashboard.view` |
-| `audit.list` | GET `/v1/admin/audit` Pg | `dashboard.view` (admin page `dashboard/audit`) |
+| `dashboard.get` | GET `/v1/admin/dashboard` (KPIs: users, active_this_week, premium, workouts_this_week; series; `recent` only with `audit.view`, else `[]`) | `dashboard.view` |
+| `audit.list` | GET `/v1/admin/audit` Pg (admin page `dashboard/audit`) | `audit.view` |
 | `users.list` | GET `/v1/admin/users?q=&plan=&status=&role=` Pg | `users.view` |
-| `users.get` | GET `/v1/admin/users/{id}` (no passwords, no health details — PLAN.md v0.9) | `users.view` |
-| `users.setStatus` | PATCH `/v1/admin/users/{id}/status` `{status}` (not yourself; not staff by non-admin) | `users.edit` |
-| `users.delete` | DELETE `/v1/admin/users/{id}` `{typed_email}` (app users only) | `users.delete` |
+| `users.get` | GET `/v1/admin/users/{user_id}` (no passwords, no health details — PLAN.md v0.9; opening it writes a `user.view` audit row, D-14 2026-12-11) | `users.view` |
+| `users.setStatus` | PATCH `/v1/admin/users/{user_id}/status` `{status}` (not yourself; not staff by non-admin) | `users.edit` |
+| `users.delete` | DELETE `/v1/admin/users/{user_id}` `{typed_email}` (app users only) | `users.delete` |
 | `exercises.list` | GET `/v1/admin/exercises?status=&muscle=` | `exercises.view` |
-| `exercises.get` | GET `/v1/admin/exercises/{id}` | `exercises.view` |
-| `exercises.usage` | GET `/v1/admin/exercises/{id}/usage` (programs, custom-routine count, featured) | `exercises.view` |
+| `exercises.get` | GET `/v1/admin/exercises/{exercise_id}` | `exercises.view` |
+| `exercises.usage` | GET `/v1/admin/exercises/{exercise_id}/usage` (programs, custom-routine count, featured) | `exercises.view` |
 | `exercises.create` | POST `/v1/admin/exercises` (draft) | `exercises.create` |
-| `exercises.update` | PUT `/v1/admin/exercises/{id}` | `exercises.edit` |
-| `exercises.publish` | POST `/v1/admin/exercises/{id}/publish` (≥1 primary muscle) | `exercises.publish` |
-| `exercises.unpublish` | POST `/v1/admin/exercises/{id}/unpublish` (409 if a published program / live featured uses it) | `exercises.publish` |
-| `exercises.delete` | DELETE `/v1/admin/exercises/{id}` (409 if any program, custom routine, featured uses it; archived if in history) | `exercises.delete` |
-| `muscles.list` / `get` | GET `/v1/admin/muscles`, `/v1/admin/muscles/{id}` | `muscles.view` |
-| `muscles.update` | PUT `/v1/admin/muscles/{id}` | `muscles.edit` |
+| `exercises.update` | PUT `/v1/admin/exercises/{exercise_id}` | `exercises.edit` |
+| `exercises.publish` | POST `/v1/admin/exercises/{exercise_id}/publish` (≥1 primary muscle) | `exercises.publish` |
+| `exercises.unpublish` | POST `/v1/admin/exercises/{exercise_id}/unpublish` (409 if a published program / live featured uses it) | `exercises.publish` |
+| `exercises.delete` | DELETE `/v1/admin/exercises/{exercise_id}` (409 `in_use` with `details.usage` if any program or custom routine uses it, 409 `featured`; else archived) | `exercises.delete` |
+| `muscles.list` | GET `/v1/admin/muscles` | `muscles.view` |
+| `muscles.get` | GET `/v1/admin/muscles/{muscle_id}` | `muscles.view` |
+| `muscles.update` | PUT `/v1/admin/muscles/{muscle_id}` | `muscles.edit` |
 | `muscles.groups` | GET `/v1/admin/muscle-groups` | `muscles.view` |
 | `muscles.createGroup` | POST `/v1/admin/muscle-groups` | `muscles.create` |
-| `muscles.renameGroup` | PATCH `/v1/admin/muscle-groups/{id}` | `muscles.edit` |
-| `muscles.deleteGroup` | DELETE `/v1/admin/muscle-groups/{id}` (custom and empty only) | `muscles.delete` |
+| `muscles.renameGroup` | PATCH `/v1/admin/muscle-groups/{group_id}` | `muscles.edit` |
+| `muscles.deleteGroup` | DELETE `/v1/admin/muscle-groups/{group_id}` (custom and empty only; archived) | `muscles.delete` |
 | `muscles.summary` | GET `/v1/admin/muscles/summary` | `muscles.view` |
 | `mapping.get` | GET `/v1/admin/mapping/{exercise_id}` | `mapping.view` |
 | `mapping.save` | PUT `/v1/admin/mapping/{exercise_id}` `{primary: [], secondary: []}` | `mapping.edit` |
-| `mapping.exercisesFor` | GET `/v1/admin/muscles/{id}/exercises` | `mapping.view` |
-| `anatomy.models` | GET `/v1/admin/anatomy/models` | `anatomy.view` |
-| `anatomy.manifest` | GET `/v1/admin/anatomy/{body}/versions/{v}/manifest` | `anatomy.view` |
-| `anatomy.diff` | POST `/v1/admin/anatomy/{body}/versions/{v}/diff` `{mapping?}` | `anatomy.view` |
-| `anatomy.uploadGlb` | POST `/v1/admin/anatomy/{body}/uploads` → presigned; then POST `/v1/admin/uploads/{id}/complete`; poll GET `/v1/admin/uploads/{id}` → `GlbUploadResult` | `anatomy.create` |
-| `anatomy.saveMeshMapping` | PUT `/v1/admin/anatomy/{body}/versions/{v}/mesh-mapping` | `anatomy.edit` |
-| `anatomy.acceptLoss` | POST `/v1/admin/anatomy/{body}/versions/{v}/accept-loss` `{muscle_id}` | `anatomy.edit` |
-| `anatomy.publish` | POST `/v1/admin/anatomy/{body}/versions/{v}/publish` | `anatomy.publish` |
-| `anatomy.rollback` | POST `/v1/admin/anatomy/{body}/rollback` | `anatomy.publish` |
-| `anatomy.deleteDraft` | DELETE `/v1/admin/anatomy/{body}/versions/{v}` (draft only) | `anatomy.delete` |
-| `media.list` / `get` | GET `/v1/admin/media`, `/v1/admin/media/{exercise_id}` | `media.view` |
-| `media.upload` | POST `/v1/admin/media/{exercise_id}/{kind}/uploads` → presigned; complete + poll as above | `media.create` |
-| `media.remove` | DELETE `/v1/admin/media/{exercise_id}/{kind}` (slot back to pending, history kept) | `media.delete` |
-| `programs.*` | GET/POST `/v1/admin/programs`, GET/PUT/DELETE `/v1/admin/programs/{id}`, POST `…/publish`, `…/unpublish` | `programs.*` |
-| `foods.*` | GET/POST `/v1/admin/foods`, GET/PUT/DELETE `/v1/admin/foods/{id}` (409 while featured) | `nutrition.*` |
-| `featured.list/create/update/remove/restore` | GET/POST `/v1/admin/featured`, PUT/DELETE `/v1/admin/featured/{id}`, POST `/v1/admin/featured/{id}/restore` (409 `undo_clash`) | `featured.*` |
-| `reports.list/get` | GET `/v1/admin/reports`, `/v1/admin/reports/{id}` | `reports.view` |
-| `reports.setStatus` | PATCH `/v1/admin/reports/{id}/status` `{status, note}` (resolve needs a note) | `reports.edit` |
-| `reports.saveNote` | PUT `/v1/admin/reports/{id}/note` | `reports.edit` |
+| `mapping.exercisesFor` | GET `/v1/admin/muscles/{muscle_id}/exercises` | `mapping.view` |
+| `anatomy.models` | GET `/v1/admin/anatomy/models` → `{male: ModelState, female: ModelState}` | `anatomy.view` |
+| `anatomy.manifest` | GET `/v1/admin/anatomy/{body}/versions/{version}/manifest` → `ManifestView` (rows in the file's order) | `anatomy.view` |
+| `anatomy.diff` | POST `/v1/admin/anatomy/{body}/versions/{version}/diff` `{mapping?}` → 200 `VersionDiff` (against the live version; `mapping` = an open form) | `anatomy.view` |
+| `anatomy.uploadGlb` | POST `/v1/admin/anatomy/{body}/uploads` `{content_type: model/gltf-binary, size}` → 201 `Upload` (presigned; 409 `draft_exists` while the body has a draft; 422 `size` over `uploads.glb_max_mb`); PUT the file; POST `/v1/admin/anatomy/uploads/{upload_id}/complete` → 202; poll GET `/v1/admin/anatomy/uploads/{upload_id}`: `ready` with `result` = `GlbUploadResult` (a draft was made), or `rejected` with `reason` (`file_type_not_allowed` not a GLB, a `uri`, an image or texture, or an extension off the list; `file_too_large` over the size, the JSON bounds or 5000 meshes; `file_unreadable` broken layout or JSON, a repeated key, NaN, no BIN; `file_has_hidden_content` bytes after the end, an extra chunk, BIN bytes no bufferView reads, a script or executable marker in any string; `duplicate_meshes`, which also carries `result` with the names; `forbidden` when the uploader is no longer active staff with `anatomy.create`; `conflict` when a draft was made between start and check; `upload_failed` when the worker gave up) | `anatomy.create` |
+| `anatomy.saveMeshMapping` | PUT `/v1/admin/anatomy/{body}/versions/{version}/mesh-mapping` `{mapping: {muscle_id: [mesh_name]}}` → `ModelVersion` (the whole mapping; a draft, or the live version while there is no draft, else 409 `not_editable`; 422 `mapping.<muscle_id>`: `field_invalid` unknown muscle, `mesh_not_in_manifest {mesh}`, `mesh_already_used {mesh, muscle}`) | `anatomy.edit` |
+| `anatomy.acceptLoss` | POST `/v1/admin/anatomy/{body}/versions/{version}/accept-loss` `{muscle_id}` → `ModelVersion` (a draft only, 409 `not_draft`; 404 when that muscle loses no mesh) | `anatomy.edit` |
+| `anatomy.publish` | POST `/v1/admin/anatomy/{body}/versions/{version}/publish` → `ModelState` (409 `not_draft`; 409 `needs_decision` with `details.needs` while a muscle that loses meshes has no decision) | `anatomy.publish` |
+| `anatomy.rollback` | POST `/v1/admin/anatomy/{body}/rollback` → `ModelState` (to the last `previous` version; the live one becomes `rolled_back`; 409 `no_previous`) | `anatomy.publish` |
+| `anatomy.deleteDraft` | DELETE `/v1/admin/anatomy/{body}/versions/{version}` → `ModelState` (draft only, 409 `not_draft`; its number is never given out again) | `anatomy.delete` |
+| `media.list` / `get` | GET `/v1/admin/media` (page of `MediaRow`, live exercises by name), GET `/v1/admin/media/{exercise_id}` → `MediaRow` | `media.view` |
+| `media.upload` | POST `/v1/admin/media/{exercise_id}/{kind}/uploads` `{content_type, size}` → 201 `Upload` (image: JPEG/PNG/WebP, video: MP4/WebM; 422 `content_type` when it doesn't suit `kind`, `size` over `uploads.image_max_mb` / `video_max_mb`); PUT the file; POST `/v1/admin/media/uploads/{upload_id}/complete` → 202; poll GET `/v1/admin/media/uploads/{upload_id}`: `ready` with `result` `{exercise_id, kind, version}`, or `rejected` with `reason` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `image_too_small`, `video_too_long`, `upload_failed`, `forbidden` when the uploader is no longer active staff with `media.create`, `not_found` when the exercise was deleted; a video with a codec off the list, or without a duration (a WebM recorded live), is `file_type_not_allowed` / `file_unreadable`); a refused file marks an empty slot `failed` | `media.create` |
+| `media.remove` | DELETE `/v1/admin/media/{exercise_id}/{kind}` → `MediaRow` (slot back to pending, history kept) | `media.delete` |
+| `programs.list` | GET `/v1/admin/programs` | `programs.view` |
+| `programs.get` | GET `/v1/admin/programs/{program_id}` | `programs.view` |
+| `programs.create` | POST `/v1/admin/programs` (draft; routine ids are global, a new routine sends `id: null`, a taken one is 422 `routines[N].id` `already_used`) | `programs.create` |
+| `programs.update` | PUT `/v1/admin/programs/{program_id}` (a published program takes published exercises only, 409 `draft_exercise`) | `programs.edit` |
+| `programs.publish` | POST `/v1/admin/programs/{program_id}/publish` (409 `draft_exercise`) | `programs.publish` |
+| `programs.unpublish` | POST `/v1/admin/programs/{program_id}/unpublish` (409 `featured`) | `programs.publish` |
+| `programs.delete` | DELETE `/v1/admin/programs/{program_id}` (409 `featured`; else archived) | `programs.delete` |
+| `foods.list` | GET `/v1/admin/foods` | `nutrition.view` |
+| `foods.get` | GET `/v1/admin/foods/{food_id}` | `nutrition.view` |
+| `foods.create` | POST `/v1/admin/foods` | `nutrition.create` |
+| `foods.update` | PUT `/v1/admin/foods/{food_id}` | `nutrition.edit` |
+| `foods.delete` | DELETE `/v1/admin/foods/{food_id}` (409 while featured; else archived) | `nutrition.delete` |
+| `featured.list` | GET `/v1/admin/featured` | `featured.view` |
+| `featured.create` | POST `/v1/admin/featured` (409 `overlap`) | `featured.create` |
+| `featured.update` | PUT `/v1/admin/featured/{item_id}` | `featured.edit` |
+| `featured.remove` | DELETE `/v1/admin/featured/{item_id}` → the removed entry | `featured.delete` |
+| `featured.restore` | POST `/v1/admin/featured/{item_id}/restore` `FeaturedItem` (the removed entry as `featured.remove` answered it; its `id` is ignored, the path's is used) (409 `undo_clash`) | `featured.create` |
+| `reports.list` | GET `/v1/admin/reports?status=` | `reports.view` |
+| `reports.get` | GET `/v1/admin/reports/{report_id}` | `reports.view` |
+| `reports.setStatus` | PATCH `/v1/admin/reports/{report_id}/status` `{status, note}` (resolve needs a note) | `reports.edit` |
+| `reports.saveNote` | PUT `/v1/admin/reports/{report_id}/note` | `reports.edit` |
 | `subscriptions.get` | GET `/v1/admin/subscriptions` (plans, premium programs, subscribers — read only; no refunds from the admin) | `subscriptions.view` |
 | `config.get` | GET `/v1/admin/config` → `AdminConfig` (§20): the editable values in force (read fresh) and the rules the form checks | `config.view` |
 | `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`, `image_sizes`, `plans`, `uploads`, `coach`, `sandbox_purchase_accounts`; `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `image_sizes.thumb_side` `too_large {max}` when not below `photo_max_side`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only), `grievance_contact` (D-11) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
+
+Phase 9 (built 2026-12-11: people, overview, catalogue, then parts 3–4: exercise media and 3D model
+versions):
+- Lists answer pages: `users` and `audit` `{items, next_cursor, total}` (keyset, newest first, `limit` ≤ 500);
+  the others `{items, next_cursor, total}` (offset cursor, ≤ 500). `muscles.summary` is a map, `muscle-groups` a list.
+- A refused write that needs the admin's own sentence is 409 `conflict` with `details.reason`: `self` (your own
+  account), `staff` (staff are never deleted), `no_primary_muscle`, `featured` (a live or scheduled slot shows
+  it), `published_programs`, `in_use` (a program or a person's routine; for a food's logged servings also
+  `details.portions`), `draft_exercise`, `builtin_group`, `group_not_empty`, `overlap` / `undo_clash`
+  (`details.clash` = the other entry's id); for 3D models `draft_exists`, `not_editable`, `not_draft`,
+  `needs_decision` (`details.needs` = the muscles still needing a decision, `LostMuscle`), `no_previous`.
+  `details` also carries what blocks, as the admin's dialogs show it: `featured` = the blocking entry
+  (`FeaturedItem`: `id, slot, item_id, start, end`), `programs` = `[{id, name}]` of the published programs
+  (`published_programs`), `usage` = `exercises.usage` (an exercise's `in_use`).
+- Field problems are 422 with the API's one path style (§2): `routines[0].exercises[1].sets`, `portions[0].grams`,
+  `movement_steps[2]`, the same from the schema and from the service's own rules; a taken name, slug or
+  routine id is `errors.already_used`. Free text is refused (422 `too_long`) above its column's length (program
+  and routine name 80, routine focus 60, group name 40 on create and 60 on rename, food name and Hindi name 80,
+  portion label 80, food source 600) and when it holds a NUL character (`field_invalid`).
+- Program routine ids are global and never reused: no two routines share one, and a logged workout keeps its
+  routine's id (`routine_ref`). A routine removed from a program is archived (hidden, its id stays taken). A new
+  routine is sent with `id: null` and the server gives it the next free `{program_id}_r{n}`; a schedule day
+  names its routine by `routine_id`, or by `routine_index` (its place in `routines`, 0-based) for a new one; an
+  id the admin sends that another routine has or had is 422 `already_used`. A program is saved routine by
+  routine (by id):
+  what only the seed writes (Hindi text, target weights) stays while its English text is unchanged; a food's
+  portions likewise (by id). `estimated_minutes` in a routine is ignored (the server works it out).
+- Deleting a catalogue item (exercise, program, food, muscle group) always archives it (`archived_at`): it
+  leaves every list and public read, history keeps pointing at it, its key, slug and name are never given out
+  again, and the seed never brings it back.
+- Every successful write adds exactly one `audit_logs` row and bumps `catalog_version` for catalogue changes;
+  opening a user's page (`users.get`) adds a `user.view` row (who, whom, when; no personal data). Rows can't be
+  changed or deleted (a database trigger). Audit rows name content and staff, never an app user
+  (`target_name: null` for users and reports; `who_name: null` when the actor isn't staff or set no name).
+  Reading them needs `audit.view` (admin, support; D-14 2026-12-11).
+- `users.delete` takes `{typed_email}` (any case) and closes the account at once (sign-in ends, it leaves every
+  list, its subscriptions leave `subscriptions.get` and its reports lose `reporter_name`); erasing its data is
+  the deletion job (phase 10). Two admins suspending each other at once: one wins, the other gets 403.
+- `lookups` also carries `people` (staff names by id; `name: null` until they set one, never their email),
+  `today` (India date) and `uploadLimits` (the D-14 limits in force, `uploads` setting).
+- `dashboard`: `sample: false`. The two counts of people mean different things: `daily_active_users` (series)
+  is the people who saved a workout that India day; the KPI `active_this_week` is the people who used the app
+  (any signed-in request, `last_active_at`) since Monday, India time.
+- **Media and 3D uploads** (parts 3–4) use the shared upload steps (ARCHITECTURE §11, §11a) and take no file
+  name: `file_name` in `MediaFileVersion` / `ModelVersion` is made by the server (`flat_bench_press_image_v2.webp`,
+  `male_v3.glb`). Each route serves its own uploads only (the uploader's, of that screen). The worker writes the
+  audit row (`media.upload`, `anatomy.upload`) when it keeps a file; refused files change no content. Media files
+  and models stay in the private bucket; the public links (`Exercise.media.*.url`, `thumbnail_url`,
+  `AnatomyModel.glb_url`) stay null until the CDN (phase 11), while `media_status` already follows the slots
+  (`ready` once a slot has a file, `failed` when an upload was refused and none has, else `pending`).
+  Draft mapping edits and decisions don't bump `catalog_version` (phones never see drafts); live mapping
+  edits, publish and rollback do. An uploaded version's `AnatomyModel.key` is `{body}_upload_v{n}`, a form the
+  seed refuses, so `make seed` never touches it. Videos are checked by their own worker, one at a time, so a
+  video upload may wait behind another; a check cut short (job timeout, worker stop) ends `rejected` with
+  `upload_failed`.
 
 Response shapes are the TypeScript types in `workoutiq-admin/src/shared/types/admin.ts` and `api/types.ts`
 (`AdminExercise`, `ModelState`, `MediaRow`, `ReportView`, `DashboardData`, …). A contract test compares the
@@ -810,8 +888,10 @@ ImageSizes    {photo_max_side, thumb_side, avatar_side, webp_quality}   (px, int
                60–95, the stored WebP's quality)
 Plans         {free_routines, free_progress_ranges: [week|month|year]}   (what the free plan gets, DECISIONS D-19;
                free_progress_ranges: at least one, no repeats)
-Uploads       {photo_max_mb, max_photos_total}   (integer MB: POST …/uploads with a larger `size` → 422 `size`
-               `too_large {max}` in bytes; max_photos_total: progress photos kept per person)
+Uploads       {photo_max_mb, max_photos_total, image_max_mb, image_min_px, video_max_mb, video_max_s, glb_max_mb}   (integer MB: POST …/uploads with a larger `size` → 422 `size`
+               `too_large {max}` in bytes; max_photos_total: progress photos kept per person; the image_/video_/glb_
+               fields are the admin's upload limits, D-14: each can only be lowered below its ceiling, 5 MB / 600 px
+               shorter side / 100 MB / 60 s / 25 MB)
 ClientNames   {mobile, admin}   (what the "new sign-in" email calls each client)
 AdminConfig   {values: ConfigValues, limits_ranges: {workout: {max_kg: Range, …}, daily: {workouts: Range, …},
                image_sizes: {photo_max_side: Range, thumb_side: Range, avatar_side: Range, webp_quality: Range},
@@ -883,15 +963,16 @@ ActivitySession {id, source_platform: health_connect|healthkit, source_record_id
 ConnectedHealthSource {id, platform: health_connect|healthkit, status: connected|disconnected, granted_types,
                last_sync_at}
 ActivityGoal  {id, metric: steps|active_minutes, period: daily|weekly, target, active}
-Muscle        {id (key), display_name, common_name, group, location, primary_function, secondary_function,
+Muscle        {id (key), display_name, common_name, group, location, primary_function, secondary_function|null,
                related: [id], layer: superficial|deep, views}
 MuscleDetail  Muscle + {meshes: {male: [mesh_name], female: [mesh_name]}} (the current model per body)
 MuscleGroup   {id, display_name, group_word, order}
 Equipment     {id, display_name}
 WorkoutCategory {id, name, description, level, days_per_week, equipment_note}
 ExerciseCard  {id, name, category, difficulty: beginner|intermediate|advanced, exercise_type: compound|isolation,
-               equipment_ids, primary_muscles, thumbnail_url (null until real media exists),
-               media_status: pending|ready|failed}
+               equipment_ids, primary_muscles, thumbnail_url (null until the CDN in phase 11),
+               media_status: pending|ready|failed}   (ready: a slot has a file; failed: an upload was refused and
+               none has)
 Exercise      ExerciseCard + {slug, description, starting_position, movement_steps, breathing, common_mistakes, safety,
                recommended_sets, recommended_reps, recommended_rest, equipment_match, unlisted_equipment,
                muscles: [{id, role}], media: {image: {status, url}, video: {status, url}}, similar: [id]}
@@ -904,7 +985,7 @@ Program       {id, name, category_id, level, weeks, days_per_week, access: free|
                routines}
                schedule = [{day: mon…sun, routine_id|null}]; routines = [{id, name, focus, estimated_minutes,
                exercises: [{exercise_id, sets, reps, rest_s, notes}]}]
-Food          {id, display_name, hindi_name, diet_tags, category, state, per_100g, portions, estimate, source,
+Food          {id, display_name, hindi_name|null, diet_tags, category, state, per_100g, portions, estimate, source,
                note|null, flag|null}
                per_100g = {kcal, protein_g, carbs_g, fat_g}; portions = [{id, label, grams, approx, basis, flag|null}]
 MealPlan      {id, name, diet_type, modifiers, sample, meals: {breakfast|lunch|snack|dinner: [{food_id,
@@ -924,8 +1005,22 @@ Upload        {id, status: awaiting_upload|pending|ready|rejected|expired, uploa
                expires_at, reason|null, result|null}
                (upload_url and upload_headers only in the 201: PUT the file there with exactly those headers —
                Content-Type and Content-Length are signed. reason: `file_type_not_allowed`, `file_too_large`,
-               `file_unreadable`, `file_has_hidden_content` when rejected. result when ready:
-               `{"photo_id": …}` for a progress photo)
+               `file_unreadable`, `file_has_hidden_content` when rejected; admin uploads also `image_too_small`,
+               `video_too_long`, `duplicate_meshes`. result when ready: `{"photo_id": …}` for a progress photo,
+               `{exercise_id, kind, version}` for exercise media, `GlbUploadResult` for a 3D model)
+MediaRow      {exercise_id, name, exercise_status: draft|published, media: {image: AdminMediaSlot, video: AdminMediaSlot}}
+AdminMediaSlot {status: pending|ready|failed, current: MediaFileVersion|null, history: [MediaFileVersion]}
+               (the admin's `MediaSlot`; history newest first)
+MediaFileVersion {version, file_name, size_mb, uploaded, by|null}
+ModelState    {body: male|female, versions: [ModelVersion], history: [version], last_version}
+               (history: published before the live one, oldest first; last_version: never given out again)
+ModelVersion  {version, status: current|draft|previous|rolled_back, placeholder, uploaded, by|null, size_mb|null,
+               file_name|null, mesh_names, mapping: {muscle_id: [mesh_name]}, noMesh: {muscle_id: {names, partial}}}
+ManifestView  {model, version, status, rows: [{mesh_name, structure_id|null, side|null, mapped_to|null, layer|null}]}
+VersionDiff   {added, removed, removedUnmapped, lost: [LostMuscle], needs: [LostMuscle]}
+LostMuscle    {id, names, state: needs|remapped|no_mesh, kept, partial}
+GlbUploadResult {ok, model, liveVersion, version|null, checks: {type, size, unique, compare} (ok|bad|na|info),
+               duplicates|null, manifest: {missing, unknown, duplicates}, diff: VersionDiff|null}
 Progress      {range: week|month|year, first_day, last_day, estimate, weeks: [WeekStats], consistency: Consistency,
                weight_trend: WeightTrend, strength: [StrengthSeries]|null, prs: [PersonalRecord]}
                (strength only with ?strength=true; prs = current records set within the range)

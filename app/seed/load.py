@@ -147,6 +147,21 @@ class Loader:
         await self.upsert(table_of(model), rows, ["key"])
         return await self.ids(model)
 
+    async def load_admin_table(
+        self, model: Any, rows: list[Row], insert_only: tuple[str, ...] = ()
+    ) -> tuple[dict[str, uuid.UUID], set[str]]:
+        """Like load_simple_table, but a row an admin edited or deleted (`admin_edited_at` set) keeps its
+        values and is reported. Returns every key's id and the seeded keys still following the files (their
+        child rows follow too; an edited row keeps its own)."""
+        table = table_of(model)
+        edited_only = table.c.admin_edited_at.is_(None)
+        await self.upsert(table, rows, ["key"], only_if=edited_only, insert_only=insert_only)
+        keys = [row["key"] for row in rows]
+        query = select(model.key).where(model.key.in_(keys), model.admin_edited_at.is_not(None))
+        edited = set(await self.conn.scalars(query))
+        self.report.kept_admin_edits += sorted(f"{table.name}/{key}" for key in edited)
+        return await self.ids(model), set(keys) - edited
+
     # --- muscles, equipment, categories ---
 
     async def load_muscle_groups(self) -> dict[str, uuid.UUID]:
@@ -161,7 +176,8 @@ class Loader:
             }
             for group in self.data.groups
         ]
-        return await self.load_simple_table(MuscleGroup, rows)
+        groups, _ = await self.load_admin_table(MuscleGroup, rows)
+        return groups
 
     async def load_muscles(self, groups: dict[str, uuid.UUID]) -> dict[str, uuid.UUID]:
         overlay = self.data.hindi["muscles"]
@@ -177,15 +193,16 @@ class Loader:
             }
             for muscle in self.data.muscles
         ]
-        muscles = await self.load_simple_table(AnatomicalMuscle, rows)
+        muscles, open_keys = await self.load_admin_table(AnatomicalMuscle, rows)
         related_rows = [
             {"muscle_id": muscles[m.id], "related_muscle_id": muscles[related], "position": position}
             for m in self.data.muscles
+            if m.id in open_keys
             for position, related in enumerate(m.related)
         ]
         pairs = [(row["muscle_id"], row["related_muscle_id"]) for row in related_rows]
         await self.upsert(muscle_related, related_rows, ["muscle_id", "related_muscle_id"])
-        seeded = [muscles[m.id] for m in self.data.muscles]
+        seeded = [muscles[key] for key in open_keys]
         await self.remove_others(
             muscle_related, muscle_related.c.muscle_id.in_(seeded), ["muscle_id", "related_muscle_id"], pairs
         )
@@ -247,18 +264,8 @@ class Loader:
             }
             for exercise in self.data.exercises
         ]
-        table = table_of(Exercise)
-        await self.upsert(table, rows, ["key"], only_if=table.c.updated_by.is_(None))
-        exercises = await self.ids(Exercise)
+        exercises, open_keys = await self.load_admin_table(Exercise, rows)
         seeded_keys = [exercise.id for exercise in self.data.exercises]
-        edited = set(
-            await self.conn.scalars(
-                select(Exercise.key).where(Exercise.key.in_(seeded_keys), Exercise.updated_by.is_not(None))
-            )
-        )
-        self.report.kept_admin_edits = sorted(f"exercises/{key}" for key in edited)
-        # An admin-edited exercise keeps its own equipment and muscles too.
-        open_keys = set(seeded_keys) - edited
         open_ids = [exercises[key] for key in open_keys]
 
         gear_rows = [
@@ -315,12 +322,12 @@ class Loader:
             }
             for program in self.data.programs
         ]
-        await self.upsert(table_of(WorkoutPlan), plan_rows, ["key"])
-        plans = await self.ids(WorkoutPlan)
-        plan_ids = [plans[program.id] for program in self.data.programs]
+        plans, open_keys = await self.load_admin_table(WorkoutPlan, plan_rows)
+        programs = [program for program in self.data.programs if program.id in open_keys]
+        plan_ids = [plans[program.id] for program in programs]
 
         routine_rows: list[Row] = []
-        for program in self.data.programs:
+        for program in programs:
             routine_overlays = {r["id"]: r for r in overlay.get(program.id, {}).get("routines", [])}
             routine_rows += [
                 {
@@ -334,22 +341,14 @@ class Loader:
                 }
                 for position, routine in enumerate(program.routines)
             ]
-        routine_table = table_of(WorkoutPlanRoutine)
-        await self.upsert(
-            routine_table, routine_rows, ["key"], conflict_where=routine_table.c.key.is_not(None)
-        )
-        await self.remove_others(
-            routine_table,
-            routine_table.c.plan_id.in_(plan_ids),
-            ["key"],
-            [(row["key"],) for row in routine_rows],
-        )
-        routines = await self.ids(WorkoutPlanRoutine)
+        routines = await self.load_routines(routine_rows, plan_ids)
 
         exercise_rows: list[Row] = []
-        for program in self.data.programs:
+        for program in programs:
             routine_overlays = {r["id"]: r for r in overlay.get(program.id, {}).get("routines", [])}
             for routine in program.routines:
+                if routine.id not in routines:
+                    continue
                 notes = {
                     e["exercise_id"]: e for e in routine_overlays.get(routine.id, {}).get("exercises", [])
                 }
@@ -370,7 +369,7 @@ class Loader:
         await self.upsert(exercise_table, exercise_rows, ["routine_id", "position"])
         await self.remove_others(
             exercise_table,
-            exercise_table.c.routine_id.in_([routines[row["key"]] for row in routine_rows]),
+            exercise_table.c.routine_id.in_(list(routines.values())),
             ["routine_id", "position"],
             [(row["routine_id"], row["position"]) for row in exercise_rows],
         )
@@ -379,9 +378,9 @@ class Loader:
             {
                 "plan_id": plans[program.id],
                 "weekday": day.day,
-                "routine_id": routines[day.routine_id] if day.routine_id else None,
+                "routine_id": routines.get(day.routine_id) if day.routine_id else None,
             }
-            for program in self.data.programs
+            for program in programs
             for day in program.schedule
         ]
         schedule_table = table_of(WorkoutPlanSchedule)
@@ -392,6 +391,30 @@ class Loader:
             ["plan_id", "weekday"],
             [(row["plan_id"], row["weekday"]) for row in schedule_rows],
         )
+
+    async def load_routines(self, rows: list[Row], plan_ids: list[uuid.UUID]) -> dict[str, uuid.UUID]:
+        """Upserts the seeded programs' routines and archives the ones the files dropped (never deleted:
+        logged workouts keep the id). A key another program owns, or an archived one, is left alone and
+        reported: the seed never moves or revives a routine. Returns key → id of the routines that landed."""
+        table = table_of(WorkoutPlanRoutine)
+        # `excluded` is the row the seed tried to insert.
+        same_plan = table.c.plan_id == literal_column("excluded.plan_id")
+        only_if = and_(same_plan, table.c.archived_at.is_(None))
+        await self.upsert(table, rows, ["key"], only_if=only_if, conflict_where=table.c.key.is_not(None))
+        keys = [row["key"] for row in rows]
+        archived = await self.conn.execute(
+            update(table)
+            .where(table.c.plan_id.in_(plan_ids), table.c.archived_at.is_(None), table.c.key.not_in(keys))
+            .values(archived_at=func.now(), position=None, updated_at=func.now())
+        )
+        self.report.count(table.name, removed=archived.rowcount)
+        landed = select(table.c.key, table.c.id).where(
+            tuple_(table.c.key, table.c.plan_id).in_([(row["key"], row["plan_id"]) for row in rows]),
+            table.c.archived_at.is_(None),
+        )
+        routines = {key: row_id for key, row_id in await self.conn.execute(landed)}
+        self.report.kept_admin_edits += sorted(f"{table.name}/{key}" for key in keys if key not in routines)
+        return routines
 
     # --- foods ---
 
@@ -416,10 +439,12 @@ class Loader:
             }
             for food in self.data.foods
         ]
-        foods = await self.load_simple_table(NutritionFood, food_rows)
+        foods, open_keys = await self.load_admin_table(NutritionFood, food_rows)
 
         portion_rows: list[Row] = []
         for food in self.data.foods:
+            if food.id not in open_keys:
+                continue
             labels = {p["id"]: p for p in overlay.get(food.id, {}).get("portions", [])}
             portion_rows += [
                 {
@@ -480,7 +505,7 @@ class Loader:
         # After the meal plan items, which may have pointed at a portion that is going.
         await self.remove_others(
             portion_table,
-            portion_table.c.food_id.in_([foods[food.id] for food in self.data.foods]),
+            portion_table.c.food_id.in_([foods[key] for key in open_keys]),
             ["food_id", "key"],
             [(row["food_id"], row["key"]) for row in portion_rows],
         )
@@ -516,19 +541,21 @@ class Loader:
             for model in models
         ]
         # The status is set once: after the admin publishes a newer version, the seed row stays "previous".
-        await self.upsert(table_of(AnatomyModel), model_rows, ["key"], insert_only=("status",))
-        model_ids = await self.ids(AnatomyModel)
+        # A version whose meshes the admin mapped keeps its meshes and mapping.
+        model_ids, open_keys = await self.load_admin_table(AnatomyModel, model_rows, insert_only=("status",))
+        models = [model for model in models if model.model_id in open_keys]
 
         mesh_rows = [
             {
                 "model_id": model_ids[model.model_id],
                 "mesh_name": s.mesh_name,
+                "position": position,
                 "side": s.side,
                 "layer": s.layer,
                 "category": s.category,
             }
             for model in models
-            for s in model.structures
+            for position, s in enumerate(model.structures)
         ]
         mesh_table = table_of(AnatomyMesh)
         await self.upsert(mesh_table, mesh_rows, ["model_id", "mesh_name"])

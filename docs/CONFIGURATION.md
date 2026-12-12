@@ -32,6 +32,11 @@ daily caps, image sizes, client names) stay private.
 | `plans.free_progress_ranges` | `["week", "month"]` | a list of `week` / `month` / `year`, at least one, no repeats | `FREE_ANALYTICS_WEEKS` (then `plans.free_analytics_weeks`) | user decision 2026-12-10, D-19: the `/v1/progress` ranges the free plan gets; public |
 | `uploads.photo_max_mb` | 10 | 1–10 (D-14 ceiling) | `MAX_PHOTO_BYTES` as the only check | product size; `MAX_PHOTO_BYTES` stays the hard ceiling in the schema and the worker; public |
 | `uploads.max_photos_total` | 1000 | 100–2000 | new (user decision 2026-12-10) | progress photos kept per person (422 `photo_limit_reached`); avatars don't count; public |
+| `uploads.image_max_mb` | 5 | 1–5 (D-14 ceiling) | new (D-14, user decision 2026-12-11) | admin exercise image size; only lowered; admin `lookups.uploadLimits`, not public |
+| `uploads.image_min_px` | 600 | 600–1200 (D-14 floor) | new (D-14) | admin exercise image: the shorter side at least this; only raised (stricter) |
+| `uploads.video_max_mb` | 100 | 10–100 (D-14 ceiling) | new (D-14) | admin exercise video size; only lowered |
+| `uploads.video_max_s` | 60 | 10–60 (D-14 ceiling) | new (D-14) | admin exercise video length (rounded seconds); only lowered |
+| `uploads.glb_max_mb` | 25 | 5–25 (D-14 ceiling) | new (D-14) | admin 3D model (GLB) size; only lowered |
 | `coach.daily_messages` | 30 | 1–100 | new (DECISIONS D-2, 2026-12-11) | model answers per Premium person per UTC day (429 `coach_daily_limit`); fixed safety replies don't count |
 | `coach.fixed_replies_per_day` | 50 | 10–200 | new (user decision D, 2026-12-11) | fixed replies (self_harm, red_flag, safety) stored per person per UTC day; past it they still stream but aren't saved. Fixed replies have no per-minute limit (never 429), so this is their only bound |
 | `coach.max_output_tokens` | 800 | 200–2000 | new (D-2) | the longest answer (the provider's `max_tokens`) |
@@ -44,7 +49,9 @@ The `coach` ranges are proposals (the ceilings bound what a misused admin sessio
 2,000 tokens each, ₹50,000 a month); the user set the three defaults (D-2). The coach settings are server-only:
 the phone reads its own count and cap from `GET /v1/ai-coach/usage`.
 
-The ranges marked here for `new_meals`, `plans.free_routines` and `uploads.photo_max_mb`'s floor are proposals (the
+The ranges marked here for `new_meals`, `plans.free_routines`, `uploads.photo_max_mb`'s floor and the floors of the
+five admin upload limits (`image_max_mb` 1, `image_min_px` top 1200, `video_max_mb` 10, `video_max_s` 10, `glb_max_mb` 5)
+are proposals (the
 user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "Ask the user" below.
 
 ## Code constants (`app/services`, `app/api`; checked by the guard test)
@@ -58,6 +65,18 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `photo_limit` | `app/api/deps.py` | code | rate limit protecting storage (20 upload starts/h) |
 | `PURCHASE_CHECKS_PER_HOUR` | `app/api/deps.py` | code | rate limit protecting the stores' API quotas: 30 purchase checks/h per person (verify counts one, restore one per distinct proof) |
 | `purchase_limit` | `app/api/deps.py` | code | the verify route's use of `PURCHASE_CHECKS_PER_HOUR` (window 1 h) |
+| `REPORTS_PER_DAY` | `app/services/admin/people.py` | code | rate limit bounding spam the support team reads: 20 saved reports in any 24 h per person (replays and refused reports don't count; fix round 2026-12-11) |
+| `SERIES_DAYS` | `app/services/admin/overview.py` | code | the dashboard charts' 14 days, the length the admin's chart draws (protocol with the admin) |
+| `RECENT_AUDIT_ROWS` | `app/services/admin/overview.py` | code | the dashboard's 6 latest audit entries, the admin's card size (protocol with the admin) |
+| `EXERCISE_NAME_MAX` | `app/services/admin/content.py` | code | protocol with the admin: its exercise-name rule (60 characters, content.ts) |
+| `KEY_MAX` | `app/services/admin/content.py` | code | protocol: new catalogue ids stay inside the key pattern's 64 characters |
+| `MACRO_MAX` | `app/services/admin/content.py` | code | protocol with the admin: food values per 100 g (content.ts validateFood); physical bounds |
+| `PORTION_GRAMS` | `app/services/admin/content.py` | code | protocol with the admin: a serving 1-1000 g (content.ts) |
+| `REPS_MAX` | `app/services/admin/content.py` | code | protocol with the admin: program reps text length (content.ts validateProgram) |
+| `REST_RANGE` | `app/services/admin/content.py` | code | protocol with the admin: rest 0-600 s (content.ts validateProgram) |
+| `SECONDS_PER_SET` | `app/services/admin/content.py` | code | protocol with the admin: the routine-minutes estimate the admin shows (content.ts estMinutes) |
+| `SETS_RANGE` | `app/services/admin/content.py` | code | protocol with the admin: sets 1-10 (content.ts validateProgram) |
+| `WEEKS_RANGE` | `app/services/admin/content.py` | code | protocol with the admin: weeks 1-52 (content.ts validateProgram) |
 | `REFUSED_WEBHOOKS_PER_MIN` | `app/api/deps.py` | code | security: 60 refused (401) store webhook calls/min per IP; then Google's hook answers 429 only to refused calls (a genuine push is never refused: shared addresses), Apple's to every call from that address |
 | `REPLAY_TTL_S` | `app/api/idempotency.py` | code | idempotency protocol (ARCHITECTURE §8) |
 | `CLAIM_TTL_S` | `app/api/idempotency.py` | code | idempotency protocol: a coach chat's key while its answer runs (5 min, longer than two tries of the AI client's 60 s timeout); a server dying mid-answer frees the key by then |
@@ -126,6 +145,25 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `LAPSED_AFTER` | `app/services/subscriptions.py` | code | infrastructure: a Google row this long past its period with no notification is labelled expired (its access already ended with the period) |
 | `PUT_LINK_TTL_S` | `app/services/uploads.py` | code | security: presigned PUT lifetime |
 | `UPLOAD_TTL` | `app/services/uploads.py` | code | security: how long an upload may wait for its PUT |
+| `MAX_PIXELS` | `app/services/video.py` | code | security: largest video frame accepted (4K), a decode bound |
+| `MAX_SIDE` | `app/services/video.py` | code | infrastructure: stored videos are at most 1920 px on the longer side (phone delivery, encode time) |
+| `PROBE_TIMEOUT_S` | `app/services/video.py` | code | security: ffprobe time limit (30 s) |
+| `ENCODE_TIMEOUT_S` | `app/services/video.py` | code | security: ffmpeg time limit (300 s); the video worker's job timeout (`VIDEO_JOB_TIMEOUT_S`) is above probe + encode |
+| `THREADS` | `app/services/video.py` | code | infrastructure: ffmpeg decode and encode threads (CPU cap) |
+| `ADDRESS_SPACE_BYTES` | `app/services/video.py` | code | security: ffmpeg memory cap via prlimit (1.5 GiB; measured: 4K needs ~580 MB RSS, 1 GiB of address space is too little) |
+| `EBML_TOP_LEVEL` | `app/services/video.py` | code | security: WebM top-level allow-list (EBML header, Segment; no Void) |
+| `VERSION` | `app/services/glb.py` | code | format constant (glTF binary version 2) |
+| `JSON_CHUNK` | `app/services/glb.py` | code | format constant (GLB chunk type) |
+| `BIN_CHUNK` | `app/services/glb.py` | code | format constant (GLB chunk type) |
+| `HEADER_BYTES` | `app/services/glb.py` | code | format constant (GLB header size) |
+| `CHUNK_HEADER_BYTES` | `app/services/glb.py` | code | format constant (GLB chunk header size) |
+| `MAX_JSON_BYTES` | `app/services/glb.py` | code | security: GLB JSON size bound (4 MB) |
+| `MAX_DEPTH` | `app/services/glb.py` | code | security: GLB JSON nesting bound (64) |
+| `MAX_VALUES` | `app/services/glb.py` | code | security: GLB JSON value count bound (1 million) |
+| `MESH_NAME_MAX` | `app/services/glb.py` | code | parsing bound (`anatomy_meshes.mesh_name` CHECK, 120) |
+| `MAX_MESHES` | `app/services/glb.py` | code | protocol bound: a draft's manifest is one INSERT of 6 values per mesh, under asyncpg's 32,767 parameters (5000; `file_too_large` above) |
+| `MAX_GAP_BYTES` | `app/services/glb.py` | code | format constant: alignment padding (3) allowed in BIN and between bufferViews; a longer gap is hidden content |
+| `VersionPath` | `app/api/v1/admin_anatomy.py` | code | parsing bound: a model version number fits the int4 column |
 | `LAST_ACTIVE_EVERY` | `app/services/users.py` | code | infrastructure: write throttle for `last_active_at` |
 | `PHOTO_LINK_TTL_S` | `app/services/users.py` | code | security: presigned GET lifetime (ARCHITECTURE §11) |
 
@@ -147,6 +185,7 @@ distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks)
 | `TIMEOUT_S` | `app/clients/play_billing.py` | infrastructure: Google API and key fetch timeout (10 s) |
 | `RECONCILE_TIMEOUT_S` | `app/worker/main.py` | infrastructure: the hourly reconcile's arq timeout (600 s; 50 rows at ≤10 s each) |
 | `MAX_PHOTO_BYTES`, `MB` | `app/schemas/uploads.py` | hard ceiling (D-14); `uploads.photo_max_mb` lowers it |
+| `ADMIN_IMAGE_MAX_MB`, `ADMIN_IMAGE_MIN_PX`, `VIDEO_MAX_MB`, `VIDEO_MAX_S`, `GLB_MAX_MB` | `app/schemas/uploads.py` | the D-14 admin upload bounds (user decision 2026-12-11); the `uploads` setting moves only inside them |
 | `PASSWORD_MIN`, `PASSWORD_MAX` | `app/schemas/auth.py` | security; the minimum matches the app |
 | `ADULT_AGE` | `app/schemas/me.py` | legal (18+) |
 | `MAX_DEVICE_NAME`, `MAX_HEART_RATE_REF` | `app/schemas/imports.py` | protocol bounds (D-16: Bluetooth's 248) |
@@ -163,6 +202,7 @@ distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks)
 | `SEARCH_MIN_SIMILARITY`, `SIMILAR_EXERCISES` | `app/repositories/catalogue.py` | code (ask): search tuning and how many similar exercises are shown |
 | `EMAIL_MAX_TRIES`, `RETRY_DELAY_S` | `app/worker/main.py` | infrastructure (retries) |
 | `UPLOAD_MAX_TRIES`, `RETRY_STEP_S` | `app/worker/jobs/uploads.py` | infrastructure (upload check retries, then `upload_failed`) |
+| `VIDEO_JOB_TIMEOUT_S` | `app/worker/main.py` | infrastructure: the video worker's arq job timeout (probe 30 s + encode 300 s + 60 s for storage = 390 s); the video worker runs one job at a time (`max_jobs = 1`) |
 | JWT lifetimes (`ACCESS_TOKEN_TTL_S`, `REFRESH_TOKEN_TTL_DAYS`) | env (`app/core/config.py`) | security, per deploy |
 
 Recovery and personal-record rules (thresholds, role weights, valid reps for the e1RM) are not constants: they are

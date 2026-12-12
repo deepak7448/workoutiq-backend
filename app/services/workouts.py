@@ -98,7 +98,7 @@ class WorkoutsService:
             for j, done in enumerate(exercise.sets)
         )
         ids = await self.exercise_ids(
-            [(f"exercises[{i}].exercise_id", x.exercise_id) for i, x in enumerate(upload.exercises)]
+            user_id, [(f"exercises[{i}].exercise_id", x.exercise_id) for i, x in enumerate(upload.exercises)]
         )
         values = {
             "client_uuid": client_uuid,
@@ -148,7 +148,7 @@ class WorkoutsService:
             raise AppError(ErrorCode.WORKOUT_NOT_SYNCED)
         self.check_unique_sets((f"[{i}].client_uuid", done.client_uuid) for i, done in enumerate(sets))
         ids = await self.exercise_ids(
-            [(f"[{i}].exercise_id", done.exercise_id) for i, done in enumerate(sets)]
+            user_id, [(f"[{i}].exercise_id", done.exercise_id) for i, done in enumerate(sets)]
         )
         blocks = [
             Block(exercise_id, []) for exercise_id in await workouts.blocks_of(self.session, workout.id)
@@ -258,9 +258,9 @@ class WorkoutsService:
         ]
         return KeysetPage(items=items, next_cursor=rows.next_cursor)
 
-    async def exercise_ids(self, keys: list[tuple[str, str]]) -> dict[str, uuid.UUID]:
+    async def exercise_ids(self, user_id: uuid.UUID, keys: list[tuple[str, str]]) -> dict[str, uuid.UUID]:
         """`[(field path, catalogue key)]` → key → id; an unknown key is a 422 on its path."""
-        ids = await workouts.exercise_ids(self.session, {key for _, key in keys})
+        ids = await workouts.exercise_ids(self.session, {key for _, key in keys}, logged_by=user_id)
         for path, key in keys:
             if key not in ids:
                 raise field_error(path, FieldError.FIELD_INVALID)

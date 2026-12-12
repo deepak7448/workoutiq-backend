@@ -19,8 +19,9 @@ DATA_TS = ADMIN_SRC / "types" / "data.ts"
 
 
 def ts_fields(file: Path, name: str) -> set[str]:
-    """Top-level field names of `interface Name { … }` or `type Name = { … };` (nested `{…}` skipped)."""
-    source = file.read_text()
+    """Top-level field names of `interface Name { … }` or `type Name = { … };` (nested `{…}` and comments
+    skipped)."""
+    source = re.sub(r"/\*.*?\*/", "", file.read_text(), flags=re.DOTALL)
     found = re.search(rf"(?:interface {name}|type {name} =) \{{", source)
     assert found, f"{name} not found in {file.name}"
     top_level, depth = "", 1

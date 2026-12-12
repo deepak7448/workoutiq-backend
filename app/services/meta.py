@@ -196,10 +196,15 @@ class MetaService:
     async def sandbox_purchases_count_for(self, user_id: uuid.UUID) -> bool:
         """Whether a store sandbox (test) purchase gives this person Premium: always off the live server; on
         it (ENV=prod) only for the accounts the admin lists (user decision 2026-12-11)."""
+        accounts = await self.sandbox_accounts()
+        return accounts is None or user_id in accounts
+
+    async def sandbox_accounts(self) -> list[uuid.UUID] | None:
+        """The accounts whose store test purchases give Premium; None off the live server (everyone)."""
         if not self.cache.live:
-            return True
+            return None
         accounts: list[str] = (await self.cache.get(self.session))[ConfigKey.SANDBOX_PURCHASE_ACCOUNTS]
-        return str(user_id) in accounts
+        return [uuid.UUID(account) for account in accounts]
 
     async def client_names(self) -> ClientNames:
         names: ClientNames = (await self.cache.get(self.session))[ConfigKey.CLIENT_NAMES]

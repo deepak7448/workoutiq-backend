@@ -39,6 +39,9 @@ filled from the error's `params`.
 | `file_unreadable` | 422 | This file couldn't be read. Try another photo. |
 | `file_has_hidden_content` | 422 | This file can't be used. Try another photo. |
 | `upload_failed` | 503 | We couldn't check this photo. Please upload it again. |
+| `image_too_small` | 422 | This image is too small. |
+| `video_too_long` | 422 | This video is too long. |
+| `duplicate_meshes` | 422 | This model has mesh names used more than once. |
 | `rate_limited` | 429 | Too many tries. Wait {retry_after_s} seconds and try again. |
 | `coach_daily_limit` | 429 | You've used today's {daily_limit} coach messages. You can ask again tomorrow. |
 | `server_error` | 500 | Something went wrong on our side. Please try again. |
@@ -65,3 +68,6 @@ filled from the error's `params`.
 | `password_common` | This password is too common. Choose another one. |
 | `password_wrong` | That's not your current password. |
 | `age_under_18` | You must be {min} or older to use workoutIQ. |
+| `already_used` | This is already used. Choose another one. |
+| `mesh_not_in_manifest` | {mesh} isn't in this model version. |
+| `mesh_already_used` | {mesh} is already used by {muscle}. |

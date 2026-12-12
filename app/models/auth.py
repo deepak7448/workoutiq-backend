@@ -32,7 +32,11 @@ def owner_fk() -> ForeignKey:
 
 class User(UuidPk, Timestamps, Base):
     __tablename__ = "users"
-    __table_args__ = (CheckConstraint("status IN ('active', 'suspended', 'deleted')", name="status"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'suspended', 'deleted')", name="status"),
+        # The admin's Users list: newest first, keyset on (created_at, id).
+        Index("ix_users_created_at_id", "created_at", "id"),
+    )
 
     email: Mapped[str] = mapped_column(CITEXT, unique=True)
     email_verified_at: Mapped[datetime | None]
@@ -129,6 +133,13 @@ class Profile(Timestamps, Base):
         ),
         CheckConstraint("anatomical_model IN ('male', 'female')", name="anatomical_model"),
         CheckConstraint("units IN ('kg', 'lb')", name="units"),
+        # The admin's Users search by name (`q=`, ILIKE).
+        Index(
+            "ix_profiles_full_name_trgm",
+            "full_name",
+            postgresql_using="gin",
+            postgresql_ops={"full_name": "gin_trgm_ops"},
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk(), primary_key=True)
@@ -223,13 +234,16 @@ class UserConsent(UuidPk, Timestamps, Base):
 
 
 class AuditLog(UuidPk, Base):
-    """Append-only. No FK on the actor, so purging a user keeps the history."""
+    """Append-only: a trigger refuses UPDATE and DELETE (migration 0015). No FK on the actor, so purging a
+    user keeps the history."""
 
     __tablename__ = "audit_logs"
     __table_args__ = (
         CheckConstraint("char_length(action) <= 60", name="action_length"),
         CheckConstraint("char_length(target_type) <= 30", name="target_type_length"),
         CheckConstraint("char_length(target_id) <= 120", name="target_id_length"),
+        # The admin's Audit list: newest first, keyset on (created_at, id).
+        Index("ix_audit_logs_created_at_id", "created_at", "id"),
     )
 
     actor_user_id: Mapped[uuid.UUID | None]

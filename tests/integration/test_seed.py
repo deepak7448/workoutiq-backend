@@ -104,7 +104,7 @@ async def test_an_admin_edit_is_kept(catalog_api: Api, seed_data: SeedData) -> N
         await db.execute(
             update(Exercise)
             .where(Exercise.key == "flat_bench_press")
-            .values(name="Bench press (edited)", updated_by=editor.id)
+            .values(name="Bench press (edited)", updated_by=editor.id, admin_edited_at=func.now())
         )
         await db.execute(
             text(

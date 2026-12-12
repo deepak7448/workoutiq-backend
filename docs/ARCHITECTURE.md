@@ -496,8 +496,8 @@ Keys are `rlw:{bucket}:{who}`; the old limiter's `rl:*` sorted sets are simply i
 
 - It is **async** and runs the same async SQLAlchemy code as the API (Celery is sync-first; RQ is sync only).
 - It uses **Redis**, which we already run (spec §2); no RabbitMQ.
-- It is small (cron built in) — right size for one developer. Two worker processes: `WorkerSettings` (default
-  queue) and `EmailWorkerSettings` (`make worker` starts both).
+- It is small (cron built in) — right size for one developer. Three worker processes: `WorkerSettings` (default
+  queue), `EmailWorkerSettings` (`arq:email`) and `VideoWorkerSettings` (`arq:video`, one job at a time).
 - Trade-off: smaller community than Celery, no built-in canvas/chords. We don't need them. Jobs are written to be
   idempotent so a retry is safe.
 
@@ -506,7 +506,7 @@ Jobs:
 | Job | Trigger |
 |---|---|
 | `send_email` (verify code, reset, export ready) | enqueue, on its **own queue** `arq:email` and worker (`EmailWorkerSettings`), so a code never waits behind other jobs |
-| `process_upload` (check type by magic bytes, image size / strip EXIF / re-encode, video length via `ffprobe`, GLB mesh-name list, then mark ready) | after upload "complete" |
+| `process_upload` (by purpose: photos and admin images re-encoded to WebP, admin videos checked with `ffprobe` and re-encoded by `ffmpeg` to MP4, GLB parsed and made a draft; §11a). Videos go to their **own queue** `arq:video` and worker (`VideoWorkerSettings`, `max_jobs = 1`, job timeout 390 s = probe 30 + encode 300 + 60 for storage), so an encode never crowds out photo, image, model or progress jobs (user decision 2026-12-11). The job reads the row and ends its transaction, runs the file check with **no transaction or lock open**, then locks the row again, re-checks it is still `pending` and writes the outcome in one commit (files it replaced are deleted after). A temporary failure retries twice, then `rejected` / `upload_failed`; a job **cancelled** (arq's timeout, a worker stopping) is marked `rejected` / `upload_failed` in a fresh, shielded session before the cancel goes on, and ffmpeg's process group is killed with it | after upload "complete" |
 | `refresh_progress_records` (PRs) and `refresh_recovery_cache` for one user | after a workout PUT/DELETE. Each change bumps `progress_rev:{user_id}` and queues a job with that number; a job that finds a newer number returns at once, so a backlog collapses to one rebuild per person. Sync writes and the rebuild take the same per-user advisory lock, so a rebuild never records a set being deleted. A failure is logged and re-raised as its type only (no values or ids) |
 | `build_data_export` (JSON + photos zip to private bucket, link valid 24 h) | `POST /v1/me/export` |
 | `purge_account` (hard delete rows + objects) | account deletion, then a daily sweep |
@@ -551,7 +551,9 @@ Jobs:
 - **Local:** the native MinIO binary on localhost (`make minio`; DECISIONS D-12). **Prod:** AWS S3 in Mumbai
   (D-1). The app uses only the S3 API (`app/clients/storage.py`, `aioboto3`, behind the `Storage` interface; tests
   use `MemoryStorage`, one test runs against MinIO).
-- **Uploads never pass through the API.** The flow (phase 5: progress photos and the avatar; phase 9: admin media):
+- **Uploads never pass through the API.** The flow (phase 5: progress photos and the avatar; phase 9: admin media
+  and 3D models, with their own `…/uploads/{id}/complete` and `GET …/uploads/{id}` under `/v1/admin/media` and
+  `/v1/admin/anatomy`):
   1. the client asks to upload (`POST …/uploads` with `content_type` and `size`, **no file name**) → the server
      checks the size limit, creates a `media_uploads` row (`awaiting_upload`, 1 h) and returns a **presigned PUT
      URL** (5 min) to `staging/{upload_id}` in the private bucket. Content-Type and the exact Content-Length are
@@ -567,8 +569,10 @@ Jobs:
   checked by `tests/integration/test_storage_s3.py`), which removes any staging file the worker couldn't. Phase 11
   sets the same rule on the production bucket, with **S3 Block Public Access on and Object Ownership
   `BucketOwnerEnforced`** (no ACLs; D-5 security review note).
-- **Public** objects (published exercise images/videos, published GLB): `wiq-public`, served via CDN with long cache
-  headers and content-hashed keys (spec §28 "CDN delivery", "asset caching"). Phase 9.
+- **Public** objects (published exercise images/videos, published GLB): served via CDN with long cache headers
+  (spec §28 "CDN delivery", "asset caching"). Phase 9 keeps the admin's kept files in the private bucket
+  (`exercises/{exercise uuid}/{kind}/{uuid}.webp|mp4`, `anatomy/{body}/{uuid}.glb`, sha256 in `media_files`); the
+  public bucket or CDN origin and the links in the catalogue come in phase 11.
 - **Private** objects (progress photos, profile photos, exports): the private bucket, never public; read through
   **short presigned GET URLs** (5 min) issued only to the owner (spec §18 "private progress photos"); another
   person gets 404. Keys are `users/{user_id}/photos/{uuid}.webp` (random, never a user-supplied name).
@@ -580,7 +584,9 @@ Jobs:
 ### 11a. File uploads: the shared pipeline (user rules 2026-12-10)
 
 Every uploaded file goes through `app/services/file_checks.py` in the worker before anything of it is visible.
-Admin media and GLB (phase 9) reuse it and add their own type checks (GLB gets a parser check).
+Admin images reuse it whole; admin videos and 3D models (phase 9) reuse its size, sniffing and marker steps and
+add their own (7 to 10 below). The worker's `process_upload` picks the check by the upload's purpose
+(`app/worker/jobs/uploads.py`); each route answers only its own uploads (the uploader's, of that purpose).
 
 1. **Size**: the upload start refuses a `size` over the `uploads.photo_max_mb` setting (default 10 MB), the PUT is
    signed for that exact length, and the worker checks it again with a HEAD request against the 10 MB ceiling
@@ -617,7 +623,64 @@ Admin media and GLB (phase 9) reuse it and add their own type checks (GLB gets a
    (default ≤2048 px with a 400 px thumbnail, avatar 512 px, no thumbnail; images already stored keep their size), upright from the EXIF orientation, with no EXIF, GPS, XMP, ICC or comments; transparent images are laid on white. This is the main
    protection: only pixels survive. Only the re-encoded files are kept.
 6. **Refusals** log `upload_refused` with the reason and a sha256 prefix only (a security event; no content,
-   name or person). No antivirus engine (user decision 2026-12-10, D-14); revisit for video and GLB.
+   name or person). No antivirus engine (user decision 2026-12-10, D-14): images and videos are re-encoded,
+   3D models parsed strictly (D-14, 2026-12-11).
+7. **Admin exercise images** (D-14, 2026-12-11): ≤ `uploads.image_max_mb` (5 MB), the shorter side ≥
+   `uploads.image_min_px` (600 px, checked on the original before any resize; `image_too_small`), then steps 2–5
+   with the `image_sizes` in force (WebP ≤ 2048 px, no thumbnail). A slot keeps every version.
+8. **Admin exercise videos** (`app/services/video.py`, D-14): ≤ `uploads.video_max_mb` (100 MB); the type sniffed
+   from the bytes, MP4 or WebM only; **no hidden content** (else `file_has_hidden_content`): MP4's top-level boxes
+   must be on an allow-list (`ftyp`, `moov`, `mdat`, `free`, `skip`, `wide`, `uuid`, `pdin`, and `moof`, `mfra`,
+   `sidx`, `styp` for fragmented MP4), cover the file exactly, have no size 0 ("to the end of the file"), and
+   the padding boxes (`free`, `skip`, `wide`, `uuid`) carry no marker from step 3; WebM's top level is only the
+   EBML header and the Segment (no Void), ending at the file's end. Then **ffprobe** (`-show_entries` with only
+   the fields the checks read): every video and audio stream's codec on the allow-list (H.264, HEVC, VP8, VP9,
+   AV1, AAC, Opus, Vorbis, MP3; else `file_type_not_allowed`), a video stream (not cover art), a duration (a
+   WebM recorded live has none: `file_unreadable`), duration ≤ `uploads.video_max_s` (60 s; `video_too_long`),
+   first frame ≤ 4K, and the marker list over every container and stream tag. Then **ffmpeg re-encodes** to MP4:
+   H.264 (`veryfast`, CRF 23, yuv420p, at most 1920 px on the longer side, even sizes), AAC 128 kb/s stereo or
+   no audio, the first real video and audio stream only, `-map_metadata -1 -map_chapters -1 -sn -dn`, **no
+   encoder strings** (x264's settings SEI removed with `-bsf:v filter_units=remove_types=6`, the sample entry's
+   compressor name emptied with `-metadata:s:v encoder=`, bitexact muxer and codecs; a test checks the file has no
+   `x264`, `Lavc` or `Lavf`), `+faststart`. Only the re-encoded copy is kept. **ffmpeg / ffprobe safety:** an
+   argument list, never a shell; input only from a private temp file with a fixed name; the sniffed demuxer
+   forced (`-f mov` with `-enable_drefs 0`, or `-f matroska`), so a playlist (HLS, concat) is never read as one
+   and an MP4 never follows its external references; `-protocol_whitelist file`; **`-codec_whitelist`** as an
+   input option on both (decoder names: `h264,hevc,vp8,vp9,libdav1d,aac,opus,vorbis,mp3float,mp3`; ffprobe
+   then refuses to open any other, so such a file is `file_unreadable`); **`-max_pixels`** 4K on the decoder, so
+   a small first frame can't hide 8K frames (larger frames are dropped or stop the decode); `-nostdin`; time
+   limits (probe 30 s, encode 300 s); `prlimit` before exec: 1.5 GiB address space, CPU seconds, output file size
+   (= the upload limit; over it → `file_too_large`); 2 threads; **no environment but `PATH=/usr/bin`** (no
+   secrets inherited); **its own process group**, killed (SIGKILL) and waited for whenever the call ends early
+   (time-out, job cancelled). The worker image installs ffmpeg (`docker/Dockerfile`, target `worker`).
+   **Phase 11 (user decision 2026-12-11, not built yet):** the encoder runs in its own container with no
+   network and no secrets; the worker hands it the file and takes back the clean copy.
+9. **3D models (GLB)** (`app/services/glb.py`, D-14; no extra package): ≤ `uploads.glb_max_mb` (25 MB); the
+   12-byte header (magic `glTF`, version 2, a declared length equal to the file's size: bytes after it →
+   `file_has_hidden_content`, short → `file_unreadable`); exactly a JSON chunk then a BIN chunk (no BIN →
+   `file_unreadable`; another chunk or another order → `file_has_hidden_content`), lengths in bounds and 4-byte
+   aligned; the JSON ≤ 4 MB, ≤ 64 levels, ≤ 1 million values and keys (`file_too_large`), parsed with **no
+   repeated keys** (parsers disagree on which one wins) and **no NaN or Infinity** (`file_unreadable`), an object
+   with `asset.version` "2.0"; **no `uri` key anywhere** (no http, file or data URIs), **no `images` or
+   `textures`** (user decision 2026-12-11: the anatomy models are untextured) and extensions
+   (`extensionsUsed`, `extensionsRequired` and any `extensions` object) only from `KHR_draco_mesh_compression`,
+   `KHR_mesh_quantization`, `KHR_texture_transform`, `EXT_meshopt_compression`,
+   `KHR_materials_emissive_strength`, `KHR_materials_ior`, `KHR_materials_specular` (else
+   `file_type_not_allowed`); no marker from step 3 in **any key or string after JSON decoding** (so `\u003c`
+   escapes hide nothing; one search over all strings joined by newlines); **exactly one buffer**, with no `uri`,
+   whose `byteLength` is the BIN chunk's length less at most 3 bytes of padding, and **bufferViews** that all
+   read `buffer` 0 inside it and cover it but for gaps under 4 bytes (BIN bytes no bufferView reads →
+   `file_has_hidden_content`; a view outside the buffer → `file_unreadable`); at most **5000 meshes**
+   (`MAX_MESHES`; the draft's manifest is one INSERT under asyncpg's 32,767 parameters; more →
+   `file_too_large`). The mesh names are read as three.js names scene objects (a node with a `mesh`: its name,
+   else its mesh's, else `node_<i>`; ≤ 120 printable characters). Then the anatomy check: names used twice →
+   `duplicate_meshes` (the list in `result`), else a draft is made. The file is kept only if every check passes.
+   Draco and meshopt stay allowed (user decision 2026-12-11): the server doesn't decode them, so the viewers
+   (admin three.js, the phone's renderer) must use a maintained decoder.
+10. **Staff who lost access** (user decision 2026-12-11, security M4): before an admin image, video or model is
+   kept, the worker checks, under the row lock, that the uploader's account is still `active` and their role
+   still has the matrix permission (`media.create`, `anatomy.create`; the same `admin_demo.json` matrix the API
+   reads). Otherwise the upload is `rejected` with `forbidden` and nothing is kept.
 
 ---
 

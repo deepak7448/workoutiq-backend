@@ -31,11 +31,24 @@ from tests.fakes import (
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 # Empties every table of phase 1 but leaves the catalogue: users are deleted row by row (their rows cascade,
 # catalogue rows they edited get `updated_by` NULL), where TRUNCATE users CASCADE would empty the catalogue
-# too. The catalogue version stays, like the catalogue.
+# too. The catalogue version stays, like the catalogue. Admin edit flags are cleared so the next
+# `catalog_api` puts edited and archived seed rows back.
 CLEAN_PHASE_1 = (
+    *(
+        f"UPDATE {table} SET admin_edited_at = NULL WHERE admin_edited_at IS NOT NULL"  # noqa: S608 fixed names
+        for table in (
+            "exercises",
+            "muscle_groups",
+            "anatomical_muscles",
+            "workout_plans",
+            "nutrition_foods",
+            "anatomy_models",
+        )
+    ),
     "TRUNCATE audit_logs",
     "TRUNCATE coach_spend_monthly",  # no owner, so deleting users leaves it
     "TRUNCATE subscription_events",  # notifications about purchases no account verified have no owner either
+    "TRUNCATE user_reports",  # a reporter's deletion keeps the report
     "DELETE FROM configuration WHERE key <> 'catalog_version'",
     "DELETE FROM users",
 )

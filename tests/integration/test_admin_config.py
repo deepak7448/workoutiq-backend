@@ -41,7 +41,18 @@ NEW_VALUES: list[tuple[str, Any]] = [
     ),
     ("image_sizes", {"photo_max_side": 1024, "thumb_side": 300, "avatar_side": 256, "webp_quality": 70}),
     ("plans", {"free_routines": 5, "free_progress_ranges": ["week", "month", "year"]}),
-    ("uploads", {"photo_max_mb": 5, "max_photos_total": 500}),
+    (
+        "uploads",
+        {
+            "photo_max_mb": 5,
+            "max_photos_total": 500,
+            "image_max_mb": 4,
+            "image_min_px": 800,
+            "video_max_mb": 50,
+            "video_max_s": 30,
+            "glb_max_mb": 20,
+        },
+    ),
     ("sandbox_purchase_accounts", ["7f6c8a5e-2a0e-4d55-9f1e-2c9f8b1d3e4a"]),
 ]
 
@@ -114,7 +125,9 @@ async def test_each_key_saves_audits_and_applies_at_once(api: Api, key: str, val
     if key == "limits":
         assert public["limits"] == {"workout": value["workout"]}
     elif key == "uploads":
-        assert {name: public["uploads"][name] for name in value} == value
+        # The phone sees its own limits; the admin's upload limits come with its lookups.
+        shown = {name: public["uploads"][name] for name in value if name in public["uploads"]}
+        assert shown == {"photo_max_mb": 5, "max_photos_total": 500}
     elif key in public:  # the others are server-only
         assert public[key] == value
 

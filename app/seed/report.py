@@ -22,7 +22,7 @@ class Counts:
 @dataclass
 class Report:
     tables: defaultdict[str, Counts] = field(default_factory=lambda: defaultdict(Counts))
-    # Rows an admin edited (`updated_by` set): the seed leaves them alone.
+    # Rows an admin edited or deleted (`admin_edited_at` set): the seed leaves them alone.
     kept_admin_edits: list[str] = field(default_factory=list)
     # Rows in the database that the files no longer have; the seed never deletes catalogue rows.
     not_in_files: dict[str, list[str]] = field(default_factory=dict)

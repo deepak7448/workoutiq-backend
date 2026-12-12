@@ -136,6 +136,14 @@ def state_of(found: tuple[SubscriptionRow, bool] | None) -> Subscription:
     )
 
 
+async def store_plans(session: AsyncSession) -> list[SubscriptionPlan]:
+    """The Premium plan with its active store products (none before the stores are set up)."""
+    products = await repo.active_products(session)
+    if not products:
+        return []
+    return [SubscriptionPlan(id="premium", products=[StoreProduct.model_validate(p) for p in products])]
+
+
 def store_unavailable() -> AppError:
     return AppError(ErrorCode.STORE_UNAVAILABLE, headers={"Retry-After": str(OUTAGE_RETRY_AFTER_S)})
 
@@ -166,10 +174,7 @@ class SubscriptionsService:
     # --- the phone ---
 
     async def plans(self) -> list[SubscriptionPlan]:
-        products = await repo.active_products(self.session)
-        if not products:
-            return []
-        return [SubscriptionPlan(id="premium", products=[StoreProduct.model_validate(p) for p in products])]
+        return await store_plans(self.session)
 
     async def state(self, user_id: uuid.UUID) -> Subscription:
         sandbox_counts = await self.meta.sandbox_purchases_count_for(user_id)

@@ -202,6 +202,14 @@ in metadata or text chunks), a decompression-bomb limit (40 MP), one frame, `ver
 re-encode. **Malware: Python content checks plus re-encode; no ClamAV (user, 2026-12-10).** Revisit for video and
 GLB uploads (phase 9), which can't be re-encoded the same way.
 
+**Decided (user, 2026-12-11, phase 9), admin uploads:** images ≤5 MB and ≥600 px; video ≤100 MB and ≤60 s; GLB ≤25 MB after compression. These are ceilings; each is an admin-editable setting that may only be lowered. **Video:** the worker re-encodes every video with ffmpeg to MP4 (H.264), drops all metadata and keeps only the re-encoded copy (same rule as photos). **GLB:** a strict pure-Python parse: valid header and chunk layout, JSON + BIN chunks only, no external URIs, no unknown/extra chunks or extensions that can carry code, nothing after the declared length; mesh names checked against the anatomy manifest; the file is kept only if every check passes.
+
+**Decided (user, 2026-12-11, phase 9 security review), admin access:** opening one user's page in the admin writes a `user.view` audit row (who viewed whom, when); lists and searches are not logged. The audit log (and the dashboard's recent-activity list) needs a new `audit.view` permission held by **admin and support only**; content editors keep the rest of the dashboard.
+
+**Decided (user, 2026-12-11, phase 9 parts 3–4 security review):** anatomy GLBs with embedded texture images are **refused** (models use the app's flat colours). ffmpeg: **harden now** (codec allow-list, no secrets in its environment, videos one at a time on their own queue), and run the encoder in **its own container with no network and no secrets at deploy (Phase 11)**. GLB compression: **Draco and meshopt allowed**; the phone's and admin's 3D viewers must use a maintained decoder. Also (orchestrator, safe default): an upload completed by staff who are later suspended or lose the permission is dropped, not kept; one draft anatomy version per body stays the rule.
+
+**Decided (user, 2026-12-11, phase 9 parts 1–2 round 2), old workouts always sync:** a workout upload (C1, C2) may use any exercise that is published, archived, or one this person has already logged before (any status). Staff can still unpublish freely; a draft nobody logged stays refused. Also (round-2 bug fix, not a user choice): program routine ids stay reserved: a routine removed in the admin (or dropped from the seed files) is archived, never deleted, so its id can't name another routine later.
+
 ## D-15. Extra encryption for sensitive fields
 
 The database and storage are encrypted at rest by the host. Extra app-level encryption of fields (workout notes,

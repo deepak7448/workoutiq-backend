@@ -15,6 +15,7 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
+    and_,
     func,
     text,
 )
@@ -77,10 +78,19 @@ class WorkoutPlan(UuidPk, Timestamps, Translated, Base):
     description: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, server_default="draft")
     archived_at: Mapped[datetime | None]
+    # The staff member who last edited it (NULL once that account is purged).
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    # Set by every admin edit; NULL = an untouched seed row, which the seed may update (DATA_MODEL §17).
+    admin_edited_at: Mapped[datetime | None]
 
     category: Mapped[WorkoutCategory | None] = relationship(lazy="raise")
+    # Live routines only: a removed program routine is archived, not deleted, so its id stays reserved.
     routines: Mapped[list["WorkoutPlanRoutine"]] = relationship(
-        order_by=lambda: WorkoutPlanRoutine.position, lazy="raise"
+        primaryjoin=lambda: and_(
+            WorkoutPlan.id == WorkoutPlanRoutine.plan_id, WorkoutPlanRoutine.archived_at.is_(None)
+        ),
+        order_by=lambda: WorkoutPlanRoutine.position,
+        lazy="raise",
     )
     schedule: Mapped[list["WorkoutPlanSchedule"]] = relationship(lazy="raise")
 
@@ -91,6 +101,8 @@ class WorkoutPlanRoutine(UuidPk, Timestamps, Translated, Base):
         # Deferred, so the seed can reorder a program's routines inside one transaction.
         UniqueConstraint("plan_id", "position", deferrable=True, initially="DEFERRED"),
         Index("uq_workout_plan_routines_key", "key", unique=True, postgresql_where=text("key IS NOT NULL")),
+        # An archived routine gives up its place in the program.
+        CheckConstraint("(archived_at IS NULL) = (position IS NOT NULL)", name="position_if_live"),
         max_length("name", 80),
         max_length("focus", 60),
     )
@@ -101,7 +113,10 @@ class WorkoutPlanRoutine(UuidPk, Timestamps, Translated, Base):
     name: Mapped[str] = mapped_column(Text)
     focus: Mapped[str] = mapped_column(Text)
     estimated_minutes: Mapped[int] = mapped_column(SmallInteger)
-    position: Mapped[int] = mapped_column(SmallInteger)
+    position: Mapped[int | None] = mapped_column(SmallInteger)
+    # A program routine removed in the admin or from the seed files: kept so logged workouts' `routine_ref`
+    # never names another routine (DECISIONS D-14, phase 9 round 2).
+    archived_at: Mapped[datetime | None]
 
     exercises: Mapped[list["WorkoutPlanExercise"]] = relationship(
         order_by=lambda: WorkoutPlanExercise.position, lazy="raise"

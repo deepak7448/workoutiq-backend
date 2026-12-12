@@ -57,6 +57,7 @@ async def run_check(api: Api, upload_id: str, job_try: int = 1, storage: Any = N
         "sessionmaker": api.app.state.sessionmaker,
         "storage": storage or api.storage,
         "configuration": api.app.state.configuration,
+        "rbac": api.app.state.rbac,
         "job_try": job_try,
     }
     await process_upload(ctx, upload_id)

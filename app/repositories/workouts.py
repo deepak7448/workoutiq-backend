@@ -31,9 +31,22 @@ class Block:
     sets: list[dict[str, Any]]
 
 
-async def exercise_ids(session: AsyncSession, keys: set[str]) -> dict[str, uuid.UUID]:
-    """Catalogue key → id for the exercises a workout may log: published ones, archived included."""
-    query = select(Exercise.key, Exercise.id).where(Exercise.key.in_(keys), Exercise.status == "published")
+async def exercise_ids(
+    session: AsyncSession, keys: set[str], logged_by: uuid.UUID | None = None
+) -> dict[str, uuid.UUID]:
+    """Catalogue key → id for the exercises one may use: published ones, archived included. With `logged_by`
+    (a workout upload) also any archived one and any this person logged before, so an old workout still syncs
+    after staff unpublish or delete its exercise (user decision 2026-12-11)."""
+    usable = Exercise.status == "published"
+    if logged_by:
+        logged = (
+            select(WorkoutExercise.id)
+            .join(UserWorkout, UserWorkout.id == WorkoutExercise.user_workout_id)
+            .where(WorkoutExercise.exercise_id == Exercise.id, UserWorkout.user_id == logged_by)
+            .exists()
+        )
+        usable = or_(usable, Exercise.archived_at.is_not(None), logged)
+    query = select(Exercise.key, Exercise.id).where(Exercise.key.in_(keys), usable)
     return {key: exercise_id for key, exercise_id in (await session.execute(query)).all()}
 
 

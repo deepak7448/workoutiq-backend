@@ -8,7 +8,8 @@ import branch of `workout_history` are built (phase 4a, migration `0004`); §6 `
 are built (phase 4b, migration `0005`, D-8 option A); `favorite_exercises`, `user_goals`, `user_meals`,
 `water_logs`, §9 and the phase 5 `configuration` keys are built (phase 5, migrations `0006`–`0007`); §11 (phase 6,
 `0008`), §12 (phase 7, `0009`) and §13 `subscriptions` / `subscription_events` (phase 8, `0010`; fix round 1 `0011`; fix round 2 `0012`) are built; the
-rest is plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-11.
+phase 9 admin tables and columns (`user_reports`, `updated_by`, `anatomy_meshes.position`, `admin_edited_at`,
+the `audit_logs` trigger) are built (`0013`–`0015`); the rest is plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-11.
 
 Spec §22 lists 31 tables; all 31 are here under the same names (marked **§22**). Tables the other sources need are
 marked with their source. Table and column names here are the ones used in [API.md](API.md) and
@@ -145,6 +146,8 @@ Index (user_id, kind).
 | group_word | text(40) | |
 | sort_order | int2 | `order` in JSON |
 | custom | bool DEFAULT false | created in the admin (only these can be deleted, and only when empty) |
+| updated_by, admin_edited_at | uuid NULL FK users SET NULL, ts NULL | see `exercises` (`0013`, `0015`) |
+| archived_at | ts NULL | an admin delete archives the group (`0015`); its name stays taken |
 | i18n | jsonb | |
 
 ### `anatomical_muscles` §22 — seed `muscles.json`
@@ -185,8 +188,9 @@ PK (muscle_id, related_muscle_id), both FK anatomical_muscles CASCADE; CHECK (mu
 | movement_steps, common_mistakes, safety | text[] | |
 | recommended_sets, recommended_reps, recommended_rest | text(40) | as written ("3–4", "8–12") |
 | status | text DEFAULT 'draft' | CHECK in (`draft`, `published`); seed rows are `published` |
-| updated_by | uuid NULL FK users SET NULL | admin "updated by"; NULL = untouched seed row |
-| archived_at | ts NULL | soft delete (§15) |
+| updated_by | uuid NULL FK users SET NULL | the staff member who last edited it (NULL once that account is purged) |
+| admin_edited_at | ts NULL | set by every admin write (edit, publish, delete); NULL = untouched seed row, which the seed may update (§17). Not `updated_by`: a purged staff account would blank that and reopen the row to the seed (`0015`) |
+| archived_at | ts NULL | soft delete (§15): every admin delete |
 | i18n | jsonb | |
 Indexes: GIN `name gin_trgm_ops`; (status, category); (difficulty). Hindi name search
 (`i18n->'hi'->>'name'`) has no index: Alembic can't compare expression indexes, and 77 rows scan in well under
@@ -219,13 +223,13 @@ UNIQUE (exercise_id, kind).
 |---|---|---|
 | anatomy_model_id | uuid NULL FK CASCADE | |
 | version | int4 | per slot, never reused |
-| bucket, object_key | text | |
-| file_name | text(200) | as uploaded (shown in the admin) |
-| content_type | text | checked from bytes |
+| bucket, object_key | text | `private` (the private bucket) for now; keys `exercises/{exercise uuid}/{kind}/{uuid}.webp\|mp4`, `anatomy/{body}/{uuid}.glb` |
+| file_name | text(200) | made by the server (`flat_bench_press_video_v2.mp4`, `male_v3.glb`): no uploaded name is taken or kept (user rule 2026-12-10) |
+| content_type | text | of the kept (re-encoded) file: `image/webp`, `video/mp4`, `model/gltf-binary` |
 | size_bytes | int8 | |
 | width_px, height_px | int4 NULL | images |
 | duration_s | num(6,2) NULL | video |
-| sha256 | bytea | |
+| sha256 | bytea | of the kept file |
 | uploaded_by | uuid NULL FK users SET NULL | |
 CHECK exactly one of (exercise_media_id, anatomy_model_id) is set. UNIQUE (exercise_media_id, version).
 
@@ -249,7 +253,7 @@ Index (status, expires_at).
 ### `anatomy_models` §22 — one row per model version — seed `anatomy_manifest.json models`
 | Column | Type | Notes |
 |---|---|---|
-| key | text UNIQUE | `male_placeholder_v1` |
+| key | text UNIQUE | `male_placeholder_v1`; an admin upload's draft is `{body}_v{version}` |
 | body | text FK anatomy_bodies | |
 | version | int4 | |
 | status | text | CHECK in (`current`, `draft`, `previous`, `rolled_back`) |
@@ -260,12 +264,14 @@ Index (status, expires_at).
 | generated_at, generator | ts, text | manifest provenance |
 | published_at | ts NULL | |
 | uploaded_by | uuid NULL FK users SET NULL | |
+| updated_by, admin_edited_at | uuid NULL FK users SET NULL, ts NULL | set when the admin maps its meshes; see `exercises` (`0013`, `0015`) |
 UNIQUE (body, version). Partial UNIQUE (body) WHERE status='current'. Partial UNIQUE (body) WHERE status='draft'.
 
 ### `anatomy_meshes` §22 — the manifest: mesh names in one model version
 | model_id | uuid FK anatomy_models CASCADE | |
 |---|---|---|
 | mesh_name | text(120) | from the file's objects, never typed (admin rule) |
+| position | int4 | the name's place in the file: the manifest keeps the file's order (`0014`; the seed writes the manifest's order) |
 | side | text NULL | CHECK in (`left`, `right`) |
 | layer | text NULL | |
 | category | text NULL | |
@@ -306,7 +312,8 @@ helper tables are added.
 | access | text DEFAULT 'free' | CHECK in (`free`, `premium`) (spec §26) |
 | description | text(600) NULL | |
 | status | text DEFAULT 'draft' | programs: draft/published; custom routines: always `published` |
-| archived_at | ts NULL | |
+| archived_at | ts NULL | an admin delete (§15) |
+| updated_by, admin_edited_at | uuid NULL FK users SET NULL, ts NULL | see `exercises` (`0013`, `0015`) |
 | i18n | jsonb | |
 CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL` and `category_id`, `level`,
 `days_per_week`, `description` NOT NULL (the public ProgramCard never has them null); `kind='custom_routine'` ⇒
@@ -319,7 +326,8 @@ CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL` and `ca
 | name | text(80) | |
 | focus | text(60) | |
 | estimated_minutes | int2 | |
-| position | int2 | UNIQUE (plan_id, position) DEFERRABLE INITIALLY DEFERRED, so the seed can reorder routines in one transaction |
+| position | int2 NULL | UNIQUE (plan_id, position) DEFERRABLE INITIALLY DEFERRED, so the seed can reorder routines in one transaction; NULL exactly when archived (CHECK `position_if_live`, `0016`) |
+| archived_at | timestamptz NULL | a program routine removed in the admin or dropped from the files: archived, never deleted, so its key stays taken (logged workouts keep it as `routine_ref`); hidden from every program view; the seed never revives or moves one (`0016`) |
 | i18n | jsonb | |
 
 ### `workout_plan_exercises` §22
@@ -526,7 +534,8 @@ goes off and on disconnect (the person's own settings).
 | estimate | bool DEFAULT true | always labelled as estimates |
 | source | text(600) | provenance |
 | note, flag | text NULL | |
-| archived_at | ts NULL | |
+| archived_at | ts NULL | an admin delete (§15) |
+| updated_by, admin_edited_at | uuid NULL FK users SET NULL, ts NULL | see `exercises` (`0013`, `0015`) |
 | i18n | jsonb | |
 GIN trigram on display_name and hindi_name.
 
@@ -704,9 +713,11 @@ transaction id or personal field (`ref` holds the same hash / id as the subscrip
 | details | jsonb | before/after of changed fields for content; never personal data |
 | request_id | uuid NULL | |
 | created_at | ts | (no updated_at) |
-Indexes (created_at DESC); (target_type, target_id); (actor_user_id) come with the admin Audit screen (phase 9).
-The app's DB role has INSERT + SELECT only on this table (no UPDATE/DELETE): a grant set up with the production
-roles (phase 11); in dev the app owns the database. Phase 1 writes `staff.create`, `password.reset`,
+Index (created_at, id) for the admin Audit list (keyset, newest first; `0013`). No index on (target_type,
+target_id) or actor_user_id yet: nothing filters by them; they come with the first screen or job that does.
+Append-only in the database: a `BEFORE UPDATE OR DELETE` trigger raises (`0015`), whatever the role. The app's
+DB role also gets INSERT + SELECT only on this table: a grant set up with the production roles (phase 11); in
+dev the app owns the database. Phase 1 writes `staff.create`, `password.reset`,
 `password.change`.
 
 ### `user_reports` (admin Reports; `admin_demo.json reports`)
@@ -718,10 +729,12 @@ roles (phase 11); in dev the app owns the database. Phase 1 writes `staff.create
 | coach_message_id | uuid NULL FK coach_messages SET NULL | |
 | description | text(1000) | |
 | note | text(1000) NULL | resolving needs a note |
-| assigned_to | uuid NULL FK users SET NULL | |
-| platform, app_version | text NULL | |
+| assigned_to | uuid NULL FK users SET NULL | indexed (`0015`): deleting a staff account sets it to NULL |
+| platform, app_version | text NULL | `android` / `ios`, "1.4.0" |
 | resolved_at | ts NULL | |
-Index (status, created_at DESC).
+Index (status, created_at), plus reporter_user_id and coach_message_id (FK lookups). Migration 0013 (2026-12-11).
+A report outlives its reporter (`reporter_user_id` NULL); its description is personal data for phase 10's export
+and deletion.
 
 ### `featured_items` (admin Featured)
 `slot text CHECK in (home_program, explore_exercise, nutrition_food)`, `item_key text`, `start_on date`,
@@ -783,7 +796,7 @@ data. After restoring a backup, every user id here is purged again.
 
 | Data | Delete style | Retention (proposal — final numbers are D-9) |
 |---|---|---|
-| Catalogue: exercises, foods, programs | **Soft** (`archived_at`) once anything personal refers to them; hard delete only while unused. Admin "delete" of a used exercise is blocked (409) — PLAN.md v0.9 locked deletes | forever |
+| Catalogue: exercises, foods, programs, muscle groups | **Soft** (`archived_at`) for every admin delete (user decision 2026-12-11): keys are never reused, history keeps pointing at the row and the seed never revives it. Admin "delete" of an exercise a program or routine uses, or of a featured item, is blocked (409) — PLAN.md v0.9 locked deletes | forever |
 | Muscles | never deleted | forever |
 | One workout (History delete) | **Hard** delete: workout, its sets, its heart-rate summary | kept until the person deletes it or the account (user decision 2026-12-10). A `workout` heart-rate summary whose workout hasn't arrived within 30 days is removed by the phase 10/11 retention job (accepted 2026-12-10, security review L2) |
 | Counting data | `auto_reps` set to NULL on every set; kg, reps, method, confidence, corrected kept (sync_privacy.json `deletion_scopes.counting_data`) | — |
@@ -812,12 +825,15 @@ The loader (`app/seed/`, command `make seed` = `python -m app.seed`; `--check` o
 Rules:
 - Validate every file first with Pydantic models; any error → nothing is written.
 - Upsert by `key`, touching only rows whose values differ, so a re-run reports "0 inserted, 0 updated, 0
-  removed". A row that an admin has edited (`updated_by IS NOT NULL`, today only `exercises` has the column) is
-  **not** overwritten, nor are its equipment and muscles; the loader reports it as "kept admin edit".
+  removed". A row that an admin has edited or deleted (`admin_edited_at IS NOT NULL`, migration 0015: `exercises`, `muscle_groups`,
+  `anatomical_muscles`, `workout_plans`, `nutrition_foods`, `anatomy_models`; the last five since migration
+  0013) is **not** overwritten, nor are its child rows (equipment and muscles, related muscles, routines and
+  schedule, portions, meshes and mapping); the loader reports it as "kept admin edit".
 - Catalogue rows are never deleted by the loader; ones missing from the files are reported. The child rows of a
   seeded parent (an exercise's equipment and muscles, a muscle's related list, a program's routines, routine
   exercises and schedule, a food's portions, a meal plan's items, a model's meshes) follow the files exactly,
-  removals included.
+  removals included. Exception: a program routine the files drop is archived, not deleted (its key stays
+  taken), and a routine key another program owns (or an archived one) is left alone and reported.
 - One transaction for the whole load; bumps `configuration.catalog_version` (an integer) only when something
   changed.
 - `anatomy_models.status` is set once (`published` in the manifest → `current`); a re-run never moves it back

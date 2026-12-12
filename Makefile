@@ -10,7 +10,7 @@ dev:
 
 # Sends queued email (dev: prints it, codes included, to this terminal).
 worker:
-	uv run arq app.worker.main.WorkerSettings & uv run arq app.worker.main.EmailWorkerSettings; wait
+	uv run arq app.worker.main.WorkerSettings & uv run arq app.worker.main.EmailWorkerSettings & uv run arq app.worker.main.VideoWorkerSettings; wait
 
 # Local photo storage: the native MinIO binary (DECISIONS D-12), on localhost only. The user and password come
 # from S3_ACCESS_KEY_ID / S3_SECRET_ACCESS_KEY in .env; data stays in MINIO_DATA.

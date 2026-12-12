@@ -209,6 +209,9 @@ def check_references(data: SeedData) -> list[str]:
                     )
     problems += duplicates("anatomy_manifest.json bodies", (model.body for model in data.anatomy_models))
     for model in data.anatomy_models:
+        # Reserved for the admin's uploaded versions (services/anatomy_versions.py keep_draft).
+        if "_upload_v" in model.model_id:
+            problems.append(f"anatomy_manifest.json[{model.model_id}]: ids with '_upload_v' are the admin's")
         problems += duplicates(
             f"anatomy_manifest.json[{model.model_id}] mesh_name", (s.mesh_name for s in model.structures)
         )

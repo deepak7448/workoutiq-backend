@@ -2,7 +2,7 @@
 
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Depends, Header, Path, Request
 from redis.asyncio import Redis
@@ -15,13 +15,18 @@ from app.core.config import Settings
 from app.core.errors import AppError, rate_limited
 from app.core.i18n import Language, language
 from app.core.messages import ErrorCode
-from app.core.pagination import CatalogueParams
+from app.core.pagination import AdminKeysetParams, CatalogueParams
 from app.core.permissions import can
 from app.core.security import same_secret
 from app.schemas.catalogue import KEY_MAX_LENGTH, KEY_PATTERN
 from app.schemas.routines import CLIENT_ID_PATTERN
 from app.services import rate_limit as limits
 from app.services.activity import ActivityService
+from app.services.admin.content import AdminContentService
+from app.services.admin.media import AdminMediaService
+from app.services.admin.overview import AdminOverviewService
+from app.services.admin.people import AdminPeopleService
+from app.services.anatomy_versions import AnatomyVersionsService
 from app.services.auth import AuthService, Caller
 from app.services.catalogue import CatalogueService
 from app.services.coach.service import CoachService
@@ -170,6 +175,23 @@ def get_subscriptions_service(db: Db, request: Request, meta: MetaServiceDep) ->
 
 
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
+
+
+def get_admin_overview_service(db: Db, meta: MetaServiceDep) -> AdminOverviewService:
+    return AdminOverviewService(db, meta)
+
+
+def get_admin_people_service(db: Db, meta: MetaServiceDep, auth: AuthServiceDep) -> AdminPeopleService:
+    return AdminPeopleService(db, meta, auth)
+
+
+def get_admin_content_service(db: Db) -> AdminContentService:
+    return AdminContentService(db)
+
+
+AdminContentServiceDep = Annotated[AdminContentService, Depends(get_admin_content_service)]
+AdminOverviewServiceDep = Annotated[AdminOverviewService, Depends(get_admin_overview_service)]
+AdminPeopleServiceDep = Annotated[AdminPeopleService, Depends(get_admin_people_service)]
 CatalogueServiceDep = Annotated[CatalogueService, Depends(get_catalogue_service)]
 UsersServiceDep = Annotated[UsersService, Depends(get_users_service)]
 WorkoutsServiceDep = Annotated[WorkoutsService, Depends(get_workouts_service)]
@@ -185,6 +207,18 @@ RecoveryServiceDep = Annotated[RecoveryService, Depends(get_recovery_service)]
 CoachServiceDep = Annotated[CoachService, Depends(get_coach_service)]
 NotificationsServiceDep = Annotated[NotificationsService, Depends(get_notifications_service)]
 SubscriptionsServiceDep = Annotated[SubscriptionsService, Depends(get_subscriptions_service)]
+
+
+def get_admin_media_service(uploads: UploadsServiceDep) -> AdminMediaService:
+    return AdminMediaService(uploads)
+
+
+def get_anatomy_versions_service(uploads: UploadsServiceDep) -> AnatomyVersionsService:
+    return AnatomyVersionsService(uploads)
+
+
+AdminMediaServiceDep = Annotated[AdminMediaService, Depends(get_admin_media_service)]
+AnatomyVersionsServiceDep = Annotated[AnatomyVersionsService, Depends(get_anatomy_versions_service)]
 
 
 def request_language(accept_language: Annotated[str | None, Header()] = None) -> Language:
@@ -240,6 +274,8 @@ OptionalUser = Annotated[Caller | None, Depends(optional_user)]
 
 # `?limit=&cursor=` on catalogue lists; the cursor is checked when the params are built.
 Page = Annotated[CatalogueParams, Depends()]
+# `?limit=&cursor=` on the admin's users and audit lists (keyset, with the total).
+AdminPage = Annotated[AdminKeysetParams, Depends()]
 # A catalogue id in the path (`/exercises/{exercise_id}`): the same rule as in the filters.
 PathKey = Annotated[str, Path(max_length=KEY_MAX_LENGTH, pattern=KEY_PATTERN)]
 # The phone's own id of a routine or food log entry.
@@ -278,6 +314,13 @@ sync_limit = Depends(rate_limit("sync", 120, 60))
 # ARCHITECTURE §9: admin, 120 / min per staff member. List it after the route's require_perm, so it counts per
 # person.
 admin_limit = Depends(rate_limit("admin", 120, 60))
+
+
+def admin_access(area: str, action: str) -> list[Any]:
+    """An admin route's dependencies: its permission, then the admin rate limit (counted per person)."""
+    return [Depends(require_perm(area, action)), admin_limit]
+
+
 # ARCHITECTURE §9: other reads, 300 / min per user.
 personal_reads = Depends(rate_limit("reads", 300, 60))
 # Photo uploads started (avatar and progress photos): 20 / hour per user, a bound on storage work.

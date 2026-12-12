@@ -142,3 +142,30 @@ class KeysetPage[T](AbstractPage[T]):
     ) -> Self:
         next_cursor = to_text(next_.encode() if isinstance(next_, str) else next_) if next_ else None
         return cls(items=items, next_cursor=next_cursor)
+
+
+# --- admin lists that grow (users, audit): keyset like personal lists, with the total the admin shows ---
+
+
+class AdminKeysetParams(KeysetParams):
+    limit: int = Query(DEFAULT_LIMIT, ge=1, le=CATALOGUE_MAX_LIMIT)
+    # Unset what it inherits, so AdminKeysetPage below links itself to these params (bases.py line 134).
+    __page_type__ = None
+
+    def to_raw_params(self) -> CursorRawParams:
+        raw = super().to_raw_params()
+        raw.include_total = True
+        return raw
+
+
+class AdminKeysetPage[T](KeysetPage[T]):
+    total: int
+
+    __params_type__ = AdminKeysetParams
+
+    @classmethod
+    def create(
+        cls, items: Sequence[T], params: AbstractParams, *, next_: Cursor | None = None, **kwargs: Any
+    ) -> Self:
+        page = KeysetPage.create(items, params, next_=next_)
+        return cls(items=page.items, next_cursor=page.next_cursor, total=kwargs["total"])

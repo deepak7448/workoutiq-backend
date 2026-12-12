@@ -12,8 +12,17 @@ MB = 1024 * 1024
 # DECISIONS D-14 (user, 2026-12-10): photos up to 10 MB in. The hard ceiling; `uploads.photo_max_mb` (an admin
 # setting) may only lower it.
 MAX_PHOTO_BYTES = 10 * MB
+# DECISIONS D-14 (user, 2026-12-11), admin uploads: the ceilings. The `uploads` setting may only lower the
+# sizes and the video length, and only raise the image's smallest side.
+ADMIN_IMAGE_MAX_MB = 5
+ADMIN_IMAGE_MIN_PX = 600
+VIDEO_MAX_MB = 100
+VIDEO_MAX_S = 60
+GLB_MAX_MB = 25
 # The declared type; the worker checks the bytes against it (services/file_checks.py).
 ImageType = Literal["image/jpeg", "image/png", "image/webp"]
+VideoType = Literal["video/mp4", "video/webm"]
+GlbType = Literal["model/gltf-binary"]
 UploadStatus = Literal["awaiting_upload", "pending", "ready", "rejected", "expired"]
 
 

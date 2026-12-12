@@ -25,6 +25,15 @@ from app.core.errors import invalid_field
 from app.core.messages import FieldError
 from app.models.configuration import ConfigKey as ConfigKey  # the admin route types its path with it
 from app.schemas.progress import ProgressRange
+from app.schemas.uploads import (
+    ADMIN_IMAGE_MAX_MB,
+    ADMIN_IMAGE_MIN_PX,
+    GLB_MAX_MB,
+    MAX_PHOTO_BYTES,
+    MB,
+    VIDEO_MAX_MB,
+    VIDEO_MAX_S,
+)
 from app.schemas.workouts import MAX_DURATION_S, MAX_EXERCISES, MAX_KG, MAX_REPS, MAX_SETS_PER_EXERCISE
 
 Rules = dict[str, Any]  # CONFIG_RULES
@@ -191,13 +200,23 @@ class Plans(BaseModel):
     free_progress_ranges: Annotated[list[ProgressRange], Field(min_length=1), AfterValidator(no_repeats)]
 
 
+UploadLimit = Annotated[int, AfterValidator(upload_limit)]
+
+
 class Uploads(BaseModel):
-    """`uploads` (server-only): checked when an upload starts; the schema's 10 MB stays the hard ceiling."""
+    """`uploads`: checked when an upload starts and again by the worker. The D-14 ceilings in
+    app/schemas/uploads.py stay the hard bounds (the ranges end there)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    photo_max_mb: Annotated[int, AfterValidator(upload_limit)]
-    max_photos_total: Annotated[int, AfterValidator(upload_limit)]  # progress photos kept per person
+    photo_max_mb: UploadLimit
+    max_photos_total: UploadLimit  # progress photos kept per person
+    # Admin exercise media and 3D models (DECISIONS D-14, 2026-12-11).
+    image_max_mb: UploadLimit
+    image_min_px: UploadLimit  # the image's shorter side
+    video_max_mb: UploadLimit
+    video_max_s: UploadLimit
+    glb_max_mb: UploadLimit
 
 
 CoachLimit = Annotated[int, AfterValidator(coach_limit)]
@@ -329,7 +348,15 @@ CONFIG_DEFAULTS: dict[ConfigKey, JsonValue] = {
         "webp_quality": 85,
     },
     ConfigKey.PLANS: {"free_routines": 3, "free_progress_ranges": ["week", "month"]},
-    ConfigKey.UPLOADS: {"photo_max_mb": 10, "max_photos_total": 1000},
+    ConfigKey.UPLOADS: {
+        "photo_max_mb": 10,
+        "max_photos_total": 1000,
+        "image_max_mb": ADMIN_IMAGE_MAX_MB,
+        "image_min_px": ADMIN_IMAGE_MIN_PX,
+        "video_max_mb": VIDEO_MAX_MB,
+        "video_max_s": VIDEO_MAX_S,
+        "glb_max_mb": GLB_MAX_MB,
+    },
     # D-2: 30 answers a day, 800 tokens each, ₹5,000 a month. The two prices are PLACEHOLDERS for the user to
     # set from the provider's price list for AI_MODEL (above Groq's larger models, so the budget errs safe).
     ConfigKey.COACH: {
@@ -380,8 +407,17 @@ CONFIG_RULES: Rules = {
         "plans": {
             "free_routines": {"min": 1, "max": 20},
         },
-        # 10 MB is the user's ceiling for photos in (DECISIONS D-14) and the upload schema's bound.
-        "uploads": {"photo_max_mb": {"min": 1, "max": 10}, "max_photos_total": {"min": 100, "max": 2000}},
+        # The ceilings are the user's (DECISIONS D-14): 10 MB photos in; admin images 5 MB and at least
+        # 600 px (so that one may only go up); videos 100 MB and 60 s; 3D models 25 MB.
+        "uploads": {
+            "photo_max_mb": {"min": 1, "max": MAX_PHOTO_BYTES // MB},
+            "max_photos_total": {"min": 100, "max": 2000},
+            "image_max_mb": {"min": 1, "max": ADMIN_IMAGE_MAX_MB},
+            "image_min_px": {"min": ADMIN_IMAGE_MIN_PX, "max": 1200},
+            "video_max_mb": {"min": 10, "max": VIDEO_MAX_MB},
+            "video_max_s": {"min": 10, "max": VIDEO_MAX_S},
+            "glb_max_mb": {"min": 5, "max": GLB_MAX_MB},
+        },
         # A bad or stolen admin session can raise the spend at most to these ceilings.
         "coach": {
             "daily_messages": {"min": 1, "max": 100},

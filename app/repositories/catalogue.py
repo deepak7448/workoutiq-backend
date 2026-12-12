@@ -73,9 +73,12 @@ async def catalog_version(session: AsyncSession) -> tuple[int, datetime | None]:
 
 
 async def muscle_groups(session: AsyncSession) -> Sequence[MuscleGroup]:
-    return (
-        await session.scalars(select(MuscleGroup).order_by(MuscleGroup.sort_order, MuscleGroup.key))
-    ).all()
+    query = (
+        select(MuscleGroup)
+        .where(MuscleGroup.archived_at.is_(None))
+        .order_by(MuscleGroup.sort_order, MuscleGroup.key)
+    )
+    return (await session.scalars(query)).all()
 
 
 def muscles_query() -> Select[AnatomicalMuscle]:

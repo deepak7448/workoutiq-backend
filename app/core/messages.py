@@ -43,6 +43,9 @@ class ErrorCode(StrEnum):
     FILE_UNREADABLE = "file_unreadable"
     FILE_HAS_HIDDEN_CONTENT = "file_has_hidden_content"
     UPLOAD_FAILED = "upload_failed"
+    IMAGE_TOO_SMALL = "image_too_small"
+    VIDEO_TOO_LONG = "video_too_long"
+    DUPLICATE_MESHES = "duplicate_meshes"
     RATE_LIMITED = "rate_limited"
     COACH_DAILY_LIMIT = "coach_daily_limit"
     SERVER_ERROR = "server_error"
@@ -104,6 +107,10 @@ ERRORS: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.FILE_UNREADABLE: ErrorInfo(422, "This file couldn't be read. Try another photo."),
     ErrorCode.FILE_HAS_HIDDEN_CONTENT: ErrorInfo(422, "This file can't be used. Try another photo."),
     ErrorCode.UPLOAD_FAILED: ErrorInfo(503, "We couldn't check this photo. Please upload it again."),
+    # Admin uploads (phase 9), also only an `Upload`'s `reason`.
+    ErrorCode.IMAGE_TOO_SMALL: ErrorInfo(422, "This image is too small."),
+    ErrorCode.VIDEO_TOO_LONG: ErrorInfo(422, "This video is too long."),
+    ErrorCode.DUPLICATE_MESHES: ErrorInfo(422, "This model has mesh names used more than once."),
     ErrorCode.RATE_LIMITED: ErrorInfo(429, "Too many tries. Wait {retry_after_s} seconds and try again."),
     ErrorCode.COACH_DAILY_LIMIT: ErrorInfo(
         429, "You've used today's {daily_limit} coach messages. You can ask again tomorrow."
@@ -139,6 +146,9 @@ class FieldError(StrEnum):
     PASSWORD_COMMON = "password_common"
     PASSWORD_WRONG = "password_wrong"
     AGE_UNDER_18 = "age_under_18"
+    ALREADY_USED = "already_used"
+    MESH_NOT_IN_MANIFEST = "mesh_not_in_manifest"
+    MESH_ALREADY_USED = "mesh_already_used"
 
 
 FIELD_TEXT: dict[FieldError, str] = {
@@ -154,4 +164,7 @@ FIELD_TEXT: dict[FieldError, str] = {
     FieldError.PASSWORD_COMMON: "This password is too common. Choose another one.",
     FieldError.PASSWORD_WRONG: "That's not your current password.",
     FieldError.AGE_UNDER_18: "You must be {min} or older to use workoutIQ.",
+    FieldError.ALREADY_USED: "This is already used. Choose another one.",
+    FieldError.MESH_NOT_IN_MANIFEST: "{mesh} isn't in this model version.",
+    FieldError.MESH_ALREADY_USED: "{mesh} is already used by {muscle}.",
 }

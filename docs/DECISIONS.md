@@ -144,6 +144,19 @@ Proposals (DATA_MODEL.md §16); a lawyer should confirm:
 | Inactive accounts | no auto-delete (alternative: delete after 3 years inactive with an email warning) |
 | How long the **phone** keeps its copy after upload (pending.md open question) | keep it (the phone is the main copy; the app's own history needs it) |
 
+**Decided (user, 2026-12-12): the proposals.** Backups 14 days, weekly dumps 30 days, deleted storage versions 30
+days, app logs 30 days, staff audit log 2 years, store webhook events 2 years. **Inactive accounts are never
+deleted automatically.** Where the server enforces a period it is the admin-editable `retention` setting with a
+seeded default and a range (DATA_MODEL §14, docs/CONFIGURATION.md): audit log 24 months (the database refuses to
+delete a younger row whatever the setting, migration `0017`), store events 24 months, export files 24 h and rows 30
+days, staging uploads 24 h, ended sign-ins 7 days, expired codes 1 day. Backups, storage versions and logs are the
+host's settings (phase 11). Built in phase 10 (`purge_expired`, nightly). A lawyer should still confirm the
+periods.
+
+**Logs (user, 2026-12-12, phase 10 fix round 1):** app and access logs are **searchable for 30 days**, then kept
+**archive-only for 1 year** (not searchable, read only for an incident or a legal request), then deleted. This is
+the log host's setting: phase 11 infrastructure (pending.md Phase 11).
+
 ## D-10. Two phones on one account
 
 The sync rule is "last edit on this phone wins" (sync_privacy.json `conflict`). With two phones, the last upload
@@ -156,6 +169,25 @@ history" pull on sign-in (uses `GET /v1/workouts`). Revisit only if users compla
 Needed: the name/email of the person who answers privacy requests (shown in the app), the privacy notice text and
 its version number, and a breach-response contact. The app's privacy policy screen is a placeholder today
 (pending.md #18). **Recommendation:** a dedicated mailbox (e.g. privacy@your-domain); legal text before launch.
+
+**Decided (user, 2026-12-12):** an admin-editable setting `grievance_contact` holding the officer's name, email,
+the privacy-notice version and a breach-response contact. It ships empty and `/v1/meta/app-config` shows it as
+not set (`null`); **production refuses to start while it is empty** (dev and test start). Set it before the first
+production start with `python -m app.seed --set grievance_contact '{…}'`, then in the admin. The phone sees the
+name, email and notice version, never the breach contact. Built in phase 10. Still open: the names and addresses
+themselves, the notice text, and legal review of docs/runbooks/breach.md (a draft).
+
+**Decided (user, 2026-12-12, phase 10 fix round 1):**
+- **Staff notes** on a deleted person's reports are erased with what they wrote: the purge sets `note` to NULL
+  along with `description` (ARCHITECTURE §18).
+- **Account deletion sends a notice email**, "Your workoutIQ account was deleted", when the account closes (the
+  person's own `DELETE /v1/me` and the admin's `users.delete`), to the address the account had. It holds no data
+  of the person's: only where to write if it wasn't them (the grievance contact's email; a generic line while
+  that is unset in dev). Template `account_deleted` (html + txt + preview), interim copy for content-curator.
+- **`DELETE /v1/me/coach-chats`** is built: owner-only, 204, idempotent, erases every coach conversation and
+  message of the person (API.md §16).
+- **The server's export has its own format**, `workoutiq-server-export`, with every group's record shape in
+  API.md §16; it is not reshaped to the phone's `workoutiq-export` file.
 
 ## D-12. Local object storage for development
 

@@ -152,7 +152,7 @@ Field paths use the admin's form: `exercises[0].sets[2].reps`; an error about th
 | POST | `/v1/auth/logout` | U | → 204 | ends the sign-in of the access token (`fam` claim; a device that was already replaced leaves the new one alone) and blocks its access tokens at once; an expired access token is accepted here. A `refresh_token` in the body is ignored. Admin: clears cookies |
 | POST | `/v1/auth/password/forgot` | P | `{email}` → 202 | always 202 (no account-exists hint); a code is sent only to a verified account (an unfinished sign-up has no password) |
 | POST | `/v1/auth/password/reset` | P | `{email, code, new_password}` → 204 | ends the session at once. Code (D-6 default, phase 1); same 422 `code_invalid` and limits as verify-email |
-| POST | `/v1/auth/password/change` | U | `{current_password, new_password}` → 200 `Tokens`. Admin (cookies + `X-CSRF-Token`): → **204** with new cookies | this device stays signed in with a **new pair** (store it); the old pair stops at once, so a stolen copy of it is useless. Wrong current password → 422, field `current_password` key `errors.password_wrong` (counts toward the sign-in pause). 5 / min per user |
+| POST | `/v1/auth/password/change` | U | `{current_password, new_password}` → 200 `Tokens`. Admin (cookies + `X-CSRF-Token`): → **204** with new cookies | this device stays signed in with a **new pair** (store it); the old pair stops at once, so a stolen copy of it is useless. Wrong current password → 422, field `current_password` key `errors.password_wrong` (counts toward the sign-in pause). While sign-in is paused for the email → 429 `rate_limited` with `Retry-After` and `params.retry_after_s` (the pause's time left; the password isn't checked, so the right one doesn't extend the pause; user decision 2026-12-12). 5 / min per user |
 | POST | `/v1/auth/google` | P | `{id_token}` → 200 `{user, tokens, created: bool}` | D-7 |
 | POST | `/v1/auth/apple` | P | `{id_token, nonce, full_name?}` → 200 `{user, tokens, created}` | D-7 |
 | POST | `/v1/auth/admin/login` | P | `{email, password}` → 200 `Session` `{user_id, email, name, role}` + cookies `__Host-wiq_at`, `wiq_rt`, `__Host-wiq_csrf` | staff only; non-staff → 422 `not_staff` (admin `sign_in` copy). Wrong password → 401 `invalid_credentials` |
@@ -689,20 +689,81 @@ checking the signature (Apple sends from its own addresses).
 
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| POST | `/v1/me/export` | U | → 202 `DataExport` | IK. One running export at a time (409 otherwise) |
-| GET | `/v1/me/export/{id}` | U | → 200 `DataExport` `{status, download_url?, expires_at}` | 24 h link |
-| DELETE | `/v1/me` | U | `{password? , confirm: "DELETE"}` → 202 | account deletion; Google/Apple-only accounts re-authenticate with a fresh token (signed in < 5 min) instead of a password. No undo (PLAN.md milestone 6) |
+| POST | `/v1/me/export` | U | no body → 202 `DataExport` (`queued`) | IK (required; the same key answers the first export, or 409 `export_running` while the first request is still creating it). One running export at a time: 409 `conflict` `reason: export_running`; a running export older than 1 hour (longer than its job can run: 3 tries of 15 min) is taken as lost (failed) and a new one starts; the nightly sweep fails those too. 3 started per person in any 24 h: 429 `rate_limited` with `Retry-After` (a 409 doesn't count). If the job can't be queued: 503, and the export is `failed`. The worker builds the zip and emails `export_ready` (no link in the email). Built phase 10 |
+| GET | `/v1/me/export/{export_id}` | U | → 200 `DataExport` | poll while `queued`/`building`. `ready`: `download_url` is a 5-minute link (GET again for a fresh one) until `expires_at` (`retention.export_file_hours`, 24 h); past it the status reads `expired`. `failed`: ask again. Another person's export → 404. Built phase 10 |
+| DELETE | `/v1/me` | U | `AccountDeletionRequest {password, confirm: "DELETE"}` → 202 `AccountDeletion` | Closes the account at once: every token stops working (401), sign-in fails like an unknown email, a running export is failed, and the account's address gets the `account_deleted` notice (user decision 2026-12-12: no data in it, only the grievance contact's email to write to if it wasn't them). The data and files are erased by the worker within minutes (the nightly sweep retries one that didn't finish); the email can sign up again once the purge has run. No undo (PLAN.md milestone 6). 5 tries a minute per person (429). Wrong or missing password → 422 `fields.password` `password_wrong` / `field_required` (a wrong one counts toward the sign-in pause); while sign-in is paused for the email → 429 `rate_limited` with `Retry-After` and `params.retry_after_s`, the pause's time left: the password isn't checked, so a stolen session can't guess it and the right one doesn't extend the pause (user decision 2026-12-12; password change does the same); the last active admin → 409 `conflict` `reason: last_admin`. A store subscription that still renews doesn't block it: `store_subscription` names the store so the app tells the person to cancel there. Google/Apple-only accounts (phase 1b) will re-authenticate with a fresh token instead. Built phase 10 |
 | DELETE | `/v1/me/auto-reps` | U | → 204 | C4 |
 | DELETE | `/v1/me/imported-workouts` | U | → 204 | C5 |
 | DELETE | `/v1/me/heart-rate` | U | → 204 | C7 |
-| DELETE | `/v1/me/coach-chats` | U | → 204 | export group `coach_chats` |
+| DELETE | `/v1/me/coach-chats` | U | → 204 | every coach conversation and its messages (export group `coach_chats`); idempotent (204 when none are left); nobody else's are touched. An answer streaming meanwhile is not kept (as for one conversation, §13). Built phase 10 fix round 1 |
 | DELETE | `/v1/activity/imported-data` | U | → 204 | §9 |
 
-Export content = sync_privacy.json `export_whitelist` / `export_fields` for the parts the server holds (profile,
-onboarding answers, active program, workouts + sets, count corrections derived from `auto_reps`, imported
-workouts, heart rate, routines, favourites, weight log, measurements, food log, water log, coach chats, settings)
-plus `subscription` and `exported_at`, `format`, `sample_data: false`. Phone-only groups (calibrations, counting
-settings, devices, sync state) are not on the server, so the phone's own export stays the complete one.
+Export content: the groups of the phone's export (sync_privacy.json `export_whitelist` / `export_fields`) that the
+server holds (profile, onboarding answers, active program, workouts + sets, count corrections derived from
+`auto_reps`, imported workouts, heart rate, routines, favourites, weight log, measurements, food log, water log,
+coach chats, settings) plus what only the server holds. Phone-only groups (calibrations, counting settings, devices,
+sync state) are not on the server, so the phone's own export stays the complete one.
+
+The file (built phase 10, `app/services/export.py`): a zip with `workoutiq-data.json` plus the photos it names
+(`photos/{taken_on}_{id}.webp`, `avatar.webp`). **Its own format** (user decision 2026-12-12): `format:
+"workoutiq-server-export"`, not the phone's `workoutiq-export`, because the record shapes differ (the server writes
+what it stores, e.g. `{day, kg}` where the phone writes `{date, kg}`). All of it is read in one REPEATABLE READ
+transaction, so every group shows the same moment. Nothing of another person: a report names its target by type and
+id only. Every group and record, top level first (`[]` = a list of these records; a contract test checks each line
+against a real export, `tests/contract/test_privacy_contract.py`, and another every field path against the whitelist,
+`tests/integration/test_export.py`):
+
+```
+(top-level)                    {format, exported_at, sample_data, profile, onboarding_answers, active_program_id, workouts, count_corrections, imported_workouts, unmatched_heart_rate, progress_records, routines, favourites, weight_log, measurements, food_log, water_log, coach_chats, settings, sync, progress_photos, subscription, activity, consents, reports, coach_usage}
+profile                        {email, plan, full_name, units, height_cm, date_of_birth, sex_for_formulas, anatomical_model, avatar_file}
+onboarding_answers             {goal, experience, activity_level, days_per_week, workout_minutes, equipment_preset, equipment_ids, diet_type, diet_modifiers}   (null before onboarding)
+workouts[]                     {id, client_uuid, routine_id, name, started_at, duration_s, notes, heart_rate, merged_import_id, sample_data, exercises}   (started_at in the offset the phone sent)
+workouts[].heart_rate          {average_bpm, max_bpm, device}   (null without one)
+workouts[].exercises[]         {exercise_id, sets}
+workouts[].exercises[].sets[]  {client_uuid, kg, reps, done, method, confidence, corrected, auto_reps}
+count_corrections[]            {exercise_id, method, sets, changed}
+imported_workouts[]            {id, source_platform, type, started_at, duration_s, recorded_by, note, duplicate_choice, overlaps_workout_id, sample_data, heart_rate}
+imported_workouts[].heart_rate {average_bpm, max_bpm, device}
+unmatched_heart_rate[]         {subject_kind, subject_ref, average_bpm, max_bpm, device}   (summaries whose workout or import the server doesn't hold)
+progress_records[]             {exercise_id, record_type, value, kg, reps, achieved_at}   (the server's current bests, worked out from the workouts)
+routines[]                     {id, name, focus, estimated_minutes, days, source_routine_id, created_at, exercises}
+routines[].exercises[]         {exercise_id, sets, reps, kg, rest_s, notes}
+favourites[]                   exercise keys
+weight_log[]                   {day, kg}
+measurements[]                 {day, chest_cm, waist_cm, arm_cm, thigh_cm, hip_cm}
+food_log[]                     {id, eaten_on, meal, food_id, portion_id, quantity, grams, kcal, protein_g, carbs_g, fat_g, logged_at}
+water_log[]                    {day, glasses, glass_ml}
+coach_chats[]                  {id, title, created_at, messages}
+coach_chats[].messages[]       {role, kind, content, created_at}
+settings                       {theme, language, units, activity_to_account, notifications}   (notifications: the §14 preferences, null if never set)
+sync                           {heart_rate_to_account}
+progress_photos[]              {id, taken_on, width_px, height_px, file}
+subscription                   {subscriptions, events}
+subscription.subscriptions[]   {store, product, status, started_at, current_period_end, auto_renews, environment}
+subscription.events[]          {store, event_type, received_at}
+activity                       {connections, day_totals, sessions, goals}
+activity.connections[]         {platform, status, granted_types, last_sync_at}
+activity.day_totals[]          {day, metric, value, source_platform}
+activity.sessions[]            {source_platform, id, session_type, started_at, duration_s, distance_m, active_energy_kcal, source_app}
+activity.goals[]               {metric, target, period, active}
+consents[]                     {kind, version, accepted_at, withdrawn_at}
+reports[]                      {type, status, target_type, target_id, description, platform, app_version, created_at, resolved_at}
+coach_usage[]                  {day, messages, fixed_replies, tokens}
+```
+
+Stored at `exports/{user_id}/{export_id}.zip` in the private bucket (outside `users/`, so a 1-day bucket rule can
+expire the prefix); the nightly purge deletes it after `retention.export_file_hours`. The build has a limit of about 15
+minutes (then `failed`; ask again); an account closed or suspended while it runs gets no file and no email.
+
+Account deletion (phase 10, `app/services/account_deletion.py`): `DELETE /v1/me` and the admin's `users.delete`
+both close the account (status `deleted`, a `deletion_log` row, every refresh token ended, a running export
+failed), email the `account_deleted` notice and queue `purge_account`, which deletes the `users` row (every owner
+row goes with it by cascade), erases the person's report descriptions and the staff's notes on them (the reports
+stay, `reporter_user_id` null; user decision 2026-12-12), deletes every object under `users/{id}/` and
+`exports/{id}/` and their staging files, drops their idempotency replays, and marks the `deletion_log` row
+purged. Between closing and the purge (minutes; up to the next nightly sweep if the job is lost or storage fails)
+the rows still exist but nothing can read them: every token is refused and sign-in fails. Audit rows keep the actor's id as a bare number (no row to point at). Restores re-apply `deletion_log`
+(docs/runbooks/restore.md).
 
 ---
 
@@ -710,7 +771,7 @@ settings, devices, sync state) are not on the server, so the phone's own export 
 
 | Method | Path | Auth | Response |
 |---|---|---|---|
-| GET | `/v1/meta/app-config` | P | `AppConfig` (§20; `Cache-Control: public, max-age=60`; the `configuration` table, defaults from `admin_demo.json app_config` until the admin saves a value; `grievance_contact` null until D-11). **Phone:** check a workout against `limits.workout` before saving it; a workout over a limit lowered later is refused with 422 at sync (ARCHITECTURE §15) |
+| GET | `/v1/meta/app-config` | P | `AppConfig` (§20; `Cache-Control: public, max-age=60`; the `configuration` table, defaults from `admin_demo.json app_config` until the admin saves a value; `grievance_contact` null until the admin or `python -m app.seed --set` sets it; production refuses to start while it is, D-11). **Phone:** check a workout against `limits.workout` before saving it; a workout over a limit lowered later is refused with 422 at sync (ARCHITECTURE §15) |
 | GET | `/v1/meta/catalog` | P | §6 |
 | GET | `/healthz`, `/readyz` | P | ok / per-dependency ok |
 
@@ -771,7 +832,7 @@ and return `total`. 409 `conflict` carries `details` for locked deletes and over
 | `anatomy.rollback` | POST `/v1/admin/anatomy/{body}/rollback` → `ModelState` (to the last `previous` version; the live one becomes `rolled_back`; 409 `no_previous`) | `anatomy.publish` |
 | `anatomy.deleteDraft` | DELETE `/v1/admin/anatomy/{body}/versions/{version}` → `ModelState` (draft only, 409 `not_draft`; its number is never given out again) | `anatomy.delete` |
 | `media.list` / `get` | GET `/v1/admin/media` (page of `MediaRow`, live exercises by name), GET `/v1/admin/media/{exercise_id}` → `MediaRow` | `media.view` |
-| `media.upload` | POST `/v1/admin/media/{exercise_id}/{kind}/uploads` `{content_type, size}` → 201 `Upload` (image: JPEG/PNG/WebP, video: MP4/WebM; 422 `content_type` when it doesn't suit `kind`, `size` over `uploads.image_max_mb` / `video_max_mb`); PUT the file; POST `/v1/admin/media/uploads/{upload_id}/complete` → 202; poll GET `/v1/admin/media/uploads/{upload_id}`: `ready` with `result` `{exercise_id, kind, version}`, or `rejected` with `reason` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `image_too_small`, `video_too_long`, `upload_failed`, `forbidden` when the uploader is no longer active staff with `media.create`, `not_found` when the exercise was deleted; a video with a codec off the list, or without a duration (a WebM recorded live), is `file_type_not_allowed` / `file_unreadable`); a refused file marks an empty slot `failed` | `media.create` |
+| `media.upload` | POST `/v1/admin/media/{exercise_id}/{kind}/uploads` `{content_type, size}` → 201 `Upload` (image: JPEG/PNG/WebP, video: MP4/WebM; 422 `content_type` when it doesn't suit `kind`, `size` over `uploads.image_max_mb` / `video_max_mb`); PUT the file; POST `/v1/admin/media/uploads/{upload_id}/complete` → 202; poll GET `/v1/admin/media/uploads/{upload_id}`: `ready` with `result` `{exercise_id, kind, version}`, or `rejected` with `reason` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `image_too_small`, `video_too_long`, `upload_failed`, `forbidden` when the uploader is no longer active staff with `media.create`, `not_found` when the exercise was deleted; a video with a codec off the list, or without a duration (a WebM recorded live), is `file_type_not_allowed` / `file_unreadable`; a video with a subtitle track or cover art is `file_unreadable`, since ffprobe won't open a decoder off the list); a refused file marks an empty slot `failed` | `media.create` |
 | `media.remove` | DELETE `/v1/admin/media/{exercise_id}/{kind}` → `MediaRow` (slot back to pending, history kept) | `media.delete` |
 | `programs.list` | GET `/v1/admin/programs` | `programs.view` |
 | `programs.get` | GET `/v1/admin/programs/{program_id}` | `programs.view` |
@@ -796,7 +857,7 @@ and return `total`. 409 `conflict` carries `details` for locked deletes and over
 | `reports.saveNote` | PUT `/v1/admin/reports/{report_id}/note` | `reports.edit` |
 | `subscriptions.get` | GET `/v1/admin/subscriptions` (plans, premium programs, subscribers — read only; no refunds from the admin) | `subscriptions.view` |
 | `config.get` | GET `/v1/admin/config` → `AdminConfig` (§20): the editable values in force (read fresh) and the rules the form checks | `config.view` |
-| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`, `image_sizes`, `plans`, `uploads`, `coach`, `sandbox_purchase_accounts`; `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `image_sizes.thumb_side` `too_large {max}` when not below `photo_max_side`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only), `grievance_contact` (D-11) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
+| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`, `image_sizes`, `plans`, `uploads`, `coach`, `sandbox_purchase_accounts`, `retention`, `grievance_contact` (phase 10; null refused); `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `image_sizes.thumb_side` `too_large {max}` when not below `photo_max_side`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
 
 Phase 9 (built 2026-12-11: people, overview, catalogue, then parts 3–4: exercise media and 3D model
 versions):
@@ -850,8 +911,9 @@ versions):
   Draft mapping edits and decisions don't bump `catalog_version` (phones never see drafts); live mapping
   edits, publish and rollback do. An uploaded version's `AnatomyModel.key` is `{body}_upload_v{n}`, a form the
   seed refuses, so `make seed` never touches it. Videos are checked by their own worker, one at a time, so a
-  video upload may wait behind another; a check cut short (job timeout, worker stop) ends `rejected` with
-  `upload_failed`.
+  video upload may wait behind another; a check that runs out of time (a little under the worker's job
+  timeout) ends `rejected` with `upload_failed`; one cut short by a worker restart stays `pending` and is run
+  again after it.
 
 Response shapes are the TypeScript types in `workoutiq-admin/src/shared/types/admin.ts` and `api/types.ts`
 (`AdminExercise`, `ModelState`, `MediaRow`, `ReportView`, `DashboardData`, …). A contract test compares the
@@ -873,9 +935,12 @@ Goals         {goal, experience, activity_level|null, days_per_week, workout_min
                diet_type|null, diet_modifiers}   (onboarding.json names and values)
 ActiveProgram {program_id|null}
 Settings      {theme, language, hr_to_account, activity_to_account}
-AppConfig     {coach_enabled, form_check_enabled, maintenance_message, min_app_version, grievance_contact|null,
+AppConfig     {coach_enabled, form_check_enabled, maintenance_message, min_app_version,
+               grievance_contact: PublicGrievanceContact|null,
                limits: PublicLimits, plans: Plans, uploads: PublicUploads}   (GET /v1/meta/app-config; every
                setting the phone acts on is public; the daily caps, image sizes and client_names stay server-side)
+PublicGrievanceContact {officer_name, email, privacy_notice_version}   (who answers privacy requests, for the
+               phone's privacy screen; GrievanceContact without breach_contact_email)
 PublicUploads {photo_max_mb, max_photos_total, new_photos}   (the photo limits the phone checks before starting
                an upload; new_photos is limits.daily.new_photos)
 PublicLimits  {workout: WorkoutLimits}
@@ -897,7 +962,8 @@ AdminConfig   {values: ConfigValues, limits_ranges: {workout: {max_kg: Range, �
                image_sizes: {photo_max_side: Range, thumb_side: Range, avatar_side: Range, webp_quality: Range},
                plans: {free_routines: Range}, uploads: {photo_max_mb: Range, max_photos_total: Range},
                coach: {daily_messages: Range, max_output_tokens: Range, monthly_budget_inr: Range,
-               price_per_mtok_in_inr: Range, price_per_mtok_out_inr: Range}},
+               price_per_mtok_in_inr: Range, price_per_mtok_out_inr: Range},
+               retention: {audit_log_months: Range, …every Retention field}},
                maintenance_message_max_chars, maintenance_message_forbidden_pattern, client_name_max_chars,
                client_name_pattern, min_app_version_pattern, sandbox_purchase_accounts_max}
                (GET /v1/admin/config and the PATCH answer; the rules are defined in the server's code.
@@ -905,7 +971,7 @@ AdminConfig   {values: ConfigValues, limits_ranges: {workout: {max_kg: Range, �
                matching maintenance_message_forbidden_pattern anywhere is refused; client names are trimmed first)
 ConfigValues  {coach_enabled, form_check_enabled, maintenance_message, min_app_version, client_names: ClientNames,
                limits: Limits, image_sizes: ImageSizes, plans: Plans, uploads: Uploads, coach: CoachLimits,
-               sandbox_purchase_accounts}
+               sandbox_purchase_accounts, retention: Retention, grievance_contact: GrievanceContact|null}
                (sandbox_purchase_accounts: user ids, lowercase with hyphens, at most sandbox_purchase_accounts_max
                (50), no repeats; default []; on the live server only these accounts get Premium from a store test
                purchase, §15)
@@ -916,6 +982,16 @@ CoachLimits   {daily_messages, fixed_replies_per_day, max_output_tokens, monthly
                which price each answer for the budget — defaults are placeholders until set from the provider's
                price list)
 Range         {min, max}
+Retention     {audit_log_months, store_events_months, export_file_hours, export_row_days, staging_upload_hours,
+               refresh_token_days, email_code_days}   (integers, server-only, DECISIONS D-9: how long the nightly
+               purge keeps each kind of row; audit_log_months is at least 24, the database's own floor)
+GrievanceContact {officer_name, email, privacy_notice_version, breach_contact_email}   (DECISIONS D-11; null
+               until set, and once set it can be changed but not cleared (422 `fields.value` `field_required`);
+               officer_name one line, 1–80 characters; privacy_notice_version like a consent version)
+DataExport    {id, status: queued|building|ready|failed|expired, download_url|null, expires_at|null, created_at}
+               (download_url: a 5-minute link, only while ready)
+AccountDeletion {store_subscription: google_play|app_store|null}   (a store subscription that still renews; the
+               person cancels it in that store)
 Conversation  {id, title|null, created_at, updated_at}   (title: the first question's first 80 characters; null
                when it started with a self-harm message)
 CoachMessage  {id, role: user|assistant, kind: model|self_harm|red_flag|safety|error, prompt_id|null, content, created_at}
@@ -1044,5 +1120,4 @@ Subscription  {plan: free|premium, status: active|in_grace|on_hold|cancelled|exp
                access, renews_on only when it renews by itself; all null on the free plan with no subscription)
 SubscriptionPlan {id: premium, products: [StoreProduct]}
 StoreProduct  {key, period: month|year, play_product_id|null, app_store_product_id|null}
-DataExport    {id, status, download_url?, expires_at?}
 ```

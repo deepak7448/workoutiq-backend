@@ -44,6 +44,17 @@ daily caps, image sizes, client names) stay private.
 | `coach.price_per_mtok_in_inr`, `coach.price_per_mtok_out_inr` | 60 / 80 (**placeholders: set them from the provider's price list for `AI_MODEL`**) | 1–5000 | new (user request 2026-12-11) | rupees per million input / output tokens; each answer's cost (saved in `coach_usage_daily.cost_inr` and `coach_spend_monthly` at the prices of the day) counts against the budget |
 | `sandbox_purchase_accounts` | `[]` | user ids (lowercase, hyphens), at most `sandbox_purchase_accounts_max` 50, no repeats | new (user decision 2026-12-11) | on the live server (ENV=prod) only these accounts get Premium from a store test (sandbox) purchase, e.g. the App Review account; dev and staging: everyone. A bad saved value counts for no one. Server-only |
 | `coach_enabled`, `form_check_enabled`, `maintenance_message`, `min_app_version`, `client_names` | see DATA_MODEL §14 | rules in `CONFIG_RULES` | config since phase 1–3 | product |
+| `retention.audit_log_months` | 24 | 24–120 (the database refuses to delete a row younger than 2 years, migration `0017`) | new (DECISIONS D-9, user decision 2026-12-12) | how long staff actions stay in `audit_logs`; the nightly `purge_expired` deletes older rows. Server-only |
+| `retention.store_events_months` | 24 | 12–120 | new (D-9) | how long store webhook notifications (`subscription_events`) are kept. Server-only |
+| `retention.export_file_hours` | 24 | 1–24 (the bucket's 1-day `exports/` rule deletes the file anyway) | `24 h` in API.md §16 | how long a data export can be downloaded. Server-only |
+| `retention.export_row_days` | 30 | 7–365 | DATA_MODEL §16 | how long an export's row (its status) stays after that |
+| `retention.staging_upload_hours` | 24 | 1–24 (the bucket's 1-day `staging/` rule) | DATA_MODEL §16 | how long upload rows (any status) and their staging files stay after their 1-hour PUT window |
+| `retention.refresh_token_days` | 7 | 1–30 | DATA_MODEL §16 | how long an ended sign-in's row stays after its end |
+| `retention.email_code_days` | 1 | 1–30 | DATA_MODEL §16 | how long an expired sign-up / reset code's row stays |
+| `grievance_contact` | `null` (not set) | `{officer_name 1–80 chars, one line; email; privacy_notice_version 1–20 chars; breach_contact_email}`; once set it can be changed, not cleared | was `str \| null`, not editable (D-11 open) | DECISIONS D-11 (decided 2026-12-12): who answers privacy requests (public in `/v1/meta/app-config`, without the breach contact). **Production refuses to start while it is null**; set it first with `uv run python -m app.seed --set grievance_contact '{…}'` (checked like the admin's edit, audited as `system`) |
+
+The `retention` defaults are the user's (D-9, 2026-12-12); the ranges are proposals. Backups (14 days, weekly
+dumps 30), deleted storage versions (30 days) and app logs (30 days) are the host's settings (phase 11), not keys.
 
 The `coach` ranges are proposals (the ceilings bound what a misused admin session could spend: 100 answers a day,
 2,000 tokens each, ₹50,000 a month); the user set the three defaults (D-2). The coach settings are server-only:
@@ -149,6 +160,8 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `MAX_SIDE` | `app/services/video.py` | code | infrastructure: stored videos are at most 1920 px on the longer side (phone delivery, encode time) |
 | `PROBE_TIMEOUT_S` | `app/services/video.py` | code | security: ffprobe time limit (30 s) |
 | `ENCODE_TIMEOUT_S` | `app/services/video.py` | code | security: ffmpeg time limit (300 s); the video worker's job timeout (`VIDEO_JOB_TIMEOUT_S`) is above probe + encode |
+| `MAX_STDOUT_BYTES` | `app/services/video.py` | code | security: ffprobe / ffmpeg output cap (1 MB); more is `file_unreadable` and the process is killed |
+| `READ_BYTES` | `app/services/video.py` | code | infrastructure: the output is read 64 KB at a time |
 | `THREADS` | `app/services/video.py` | code | infrastructure: ffmpeg decode and encode threads (CPU cap) |
 | `ADDRESS_SPACE_BYTES` | `app/services/video.py` | code | security: ffmpeg memory cap via prlimit (1.5 GiB; measured: 4K needs ~580 MB RSS, 1 GiB of address space is too little) |
 | `EBML_TOP_LEVEL` | `app/services/video.py` | code | security: WebM top-level allow-list (EBML header, Segment; no Void) |
@@ -165,14 +178,19 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `MAX_GAP_BYTES` | `app/services/glb.py` | code | format constant: alignment padding (3) allowed in BIN and between bufferViews; a longer gap is hidden content |
 | `VersionPath` | `app/api/v1/admin_anatomy.py` | code | parsing bound: a model version number fits the int4 column |
 | `LAST_ACTIVE_EVERY` | `app/services/users.py` | code | infrastructure: write throttle for `last_active_at` |
-| `PHOTO_LINK_TTL_S` | `app/services/users.py` | code | security: presigned GET lifetime (ARCHITECTURE §11) |
+| `PHOTO_LINK_TTL_S` | `app/services/users.py` | code | security: presigned GET lifetime (ARCHITECTURE §11); data export links too |
+| `EXPORTS_PER_DAY` | `app/services/export.py` | code | rate limit bounding the work of an export (every row and photo of the person read and zipped): 3 started in any 24 h per person (429); a 409 or a replay doesn't count |
+| `LOST_EXPORT_HOURS` | `app/services/export.py` | code | infrastructure: a running export older than 1 h lost its job (a live one ends within 3 tries of 15 min plus 90 s of waits; a unit test checks it); the next request and the nightly sweep mark it `failed` (fix round 2, 2026-12-12: one threshold for both) |
+| `PURGE_BATCH` | `app/services/retention.py` | code | infrastructure: rows per retention statement (1000), so each transaction and lock stays short |
+| `PURGE_RETRY_AFTER` | `app/services/retention.py` | code | infrastructure: the nightly sweep re-runs only account purges requested over an hour ago (the queued job runs at once) |
+| `PURGES_PER_RUN` | `app/services/retention.py` | code | infrastructure: unfinished account purges re-run per night (100) |
 
 Rate limits written inline as `rate_limit(bucket, limit, window_s)` arguments are code (they protect the server,
 not a product choice). The guard test doesn't read call arguments, so every one is stated here: `catalogue`
 300/min (every catalogue router), `public` 300/min (`/v1/meta/*`), `me` 300/min, `reads` 300/min,
 `activity` / `heart_rate` / `imports` / `workouts` reads 300/min each, `sync` 120/min, `admin` 120/min,
-`photos` 20/h (upload starts, photos and avatar together), `purchases` 30/h (subscription verify one, restore one per
-distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks), `public` 300/min also on `/v1/subscriptions/plans`, `coach` 10/min (model answers; fixed replies have no per-minute limit, only `coach.fixed_replies_per_day`), `password_change` 5/min, and `sync_day`
+`photos` 20/h (upload starts, photos and avatar together), `exports` 3 per 24 h (`EXPORTS_PER_DAY`), `purchases` 30/h (subscription verify one, restore one per
+distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks), `public` 300/min also on `/v1/subscriptions/plans`, `coach` 10/min (model answers; fixed replies have no per-minute limit, only `coach.fixed_replies_per_day`), `password_change` 5/min, `account_delete` 5/min per person (`DELETE /v1/me`, a password check like password change), and `sync_day`
 (`limits.daily.workouts`, the configured cap). A new `rate_limit(...)` call adds its numbers to this list.
 
 ## Code constants elsewhere in `app/` (audited, not under the guard)
@@ -184,6 +202,10 @@ distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks)
 | `MAX_PURCHASE_TOKEN`, `MAX_SIGNED_TRANSACTION`, `MAX_RESTORE` | `app/schemas/subscriptions.py` | parsing bounds: a Play token is a few hundred characters, a StoreKit 2 JWS a few KB; 20 proofs a restore |
 | `TIMEOUT_S` | `app/clients/play_billing.py` | infrastructure: Google API and key fetch timeout (10 s) |
 | `RECONCILE_TIMEOUT_S` | `app/worker/main.py` | infrastructure: the hourly reconcile's arq timeout (600 s; 50 rows at ≤10 s each) |
+| `PURGE_TIMEOUT_S` | `app/worker/main.py` | infrastructure: the nightly `purge_expired` arq timeout (30 min); its batches commit one by one, so a cut run loses nothing |
+| `EXPORT_JOB_TIMEOUT_S` | `app/worker/main.py` | infrastructure: the export job's arq timeout (15 min); the build stops itself `CHECK_MARGIN_S` (20 s) earlier and marks the export `failed` |
+| `DELETE_BATCH` | `app/clients/storage.py` | protocol: S3 takes at most 1000 keys per DeleteObjects call |
+| `EXPORT_MAX_TRIES`, `RETRY_STEP_S`, `EMAIL_EXPIRES` | `app/worker/jobs/export.py` | infrastructure: an export job is tried 3 times (30 s, 60 s apart), then `failed`; its "ready" email is dropped after 24 h (no export file lives longer) |
 | `MAX_PHOTO_BYTES`, `MB` | `app/schemas/uploads.py` | hard ceiling (D-14); `uploads.photo_max_mb` lowers it |
 | `ADMIN_IMAGE_MAX_MB`, `ADMIN_IMAGE_MIN_PX`, `VIDEO_MAX_MB`, `VIDEO_MAX_S`, `GLB_MAX_MB` | `app/schemas/uploads.py` | the D-14 admin upload bounds (user decision 2026-12-11); the `uploads` setting moves only inside them |
 | `PASSWORD_MIN`, `PASSWORD_MAX` | `app/schemas/auth.py` | security; the minimum matches the app |
@@ -202,6 +224,7 @@ distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks)
 | `SEARCH_MIN_SIMILARITY`, `SIMILAR_EXERCISES` | `app/repositories/catalogue.py` | code (ask): search tuning and how many similar exercises are shown |
 | `EMAIL_MAX_TRIES`, `RETRY_DELAY_S` | `app/worker/main.py` | infrastructure (retries) |
 | `UPLOAD_MAX_TRIES`, `RETRY_STEP_S` | `app/worker/jobs/uploads.py` | infrastructure (upload check retries, then `upload_failed`) |
+| `UPLOAD_JOB_TIMEOUT_S`, `CHECK_MARGIN_S` | `app/worker/main.py` | infrastructure: the default worker's arq job timeout (300 s, arq's default spelled out); an upload check stops itself 20 s before its worker's job timeout and rejects the upload (`upload_failed`) |
 | `VIDEO_JOB_TIMEOUT_S` | `app/worker/main.py` | infrastructure: the video worker's arq job timeout (probe 30 s + encode 300 s + 60 s for storage = 390 s); the video worker runs one job at a time (`max_jobs = 1`) |
 | JWT lifetimes (`ACCESS_TOKEN_TTL_S`, `REFRESH_TOKEN_TTL_DAYS`) | env (`app/core/config.py`) | security, per deploy |
 

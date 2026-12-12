@@ -23,6 +23,7 @@ from tests.helpers import (
     verify_body,
     verify_email,
 )
+from tests.integration.test_account_deletion import shorten_pauses
 
 pytestmark = pytest.mark.integration
 
@@ -462,6 +463,30 @@ async def test_wrong_current_password_counts_toward_the_sign_in_pause(api: Api) 
     await clear_login_rate_limits(api)
 
     assert (await login(api.client, EMAIL)).status_code == 401
+
+
+async def test_a_password_change_while_sign_in_is_paused_is_429_and_doesnt_extend_it(api: Api) -> None:
+    """User decision 2026-12-12: the signed-in person is told to wait; the password isn't checked or
+    changed."""
+    tokens = (await sign_up(api, EMAIL))["tokens"]
+    for _ in range(10):
+        await clear_login_rate_limits(api)
+        await login(api.client, EMAIL, "wrong-password-here")
+    pauses = await shorten_pauses(api, 100)
+
+    response = await api.client.post(
+        "/api/v1/auth/password/change",
+        headers=bearer(tokens),
+        json={"current_password": PASSWORD, "new_password": "brand-new-password-1"},
+    )
+
+    assert response.status_code == 429
+    assert error_code(response) == "rate_limited"
+    assert 0 < response.json()["error"]["params"]["retry_after_s"] <= 100
+    assert [await api.app.state.redis.ttl(key) for key in pauses] <= [100] * len(pauses)
+    await api.app.state.redis.delete(*pauses)
+    await clear_login_rate_limits(api)
+    assert (await login(api.client, EMAIL)).status_code == 200  # the old password still works
 
 
 async def test_missing_or_bad_token_is_401(api: Api) -> None:

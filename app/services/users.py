@@ -77,7 +77,9 @@ class UsersService:
         return user
 
     async def me(self, user_id: uuid.UUID) -> Me:
-        user = await self.load(user_id)
+        return await self.me_of(await self.load(user_id))
+
+    async def me_of(self, user: User) -> Me:
         return Me(
             id=user.id,
             email=user.email,

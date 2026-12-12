@@ -1,0 +1,10 @@
+{#- Interim English copy (content-curator / D-5 copy). No link: the file is fetched in the app (API.md §16). -#}
+{% extends "base.html" %}
+{% set subject = "Your workoutIQ data export is ready" %}
+{% set preheader = "Download it from the app within " ~ hours ~ " hours." %}
+{% set footer_note = "If you didn't ask for this, change your password now." %}
+{% block heading %}Your data export is ready{% endblock %}
+{% block intro %}
+<p style="margin:0 0 16px 0;">The copy of your workoutIQ data you asked for is ready.</p>
+<p style="margin:0;">Open the app and go to Settings, then Export your data, to download it. It's kept for {{ hours }} hours. After that, ask for a new one.</p>
+{% endblock %}

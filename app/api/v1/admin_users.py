@@ -39,5 +39,6 @@ async def set_status(
 async def delete_user(
     user_id: uuid.UUID, body: UserDelete, people: AdminPeopleServiceDep, caller: CurrentUser
 ) -> None:
-    """The account's email typed again (422 `typed_email`). 409 `self` / `staff`. Data erasure: phase 10."""
+    """The account's email typed again (422 `typed_email`). 409 `self` / `staff`. Closes the account at once,
+    emails the person a notice and queues the purge that erases its data within minutes (API.md §16)."""
     await people.delete(caller, user_id, body.typed_email)

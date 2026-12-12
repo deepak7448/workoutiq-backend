@@ -32,7 +32,7 @@ from app.middleware.request_id import RequestIdMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
 from app.schemas.notifications import NotificationPrefs
 from app.services.coach.guard import CoachRules
-from app.services.meta import ConfigCache, ensure_config_defaults
+from app.services.meta import ConfigCache, ensure_config_defaults, require_grievance_contact
 from app.services.otp import CODE_TTL
 from app.services.progress import ProgressRules
 
@@ -63,6 +63,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         except (OSError, SQLAlchemyError) as exc:
             # Still serves: a missing row reads as its default, and the next start or `make seed` adds it.
             structlog.get_logger().warning("configuration_defaults_not_seeded", error_type=type(exc).__name__)
+        if settings.env == "prod":
+            # Like a placeholder secret, but the value lives in the configuration table (DECISIONS D-11).
+            async with app.state.sessionmaker() as session:
+                await require_grievance_contact(session, app.state.configuration)
         async with AsyncExitStack() as resources:
             # Private photos (presigned links only; nothing is uploaded through the API).
             app.state.storage = await resources.enter_async_context(s3_storage(settings))

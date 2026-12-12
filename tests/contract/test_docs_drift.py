@@ -138,6 +138,13 @@ DOCUMENTED_OBJECTS = {
     "StoreProduct": "\nStoreProduct ",
     "PurchaseProof": "`PurchaseProof ",
     "RestoreRequest": "`RestoreRequest ",
+    # Phase 10
+    "DataExport": "\nDataExport ",
+    "AccountDeletion": "\nAccountDeletion ",
+    "AccountDeletionRequest": "`AccountDeletionRequest ",
+    "Retention": "\nRetention ",
+    "GrievanceContact": "\nGrievanceContact ",
+    "PublicGrievanceContact": "\nPublicGrievanceContact ",
 }
 # Request bodies written in API.md as `Name {` blocks, one field per line: name → section.
 DOCUMENTED_REQUESTS = {
@@ -153,7 +160,8 @@ DOCUMENTED_REQUESTS = {
 
 def section(text: str, number: str) -> str:
     start = text.index(f"\n## {number}. ")
-    return text[start : text.index("\n## ", start + 1)]
+    end = text.find("\n## ", start + 1)
+    return text[start : end if end != -1 else None]  # the last section runs to the end
 
 
 def documented_routes(text: str) -> set[tuple[str, str]]:

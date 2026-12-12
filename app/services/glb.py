@@ -9,8 +9,9 @@ so it is parsed strictly instead and kept only if every check passes:
   anatomy models are untextured, and an image is one more decoder to attack);
 - extensions only from a short list of geometry and material ones that carry data, never code;
 - no script or executable markers in any key or string, read after JSON decoding (so `\u003c` can't hide one);
-- one buffer, the BIN chunk (at most 3 bytes of padding), and bufferViews inside it that leave no gap of 4
-  bytes or more: nothing in BIN that the model doesn't use;
+- the BIN chunk as the first buffer (at most 3 bytes of padding), other buffers only as data-less meshopt
+  fallbacks; every bufferView read by an accessor or a Draco primitive, and the views (and their meshopt
+  data) leave no gap of 4 bytes or more in BIN: nothing in BIN that the model doesn't use;
 - at most MAX_MESHES meshes.
 
 The mesh names are read the way the admin's parseGlbMeshNames and three.js name scene objects: each node
@@ -45,7 +46,6 @@ ALLOWED_EXTENSIONS = frozenset(
     {
         "KHR_draco_mesh_compression",
         "KHR_mesh_quantization",
-        "KHR_texture_transform",
         "EXT_meshopt_compression",
         # Blender's exporter writes these for ordinary materials.
         "KHR_materials_emissive_strength",
@@ -161,28 +161,84 @@ def whole_number(value: Any) -> int:
     return value
 
 
+def child(value: Any, key: str) -> Any:
+    return value.get(key) if isinstance(value, dict) else None
+
+
+def objects(value: Any) -> list[dict[str, Any]]:
+    """The objects in a JSON array (anything else is ignored here: a viewer refuses it)."""
+    return [item for item in value if isinstance(item, dict)] if isinstance(value, list) else []
+
+
+def is_meshopt_fallback(buffer: dict[str, Any]) -> bool:
+    """gltfpack's second buffer: no data of its own (`uri` is refused anywhere), only a byte length for the
+    views a viewer without meshopt would read."""
+    return bool(child(child(buffer, "extensions"), "EXT_meshopt_compression") == {"fallback": True})
+
+
+def span(item: dict[str, Any], buffer_length: int) -> tuple[int, int]:
+    """The bytes a bufferView (or its meshopt data) reads, inside a buffer of `buffer_length`."""
+    start, length = whole_number(item.get("byteOffset", 0)), whole_number(item.get("byteLength"))
+    if length == 0 or start + length > buffer_length:
+        raise unreadable()
+    return start, start + length
+
+
+def referenced_views(document: dict[str, Any]) -> set[int]:
+    """The bufferViews something reads: an accessor (or its sparse indices and values) or a Draco
+    primitive. A meshopt view is read through the accessors that use it."""
+    references = []
+    for accessor in objects(document.get("accessors")):
+        sparse = child(accessor, "sparse")
+        references += [
+            accessor.get("bufferView"),
+            child(child(sparse, "indices"), "bufferView"),
+            child(child(sparse, "values"), "bufferView"),
+        ]
+    for mesh in objects(document.get("meshes")):
+        for primitive in objects(mesh.get("primitives")):
+            draco = child(child(primitive, "extensions"), "KHR_draco_mesh_compression")
+            references.append(child(draco, "bufferView"))
+    return {reference for reference in references if type(reference) is int}
+
+
 def check_buffers(document: dict[str, Any], bin_length: int) -> None:
-    """One buffer, the BIN chunk; its bufferViews inside it and covering it but for padding."""
+    """The first buffer is the BIN chunk; any other is a meshopt fallback. Every bufferView is read by
+    something, and together they cover BIN but for padding: no bytes in BIN that the model doesn't use (an
+    unread view could hold a zip or an executable)."""
     buffers, views = document.get("buffers"), document.get("bufferViews", [])
-    if not isinstance(buffers, list) or len(buffers) != 1 or not isinstance(buffers[0], dict):
+    if not isinstance(buffers, list) or not buffers:
+        raise unreadable()
+    if not all(isinstance(buffer, dict) for buffer in buffers):
         raise unreadable()
     if not isinstance(views, list) or not all(isinstance(view, dict) for view in views):
         raise unreadable()
-    buffer_length = whole_number(buffers[0].get("byteLength"))
-    if not buffer_length <= bin_length <= buffer_length + MAX_GAP_BYTES:
+    if is_meshopt_fallback(buffers[0]) or not all(is_meshopt_fallback(buffer) for buffer in buffers[1:]):
+        raise unreadable()
+    lengths = [whole_number(buffer.get("byteLength")) for buffer in buffers]
+    if not lengths[0] <= bin_length <= lengths[0] + MAX_GAP_BYTES:
         raise hidden()
     spans = []
     for view in views:
-        start, length = whole_number(view.get("byteOffset", 0)), whole_number(view.get("byteLength"))
-        if whole_number(view.get("buffer")) != 0 or length == 0 or start + length > buffer_length:
+        buffer = whole_number(view.get("buffer"))
+        if buffer >= len(buffers):
             raise unreadable()
-        spans.append((start, start + length))
+        view_span = span(view, lengths[buffer])
+        if buffer == 0:
+            spans.append(view_span)
+        meshopt = child(child(view, "extensions"), "EXT_meshopt_compression")
+        if meshopt is not None:
+            if whole_number(child(meshopt, "buffer")) != 0:
+                raise unreadable()  # compressed data lives in BIN
+            spans.append(span(meshopt, lengths[0]))
     covered = 0
     for start, end in sorted(spans):
         if start - covered > MAX_GAP_BYTES:
             raise hidden()  # bytes no bufferView reads
         covered = max(covered, end)
-    if buffer_length - covered > MAX_GAP_BYTES:
+    if lengths[0] - covered > MAX_GAP_BYTES:
+        raise hidden()
+    if not set(range(len(views))) <= referenced_views(document):
         raise hidden()
 
 

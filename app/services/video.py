@@ -4,14 +4,17 @@ Before that:
 
 1. the size, then the real type sniffed from the bytes (libmagic): MP4 or WebM only;
 2. no hidden content: the container's top-level structure must be an allowed one and end exactly at the end
-   of the file (an appended file is refused), no script or executable markers in its padding boxes or its
-   metadata tags;
+   of the file (an appended file is refused), no script or executable markers in its padding boxes (its
+   metadata tags are never read: the re-encode drops them);
 3. ffprobe: only the listed codecs, a video stream, a duration, at most `max_seconds` long, at most 4K.
+   ffprobe fails on a stream whose decoder isn't listed (a subtitle track or cover art too), so such a file
+   comes back `file_unreadable`, not `file_type_not_allowed` (API.md §19).
 
 ffmpeg and ffprobe run as argument lists (never a shell), on a local temp file only, with the sniffed
 demuxer forced (so a playlist or concat file is never read as one), `-protocol_whitelist file`, a decoder
 allow-list, a pixel cap on every decoded frame, a time limit, `prlimit` caps on memory, CPU time and output
-size set before they start, no environment but PATH, and in their own process group, killed with the job.
+size set before they start, a cap on what they print, no environment but PATH, and in their own process
+group, killed with the job.
 """
 
 import asyncio
@@ -22,7 +25,7 @@ import signal
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import magic
 
@@ -46,6 +49,10 @@ STORED_TYPE = "video/mp4"
 MAX_PIXELS = 3840 * 2160
 MAX_SIDE = 1920
 PROBE_TIMEOUT_S = 30
+# ffprobe prints a few hundred bytes for the fields read; more means something odd (and a huge print would
+# all sit in the worker's memory).
+MAX_STDOUT_BYTES = 1024 * 1024
+READ_BYTES = 64 * 1024
 ENCODE_TIMEOUT_S = 300
 THREADS = 2
 # Measured: a 4K clip re-encodes in 580 MB RSS with 2 threads; 1 GiB of address space is too little.
@@ -129,6 +136,18 @@ def check_webm_end(data: bytes) -> None:
 CONTAINER_ENDS = {"video/mp4": check_mp4_end, "video/webm": check_webm_end}
 
 
+async def output_of(process: asyncio.subprocess.Process) -> bytes:
+    """Its stdout once it has exited; more than MAX_STDOUT_BYTES is unreadable (the caller kills it)."""
+    stream = cast(asyncio.StreamReader, process.stdout)
+    output = bytearray()
+    while chunk := await stream.read(READ_BYTES):
+        output += chunk
+        if len(output) > MAX_STDOUT_BYTES:
+            raise unreadable()
+    await process.wait()
+    return bytes(output)
+
+
 async def run(args: list[str], timeout_s: int, max_output_bytes: int, cwd: Path) -> bytes:
     """Runs ffmpeg or ffprobe under prlimit; returns its stdout. Fails as `file_unreadable`, or
     `file_too_large` when the output passes `max_output_bytes`. However the call ends (a time-out, the job
@@ -151,14 +170,16 @@ async def run(args: list[str], timeout_s: int, max_output_bytes: int, cwd: Path)
         stderr=asyncio.subprocess.DEVNULL,
     )
     try:
-        stdout, _ = await asyncio.wait_for(process.communicate(), timeout_s)
+        stdout = await asyncio.wait_for(output_of(process), timeout_s)
     except TimeoutError:
         raise unreadable() from None
     finally:
         if process.returncode is None:
             with contextlib.suppress(ProcessLookupError):  # it may have ended just now
                 os.killpg(process.pid, signal.SIGKILL)
-            await process.wait()
+            # communicate, not wait: asyncio's wait also waits for stdout to close, which a stopped read
+            # leaves open (what's left is at most a pipe's buffer).
+            await process.communicate()
     if process.returncode == -signal.SIGXFSZ:
         raise FileRefused(ErrorCode.FILE_TOO_LARGE)
     if process.returncode != 0:
@@ -168,9 +189,8 @@ async def run(args: list[str], timeout_s: int, max_output_bytes: int, cwd: Path)
 
 async def probe(source: Path, demuxer: list[str]) -> dict[str, Any]:
     args = ["ffprobe", "-v", "error", "-protocol_whitelist", "file", "-codec_whitelist", DECODERS, *demuxer]
-    # Only the fields the checks read.
-    entries = "format=duration:format_tags:stream=codec_type,codec_name,width,height"
-    entries += ":stream_disposition=attached_pic:stream_tags"
+    # Only the fields the checks read (no tags: one can be any size).
+    entries = "format=duration:stream=codec_type,codec_name,width,height:stream_disposition=attached_pic"
     args += ["-print_format", "json", "-show_entries", entries, source.name]
     out = await run(args, PROBE_TIMEOUT_S, ADDRESS_SPACE_BYTES, source.parent)
     try:
@@ -181,12 +201,9 @@ async def probe(source: Path, demuxer: list[str]) -> dict[str, Any]:
 
 
 def checked_stream(found: dict[str, Any], max_seconds: int) -> dict[str, Any]:
-    """The video stream to keep, after the codec, length, size and metadata checks. A file without a
+    """The video stream to keep, after the codec, length and size checks. A file without a
     duration (a WebM recorded live) is unreadable: the length limit needs one."""
     streams = found.get("streams") or []
-    tags = [found.get("format", {}).get("tags") or {}, *(stream.get("tags") or {} for stream in streams)]
-    if any(has_marker(str(value).encode()) for tag_set in tags for value in tag_set.values()):
-        raise hidden()
     media = [stream for stream in streams if stream.get("codec_type") in ("video", "audio")]
     if any(stream.get("codec_name") not in ALLOWED_CODECS for stream in media):
         raise FileRefused(ErrorCode.FILE_TYPE_NOT_ALLOWED)

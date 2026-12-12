@@ -1,0 +1,9 @@
+{% extends "base.txt" %}
+{% set footer_note = "If you didn't ask for this, change your password now." %}
+{% block content %}
+Your data export is ready
+
+The copy of your workoutIQ data you asked for is ready.
+
+Open the app and go to Settings, then Export your data, to download it. It's kept for {{ hours }} hours. After that, ask for a new one.
+{% endblock %}

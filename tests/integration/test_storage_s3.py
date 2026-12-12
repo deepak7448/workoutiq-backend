@@ -1,8 +1,10 @@
 """The photo flow against a real S3 API: a local MinIO (`make minio`), never a cloud account. Skipped when
 TEST_S3_ENDPOINT_URL is unset."""
 
+import asyncio
 import io
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -77,3 +79,50 @@ async def test_staging_files_expire_after_a_day(minio: S3Storage) -> None:
     (rule,) = found["Rules"]
     assert rule["Filter"]["Prefix"] == "staging/"
     assert (rule["Status"], rule["Expiration"]["Days"]) == ("Enabled", 1)
+
+
+async def test_a_large_file_goes_up_in_parts(minio: S3Storage, tmp_path: Path) -> None:
+    """`write_file` (data exports): over boto's 8 MB multipart threshold, with the fixed headers."""
+    export = tmp_path / "export.zip"
+    export.write_bytes(b"PK" + b"0" * (9 * 1024 * 1024))
+
+    await minio.write_file("exports/s3-test/e1.zip", export, "application/zip")
+    head = await minio.client.head_object(Bucket=minio.bucket, Key="exports/s3-test/e1.zip")
+    await minio.delete("exports/s3-test/e1.zip")
+
+    assert head["ContentLength"] == export.stat().st_size
+    assert (head["ContentType"], head["ContentDisposition"]) == (
+        "application/zip",
+        'inline; filename="file.zip"',
+    )
+
+
+async def test_a_prefix_is_emptied_past_one_page_and_nothing_else_goes(minio: S3Storage) -> None:
+    """A person's folder with more than S3's 1000 keys a page (and a delete call), next to `u10/`, which
+    shares the `u1` start but not the folder."""
+    limit = asyncio.Semaphore(50)
+
+    async def put(key: str) -> None:
+        async with limit:
+            await minio.write(key, b"x", "image/webp")
+
+    await asyncio.gather(*(put(f"users/s3-u1/photos/{number}.webp") for number in range(1205)))
+    await put("users/s3-u10/keep.webp")
+
+    await minio.delete_prefix("users/s3-u1/")
+
+    assert await minio.size_of("users/s3-u1/photos/3.webp") is None
+    assert await minio.size_of("users/s3-u1/photos/1204.webp") is None
+    assert await minio.size_of("users/s3-u10/keep.webp") == 1
+    await minio.delete("users/s3-u10/keep.webp")
+
+
+async def test_more_than_1000_keys_are_deleted_in_one_call(minio: S3Storage) -> None:
+    keys = [f"staging/s3-many-{number}" for number in range(1001)]
+    for key in (keys[0], keys[-1]):
+        await minio.write(key, b"x", "image/jpeg")
+
+    await minio.delete(*keys)  # S3 refuses a single request with more than 1000
+
+    assert await minio.size_of(keys[0]) is None
+    assert await minio.size_of(keys[-1]) is None

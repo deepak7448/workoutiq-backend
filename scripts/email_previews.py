@@ -13,6 +13,8 @@ SAMPLES: dict[Template, dict[str, str]] = {
     "reset_password": {"code": SAMPLE_CODE},
     "new_sign_in": {"client_name": "the app", "signed_in_at": "2026-12-10T14:05+00:00"},
     "account_exists": {},
+    "export_ready": {"hours": "24"},
+    "account_deleted": {"support_email": "privacy@example.com"},
 }
 
 

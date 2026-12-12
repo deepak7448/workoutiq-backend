@@ -43,6 +43,20 @@ async def current(
     return (row[0], row[1]) if row else None
 
 
+async def renewing_store(session: AsyncSession, user_id: uuid.UUID) -> str | None:
+    """The store of a subscription that will bill again (it renews and hasn't ended), if any."""
+    query = (
+        select(Subscription.store)
+        .where(
+            Subscription.user_id == user_id,
+            Subscription.auto_renews,
+            Subscription.status.in_(("active", "in_grace", "on_hold")),
+        )
+        .limit(1)
+    )
+    return await session.scalar(query)
+
+
 async def active_products(session: AsyncSession) -> list[SubscriptionProduct]:
     query = select(SubscriptionProduct).where(SubscriptionProduct.active).order_by(SubscriptionProduct.key)
     return list(await session.scalars(query))

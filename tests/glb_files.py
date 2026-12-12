@@ -22,13 +22,18 @@ def glb(document: dict[str, Any], binary: bytes | None = b"\0" * 8, extra_chunks
     return b"glTF" + struct.pack("<II", 2, 12 + len(body)) + body
 
 
+def accessor(view: int) -> dict[str, Any]:
+    return {"bufferView": view, "componentType": 5126, "count": 1, "type": "SCALAR"}
+
+
 def model_document(names: list[str], **extra: Any) -> dict[str, Any]:
     """Nodes named after `names`, each with its own mesh (how exporters name the scene's objects), and one
-    bufferView reading the whole 8-byte BIN chunk."""
+    bufferView, read by an accessor, holding the whole 8-byte BIN chunk."""
     return {
         "asset": {"version": "2.0"},
         "buffers": [{"byteLength": 8}],
         "bufferViews": [{"buffer": 0, "byteLength": 8}],
+        "accessors": [accessor(0)],
         "meshes": [{"primitives": []} for _ in names],
         "nodes": [{"name": name, "mesh": index} for index, name in enumerate(names)],
         **extra,

@@ -37,6 +37,7 @@ def text_and_html(mime: email.message.EmailMessage) -> tuple[str, str]:
             "signed in on the app at 10 Dec 2026, 08:30 UTC",
         ),
         ("account_exists", {}, "Your workoutIQ account", "already has a workoutIQ account"),
+        ("export_ready", {"hours": "24"}, "Your workoutIQ data export is ready", "kept for 24 hours"),
     ],
 )
 async def test_each_email_arrives_as_text_and_html(

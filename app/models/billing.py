@@ -79,6 +79,7 @@ class SubscriptionEvent(UuidPk, Base):
     __tablename__ = "subscription_events"
     __table_args__ = (
         Index("ix_subscription_events_store_ref", "store", "ref"),
+        Index("ix_subscription_events_received_at", "received_at"),  # the retention sweep
         one_of("store", *STORES),
         max_length("event_id", 128),
         max_length("event_type", 64),

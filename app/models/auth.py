@@ -87,7 +87,10 @@ class RefreshToken(UuidPk, Base):
     client, replaces the row and so signs the other device out (ARCHITECTURE §6.2)."""
 
     __tablename__ = "refresh_tokens"
-    __table_args__ = (CheckConstraint("client IN ('mobile', 'admin')", name="client"),)
+    __table_args__ = (
+        CheckConstraint("client IN ('mobile', 'admin')", name="client"),
+        Index("ix_refresh_tokens_expires_at", "expires_at"),  # the retention sweep
+    )
 
     # Unique on the user alone, across clients; (user_id, client) would allow one phone + one admin session.
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk(), unique=True)
@@ -112,6 +115,7 @@ class EmailCode(UuidPk, Base):
     __table_args__ = (
         CheckConstraint("purpose IN ('verify_email', 'reset_password')", name="purpose"),
         Index("ix_email_codes_user_id_purpose_created_at", "user_id", "purpose", "created_at"),
+        Index("ix_email_codes_expires_at", "expires_at"),  # the retention sweep
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk())

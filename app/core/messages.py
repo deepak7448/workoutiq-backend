@@ -162,7 +162,7 @@ FIELD_TEXT: dict[FieldError, str] = {
     FieldError.PASSWORD_TOO_SHORT: "Use at least {min} characters.",
     FieldError.PASSWORD_TOO_LONG: "Use at most {max} characters.",
     FieldError.PASSWORD_COMMON: "This password is too common. Choose another one.",
-    FieldError.PASSWORD_WRONG: "That's not your current password.",
+    FieldError.PASSWORD_WRONG: "That password didn't work. Check it, then try again.",
     FieldError.AGE_UNDER_18: "You must be {min} or older to use workoutIQ.",
     FieldError.ALREADY_USED: "This is already used. Choose another one.",
     FieldError.MESH_NOT_IN_MANIFEST: "{mesh} isn't in this model version.",

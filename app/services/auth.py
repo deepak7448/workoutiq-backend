@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clients.email import EmailClient, EmailMessage
 from app.clients.storage import Storage
 from app.core.config import Settings
-from app.core.errors import AppError, field_error
+from app.core.errors import AppError, field_error, rate_limited
 from app.core.logging import email_key
 from app.core.messages import ErrorCode, FieldError
 from app.core.permissions import Role
@@ -173,7 +173,7 @@ class AuthService:
         stored_hash = user.password_hash if user and user.password_hash else DUMMY_PASSWORD_HASH
         # Always run Argon2, so an unknown email takes as long as a wrong password.
         password_ok = await verify_password(stored_hash, password)
-        paused = await self.redis.exists(f"login_pause:{ip}:{key}", f"login_pause:{key}")
+        paused = await self.pause_left(email, ip)
         if user is None or not password_ok or paused or user.status == "deleted":
             await self.count_failure(email, ip)
             raise AppError(ErrorCode.INVALID_CREDENTIALS)
@@ -407,15 +407,36 @@ class AuthService:
         """This device stays signed in with a new pair; the old family is blocked, so a stolen copy of the
         old tokens stops working too."""
         user = caller.user
-        if not user.password_hash or not await verify_password(user.password_hash, current_password):
-            # Counts like a failed sign-in, so a stolen session can't guess the password here instead.
-            await self.count_failure(user.email, ip)
-            raise field_error("current_password", FieldError.PASSWORD_WRONG)
+        await self.check_own_password(user, current_password, ip, "current_password")
         user.password_hash = await hash_password(new_password)
         await self.audit_self(user, "password.change")
         new_tokens, _ = await self.start_session(user, client)
         await self.block_families({caller.family_id}, REVOKED)
         return new_tokens
+
+    async def check_own_password(self, user: User, password: str | None, ip: str, field: str) -> None:
+        """A signed-in person confirming it is them (password change, account deletion). A wrong one counts
+        like a failed sign-in. While sign-in is paused for this email the password isn't checked at all: 429
+        until the pause ends (user decision 2026-12-12), so a stolen session can't guess it here instead, and
+        the right one doesn't extend the pause."""
+        if password is None:
+            raise field_error(field, FieldError.FIELD_REQUIRED)
+        wait_s = await self.pause_left(user.email, ip)
+        if wait_s:
+            raise rate_limited(wait_s)
+        if not user.password_hash or not await verify_password(user.password_hash, password):
+            await self.count_failure(user.email, ip)
+            raise field_error(field, FieldError.PASSWORD_WRONG)
+
+    async def pause_left(self, email: str, ip: str) -> int:
+        """Seconds until sign-in for this email (from this network, or from any) is allowed again; 0 if it
+        isn't paused."""
+        key = self.email_key(email)
+        async with self.redis.pipeline(transaction=False) as pipe:
+            pipe.ttl(f"login_pause:{ip}:{key}")
+            pipe.ttl(f"login_pause:{key}")
+            left: list[int] = await pipe.execute()
+        return max(0, *left)  # -2: no pause
 
     # --- helpers ---
 

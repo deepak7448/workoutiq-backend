@@ -273,7 +273,7 @@ class MediaUpload(UuidPk, Timestamps, Base):
             "purpose", "exercise_image", "exercise_video", "anatomy_glb", "progress_photo", "profile_photo"
         ),
         one_of("status", "awaiting_upload", "pending", "ready", "rejected", "expired"),
-        Index("ix_media_uploads_status_expires_at", "status", "expires_at"),
+        Index("ix_media_uploads_expires_at", "expires_at"),  # the retention sweep (any status)
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)

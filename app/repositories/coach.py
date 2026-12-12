@@ -116,6 +116,11 @@ async def delete_conversation(session: AsyncSession, user_id: uuid.UUID, convers
     )
 
 
+async def delete_conversations(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Every conversation of the person; their messages go with them (FK cascade)."""
+    await session.execute(delete(CoachConversation).where(CoachConversation.user_id == user_id))
+
+
 async def add_message(session: AsyncSession, **values: Any) -> None:
     await session.execute(insert(CoachMessage).values(**values))
 

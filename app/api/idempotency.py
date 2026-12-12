@@ -30,6 +30,7 @@ from redis.exceptions import LockError
 
 from app.core.errors import AppError, rate_limited
 from app.core.messages import ErrorCode
+from app.core.redis_keys import delete_matching
 
 log = structlog.get_logger()
 
@@ -73,10 +74,8 @@ async def forget(redis: Redis, user_id: uuid.UUID, client_uuid: uuid.UUID) -> No
 
 
 async def forget_all(redis: Redis, user_id: uuid.UUID) -> None:
-    """Every remembered hash of the person (C4 now; account deletion in phase 10)."""
-    keys = [key async for key in redis.scan_iter(match=f"idem:{user_id}:*", count=500)]
-    if keys:
-        await redis.delete(*keys)
+    """Every remembered hash of the person (C4)."""
+    await delete_matching(redis, f"idem:{user_id}:*")
 
 
 async def apply_once(

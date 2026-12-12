@@ -339,3 +339,8 @@ class CoachService:
         """Any plan. 204 also when already gone."""
         await repo.delete_conversation(self.session, user_id, conversation_id)
         await self.session.commit()
+
+    async def delete_all(self, user_id: uuid.UUID) -> None:
+        """`DELETE /v1/me/coach-chats`. An answer streaming meanwhile is then not kept, as with one chat."""
+        await repo.delete_conversations(self.session, user_id)
+        await self.session.commit()

@@ -21,7 +21,7 @@ class ConfigKey(StrEnum):
     FORM_CHECK_ENABLED = "form_check_enabled"
     MAINTENANCE_MESSAGE = "maintenance_message"
     MIN_APP_VERSION = "min_app_version"
-    GRIEVANCE_CONTACT = "grievance_contact"
+    GRIEVANCE_CONTACT = "grievance_contact"  # who answers privacy requests (DECISIONS D-11)
     CATALOG_VERSION = "catalog_version"  # bumped by the seed whenever the catalogue changes (ETags follow it)
     CLIENT_NAMES = "client_names"
     LIMITS = "limits"
@@ -31,6 +31,7 @@ class ConfigKey(StrEnum):
     COACH = "coach"  # the AI coach's cost limits (DECISIONS D-2)
     # On the live server (ENV=prod), the accounts whose store sandbox purchases give Premium (2026-12-11).
     SANDBOX_PURCHASE_ACCOUNTS = "sandbox_purchase_accounts"
+    RETENTION = "retention"  # how long the nightly purge keeps what it removes (DECISIONS D-9)
 
 
 class Configuration(Base):

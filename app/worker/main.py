@@ -1,6 +1,7 @@
 """arq workers (ARCHITECTURE §10), one process each:
 - `uv run arq app.worker.main.WorkerSettings`: the default queue (progress rebuilds, photo, image and 3D
-  model checks) and the hourly `reconcile_subscriptions`;
+  model checks, data exports, account purges), the hourly `reconcile_subscriptions` and the nightly
+  `purge_expired`;
 - `uv run arq app.worker.main.EmailWorkerSettings`: emails on their own queue, so a code never waits behind a
   backlog of other jobs;
 - `uv run arq app.worker.main.VideoWorkerSettings`: video checks on their own queue, one at a time, so an
@@ -14,7 +15,7 @@ from typing import Any, ClassVar
 import structlog
 from arq.connections import RedisSettings
 from arq.cron import cron
-from arq.worker import Retry
+from arq.worker import Retry, func
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.clients.app_store import app_store_client
@@ -37,7 +38,9 @@ from app.services.meta import ConfigCache
 from app.services.progress import ProgressRules
 from app.services.uploads import VIDEO_QUEUE
 from app.services.video import ENCODE_TIMEOUT_S, PROBE_TIMEOUT_S
+from app.worker.jobs.export import build_data_export
 from app.worker.jobs.progress import refresh_progress_records
+from app.worker.jobs.purge import purge_account, purge_expired
 from app.worker.jobs.subscriptions import reconcile_subscriptions
 from app.worker.jobs.uploads import process_upload
 
@@ -101,6 +104,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     # Staff uploads are kept only while the uploader still has the permission (the API's matrix, same file).
     ctx["rbac"] = parse_matrix(read_seed_json(settings.seed_data_dir, "admin_demo.json"))
     ctx["upload_time_limit_s"] = UPLOAD_JOB_TIMEOUT_S - CHECK_MARGIN_S
+    ctx["export_time_limit_s"] = EXPORT_JOB_TIMEOUT_S - CHECK_MARGIN_S
 
 
 async def video_startup(ctx: dict[str, Any]) -> None:
@@ -116,22 +120,36 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 # arq reads only a settings class's own attributes (`__dict__`), not inherited ones, so each class spells out
 # everything; a subclass would silently fall back to arq's defaults (Redis on localhost, DB 0).
 RECONCILE_TIMEOUT_S = 600
+# Batches commit one by one, so a run cut short by its timeout loses nothing: the next night goes on.
+PURGE_TIMEOUT_S = 1800
 UPLOAD_JOB_TIMEOUT_S = 300  # arq's default, spelled out: the upload check's limit is taken from it
 # A video check probes and re-encodes (each with its own time limit, services/video.py), plus a minute to
 # read the upload and store the result; arq's default 300 s would cut it.
 VIDEO_JOB_TIMEOUT_S = PROBE_TIMEOUT_S + ENCODE_TIMEOUT_S + 60
-# An upload check stops itself this long before arq's job timeout, leaving time to reject the upload (a job
-# arq times out would leave it pending; a cancel is kept for the worker stopping, which arq re-runs).
+# An export reads every row and photo of the person (up to `uploads.max_photos_total` photos) and writes the
+# zip: minutes for the largest account.
+EXPORT_JOB_TIMEOUT_S = 900
+# An upload check or export stops itself this long before arq's job timeout, leaving time to mark it rejected
+# or failed (a job arq times out would leave it pending or running; a cancel is kept for the worker stopping,
+# which arq re-runs).
 CHECK_MARGIN_S = 20
 REDIS_SETTINGS = RedisSettings.from_dsn(get_settings().redis_url)
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [refresh_progress_records, process_upload]
-    # Hourly, at a minute other cron users rarely pick.
-    # A run asks Apple about at most RECHECK_BATCH (50) rows at up to 10 s each, so it ends well within 10 min
-    # (arq's default 5 min could cut a slow run short).
-    cron_jobs: ClassVar[list[Any]] = [cron(reconcile_subscriptions, minute=17, timeout=RECONCILE_TIMEOUT_S)]
+    functions: ClassVar[list[Any]] = [
+        refresh_progress_records,
+        process_upload,
+        func(build_data_export, timeout=EXPORT_JOB_TIMEOUT_S),
+        purge_account,
+    ]
+    cron_jobs: ClassVar[list[Any]] = [
+        # Hourly, at a minute other cron users rarely pick. A run asks Apple about at most RECHECK_BATCH (50)
+        # rows at up to 10 s each, so it ends well within 10 min (arq's default 5 min could cut it short).
+        cron(reconcile_subscriptions, minute=17, timeout=RECONCILE_TIMEOUT_S),
+        # Nightly, 03:11 in India (21:41 UTC), when hardly anyone trains.
+        cron(purge_expired, hour=21, minute=41, timeout=PURGE_TIMEOUT_S),
+    ]
     job_timeout = UPLOAD_JOB_TIMEOUT_S
     on_startup = startup
     on_shutdown = shutdown

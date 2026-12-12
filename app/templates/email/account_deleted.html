@@ -1,0 +1,15 @@
+{#- Interim English copy (content-curator / D-5 copy). Sent when the account closes (user decision 2026-12-12):
+    no data of the person's, only where to write if it wasn't them (the grievance contact's email). -#}
+{% extends "base.html" %}
+{% set subject = "Your workoutIQ account was deleted" %}
+{% set preheader = "Your account is closed and its data is being erased." %}
+{% set footer_note = "If you deleted it yourself, there's nothing more to do." %}
+{% block heading %}Your account was deleted{% endblock %}
+{% block intro %}
+<p style="margin:0 0 16px 0;">Your workoutIQ account has been deleted. Signing in no longer works, and the data it held is being erased from our servers.</p>
+{% if support_email %}
+<p style="margin:0;">If you didn't ask for this, write to {{ support_email }} straight away.</p>
+{% else %}
+<p style="margin:0;">If you didn't ask for this, contact workoutIQ support straight away.</p>
+{% endif %}
+{% endblock %}

@@ -21,6 +21,7 @@ from app.core.security import same_secret
 from app.schemas.catalogue import KEY_MAX_LENGTH, KEY_PATTERN
 from app.schemas.routines import CLIENT_ID_PATTERN
 from app.services import rate_limit as limits
+from app.services.account_deletion import AccountDeletionService
 from app.services.activity import ActivityService
 from app.services.admin.content import AdminContentService
 from app.services.admin.media import AdminMediaService
@@ -30,6 +31,7 @@ from app.services.anatomy_versions import AnatomyVersionsService
 from app.services.auth import AuthService, Caller
 from app.services.catalogue import CatalogueService
 from app.services.coach.service import CoachService
+from app.services.export import ExportService
 from app.services.heart_rate import HeartRateService
 from app.services.imports import ImportsService
 from app.services.measurements import MeasurementsService
@@ -177,12 +179,28 @@ def get_subscriptions_service(db: Db, request: Request, meta: MetaServiceDep) ->
 AuthServiceDep = Annotated[AuthService, Depends(get_auth_service)]
 
 
+def get_export_service(db: Db, storage: StorageDep, request: Request, meta: MetaServiceDep) -> ExportService:
+    # app.state.redis is an ArqRedis: the job queue too.
+    return ExportService(db, storage, request.app.state.redis, meta)
+
+
+def get_account_deletion_service(db: Db, auth: AuthServiceDep, request: Request) -> AccountDeletionService:
+    return AccountDeletionService(db, auth, request.app.state.redis)
+
+
+ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]
+AccountDeletionServiceDep = Annotated[AccountDeletionService, Depends(get_account_deletion_service)]
+
+
 def get_admin_overview_service(db: Db, meta: MetaServiceDep) -> AdminOverviewService:
     return AdminOverviewService(db, meta)
 
 
-def get_admin_people_service(db: Db, meta: MetaServiceDep, auth: AuthServiceDep) -> AdminPeopleService:
-    return AdminPeopleService(db, meta, auth)
+def get_admin_people_service(
+    db: Db, meta: MetaServiceDep, auth: AuthServiceDep, request: Request
+) -> AdminPeopleService:
+    # app.state.redis is an ArqRedis: the job queue too.
+    return AdminPeopleService(db, meta, auth, request.app.state.redis)
 
 
 def get_admin_content_service(db: Db) -> AdminContentService:

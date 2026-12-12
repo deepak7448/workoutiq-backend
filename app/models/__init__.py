@@ -12,6 +12,7 @@ from app.models import (
     imports,
     notifications,
     nutrition,
+    privacy,
     programs,
     workouts,
 )
@@ -28,6 +29,7 @@ __all__ = [
     "imports",
     "notifications",
     "nutrition",
+    "privacy",
     "programs",
     "workouts",
 ]

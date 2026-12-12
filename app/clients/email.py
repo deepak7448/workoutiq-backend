@@ -17,7 +17,9 @@ from arq.connections import ArqRedis
 
 from app.core.config import Settings
 
-Template = Literal["verify_email", "reset_password", "account_exists", "new_sign_in"]
+Template = Literal[
+    "verify_email", "reset_password", "account_exists", "new_sign_in", "export_ready", "account_deleted"
+]
 
 
 @dataclass(frozen=True)

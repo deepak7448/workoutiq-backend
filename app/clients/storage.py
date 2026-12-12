@@ -6,6 +6,8 @@ Files never pass through the API: the phone PUTs to a presigned link and later r
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from itertools import batched
+from pathlib import Path
 from typing import Any, Protocol
 
 import aioboto3
@@ -14,6 +16,14 @@ from botocore.exceptions import ClientError
 
 from app.core.config import Settings
 
+# S3's limit on keys per DeleteObjects call.
+DELETE_BATCH = 1000
+
+
+class DeleteFailed(Exception):
+    """Some objects of a delete were refused (S3 answers 200 and lists them under `Errors`). Carries the
+    count only: a key names a person's folder."""
+
 
 class Storage(Protocol):
     async def presign_put(self, key: str, content_type: str, size: int, expires_s: int) -> str: ...
@@ -21,7 +31,9 @@ class Storage(Protocol):
     async def size_of(self, key: str) -> int | None: ...
     async def read(self, key: str) -> bytes: ...
     async def write(self, key: str, data: bytes, content_type: str) -> None: ...
+    async def write_file(self, key: str, path: Path, content_type: str) -> None: ...
     async def delete(self, *keys: str) -> None: ...
+    async def delete_prefix(self, prefix: str) -> None: ...
 
 
 def safe_disposition(content_type: str) -> str:
@@ -76,11 +88,27 @@ class S3Storage:
             ContentDisposition=safe_disposition(content_type),
         )
 
+    async def write_file(self, key: str, path: Path, content_type: str) -> None:
+        """A large file (a data export) from disk, in parts, so it is never all in memory."""
+        extra = {"ContentType": content_type, "ContentDisposition": safe_disposition(content_type)}
+        await self.client.upload_file(str(path), self.bucket, key, ExtraArgs=extra)
+
     async def delete(self, *keys: str) -> None:
-        """Missing objects are fine: deleting twice is the same as once."""
-        if keys:
-            objects = [{"Key": key} for key in keys]
-            await self.client.delete_objects(Bucket=self.bucket, Delete={"Objects": objects, "Quiet": True})
+        """Missing objects are fine: deleting twice is the same as once. Raises DeleteFailed when S3 refused
+        any of them."""
+        for batch in batched(keys, DELETE_BATCH):
+            objects = [{"Key": key} for key in batch]
+            response = await self.client.delete_objects(
+                Bucket=self.bucket, Delete={"Objects": objects, "Quiet": True}
+            )
+            if response.get("Errors"):
+                raise DeleteFailed(len(response["Errors"]))
+
+    async def delete_prefix(self, prefix: str) -> None:
+        """Every object under `prefix` (a person's folder), a page (up to 1000, S3's limit) at a time."""
+        pages = self.client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix)
+        async for page in pages:
+            await self.delete(*(item["Key"] for item in page.get("Contents", [])))
 
 
 # One per process: a session caches botocore's service models, so building a client again (each app start,

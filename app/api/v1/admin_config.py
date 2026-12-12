@@ -18,4 +18,4 @@ async def set_config(
     key: ConfigKey, body: ConfigUpdate, meta: MetaServiceDep, caller: CurrentUser
 ) -> AdminConfig:
     """Saves one key's whole value; the next request in this process uses it, other processes within 60 s."""
-    return await meta.set_config(caller.user, caller.role, key, body.value)
+    return await meta.set_config(caller.user.id, caller.role, key, body.value)

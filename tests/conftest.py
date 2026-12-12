@@ -45,10 +45,14 @@ CLEAN_PHASE_1 = (
             "anatomy_models",
         )
     ),
+    # The table refuses TRUNCATE (migration 0018); the owner can lift that for the test reset only.
+    "ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_no_truncate",
     "TRUNCATE audit_logs",
+    "ALTER TABLE audit_logs ENABLE TRIGGER audit_logs_no_truncate",
     "TRUNCATE coach_spend_monthly",  # no owner, so deleting users leaves it
     "TRUNCATE subscription_events",  # notifications about purchases no account verified have no owner either
     "TRUNCATE user_reports",  # a reporter's deletion keeps the report
+    "TRUNCATE deletion_log",  # no owner: it outlives the account on purpose (restores re-apply it)
     "DELETE FROM configuration WHERE key <> 'catalog_version'",
     "DELETE FROM users",
 )

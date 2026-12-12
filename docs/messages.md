@@ -66,7 +66,7 @@ filled from the error's `params`.
 | `password_too_short` | Use at least {min} characters. |
 | `password_too_long` | Use at most {max} characters. |
 | `password_common` | This password is too common. Choose another one. |
-| `password_wrong` | That's not your current password. |
+| `password_wrong` | That password didn't work. Check it, then try again. |
 | `age_under_18` | You must be {min} or older to use workoutIQ. |
 | `already_used` | This is already used. Choose another one. |
 | `mesh_not_in_manifest` | {mesh} isn't in this model version. |

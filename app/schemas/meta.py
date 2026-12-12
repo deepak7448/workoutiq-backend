@@ -24,6 +24,8 @@ from pydantic_core import PydanticCustomError
 from app.core.errors import invalid_field
 from app.core.messages import FieldError
 from app.models.configuration import ConfigKey as ConfigKey  # the admin route types its path with it
+from app.schemas.auth import Email
+from app.schemas.me import FullName
 from app.schemas.progress import ProgressRange
 from app.schemas.uploads import (
     ADMIN_IMAGE_MAX_MB,
@@ -113,6 +115,31 @@ def upload_limit(value: int, info: ValidationInfo) -> int:
 
 def coach_limit(value: int, info: ValidationInfo) -> int:
     return in_range(value, info, "coach")
+
+
+def retention_period(value: int, info: ValidationInfo) -> int:
+    return in_range(value, info, "retention")
+
+
+# Zero-width spaces and joiners and the direction marks: invisible, so they could hide or split a word. Not in
+# the maintenance pattern, which the admin mirrors and a Hindi message may need (the joiners shape conjuncts).
+INVISIBLE = re.compile("[\u200b-\u200f]")
+
+
+def one_plain_line(value: str, info: ValidationInfo) -> str:
+    """No line breaks, none of the hidden characters a maintenance message refuses and no invisible ones:
+    the phone shows it as one line of the privacy screen."""
+    forbidden = rules_of(info)["maintenance_message_forbidden_pattern"]
+    if "\n" in value or regex.search(forbidden, value) or INVISIBLE.search(value):
+        raise invalid_field(FieldError.FIELD_INVALID)
+    return value
+
+
+def plain_name(value: str) -> str:
+    """A person's name only: no markup and no link, which a screen or an email could turn into one."""
+    if "<" in value or ">" in value or "://" in value:
+        raise invalid_field(FieldError.FIELD_INVALID)
+    return value
 
 
 def no_repeats(values: list[str]) -> list[str]:
@@ -237,6 +264,48 @@ class CoachLimits(BaseModel):
     price_per_mtok_out_inr: CoachLimit
 
 
+RetentionPeriod = Annotated[int, AfterValidator(retention_period)]
+
+
+class Retention(BaseModel):
+    """`retention` (server-only; DECISIONS D-9, decided 2026-12-12): how long the nightly `purge_expired`
+    keeps what it removes. Backups and app logs are the host's (phase 11), not here."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Staff actions. Months, as the database's own floor is "2 years" (migration 0017's trigger refuses to
+    # delete a younger row), so a longer setting is allowed and a shorter one can't exist.
+    audit_log_months: RetentionPeriod
+    store_events_months: RetentionPeriod  # store webhook notifications
+    export_file_hours: RetentionPeriod  # a data export's file and its links (the bucket keeps exports 1 day)
+    export_row_days: RetentionPeriod  # the export's row (its status) after that
+    staging_upload_hours: RetentionPeriod  # upload rows and staging files (the bucket keeps staging 1 day)
+    refresh_token_days: RetentionPeriod  # after the sign-in ended
+    email_code_days: RetentionPeriod  # after the code expired
+
+
+class GrievanceContact(BaseModel):
+    """`grievance_contact` (DECISIONS D-11, decided 2026-12-12): who answers privacy requests, shown on the
+    phone's privacy screen, and the breach-response contact (server and admin only). Empty until the admin
+    sets it; production refuses to start while it is."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    officer_name: Annotated[FullName, AfterValidator(one_plain_line), AfterValidator(plain_name)]
+    email: Email
+    # The notice the phone shows; consents record the one accepted. Plain ASCII, so nothing can hide in it.
+    privacy_notice_version: Annotated[str, Field(pattern=r"^[A-Za-z0-9._-]{1,20}$")]
+    breach_contact_email: Email
+
+
+class PublicGrievanceContact(BaseModel):
+    """The part the phone shows."""
+
+    officer_name: str
+    email: str
+    privacy_notice_version: str
+
+
 # The upload schema's bounds, which a range may not pass (the database CHECKs hold the same numbers).
 UPLOAD_CEILINGS = {
     "max_kg": MAX_KG,
@@ -278,7 +347,7 @@ class AppConfig(BaseModel):
     form_check_enabled: bool
     maintenance_message: str
     min_app_version: str
-    grievance_contact: str | None
+    grievance_contact: PublicGrievanceContact | None  # null: not set yet (production won't start then)
     limits: PublicLimits
     plans: Plans  # so the phone can show "3 of 3" and lock the Premium ranges
     uploads: PublicUploads
@@ -305,7 +374,7 @@ CONFIG_TYPES: dict[ConfigKey, Any] = {
     ConfigKey.FORM_CHECK_ENABLED: bool,
     ConfigKey.MAINTENANCE_MESSAGE: Annotated[str, AfterValidator(maintenance_message)],
     ConfigKey.MIN_APP_VERSION: Annotated[str, AfterValidator(version)],
-    ConfigKey.GRIEVANCE_CONTACT: str | None,  # still open (DECISIONS D-11)
+    ConfigKey.GRIEVANCE_CONTACT: GrievanceContact | None,
     ConfigKey.CATALOG_VERSION: int,
     ConfigKey.CLIENT_NAMES: ClientNames,
     ConfigKey.LIMITS: Limits,
@@ -314,6 +383,7 @@ CONFIG_TYPES: dict[ConfigKey, Any] = {
     ConfigKey.UPLOADS: Uploads,
     ConfigKey.COACH: CoachLimits,
     ConfigKey.SANDBOX_PURCHASE_ACCOUNTS: SandboxAccounts,
+    ConfigKey.RETENTION: Retention,
 }
 # Each key's default, as JSON: seeded as its row (services/meta.py ensure_config_defaults) and used when a row
 # is missing or invalid. The defaults must pass CONFIG_RULES (checked at startup).
@@ -370,6 +440,16 @@ CONFIG_DEFAULTS: dict[ConfigKey, JsonValue] = {
     # Empty: on the live server no store test purchase gives Premium until the admin lists the account
     # (the App Review account, testers).
     ConfigKey.SANDBOX_PURCHASE_ACCOUNTS: [],
+    # DECISIONS D-9 (user, 2026-12-12) and DATA_MODEL §16.
+    ConfigKey.RETENTION: {
+        "audit_log_months": 24,
+        "store_events_months": 24,
+        "export_file_hours": 24,
+        "export_row_days": 30,
+        "staging_upload_hours": 24,
+        "refresh_token_days": 7,
+        "email_code_days": 1,
+    },
 }
 # What the admin may choose, checked by the server and shown to the admin's form.
 CONFIG_RULES: Rules = {
@@ -427,10 +507,20 @@ CONFIG_RULES: Rules = {
             "price_per_mtok_in_inr": {"min": 1, "max": 5000},
             "price_per_mtok_out_inr": {"min": 1, "max": 5000},
         },
+        # The audit log can't go under the database's 2-year floor; the bucket's lifecycle rules delete
+        # exports and staging files after a day whatever is set here, so those stop at 24 h.
+        "retention": {
+            "audit_log_months": {"min": 24, "max": 120},
+            "store_events_months": {"min": 12, "max": 120},
+            "export_file_hours": {"min": 1, "max": 24},
+            "export_row_days": {"min": 7, "max": 365},
+            "staging_upload_hours": {"min": 1, "max": 24},
+            "refresh_token_days": {"min": 1, "max": 30},
+            "email_code_days": {"min": 1, "max": 30},
+        },
     },
 }
-# What PATCH /v1/admin/config/{key} may change: catalog_version is the seed's; grievance_contact waits for
-# D-11.
+# What PATCH /v1/admin/config/{key} may change: catalog_version is the seed's.
 EDITABLE_KEYS = frozenset(
     {
         ConfigKey.COACH_ENABLED,
@@ -444,6 +534,8 @@ EDITABLE_KEYS = frozenset(
         ConfigKey.UPLOADS,
         ConfigKey.COACH,
         ConfigKey.SANDBOX_PURCHASE_ACCOUNTS,
+        ConfigKey.GRIEVANCE_CONTACT,
+        ConfigKey.RETENTION,
     }
 )
 
@@ -468,6 +560,8 @@ class ConfigValues(BaseModel):
     uploads: Uploads
     coach: CoachLimits
     sandbox_purchase_accounts: list[str]
+    grievance_contact: GrievanceContact | None
+    retention: Retention
 
 
 class Range(BaseModel):

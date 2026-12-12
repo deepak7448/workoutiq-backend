@@ -34,6 +34,12 @@ def ts_fields(file: Path, name: str) -> set[str]:
     return set(re.findall(r"(\w+)\??:", top_level))
 
 
+PHASE_10_GAP = pytest.mark.xfail(
+    strict=True,
+    reason="DRIFT: the admin's types lack the phase 10 keys `retention` and `grievance_contact` "
+    "(DECISIONS D-9, D-11; admin-web-engineer, brief in pending.md)",
+)
+
 # (admin type file, type name, where its object is in the GET body)
 SHAPES = [
     (TYPES_TS, "AdminConfig", ()),
@@ -49,9 +55,16 @@ SHAPES = [
     (DATA_TS, "LimitRanges", ("limits_ranges",)),
     (DATA_TS, "Range", ("limits_ranges", "workout", "max_kg")),
 ]
+PHASE_10_GAPS = {"ConfigValues", "LimitRanges"}
 
 
-@pytest.mark.parametrize(("file", "name", "path"), SHAPES, ids=[shape[1] for shape in SHAPES])
+@pytest.mark.parametrize(
+    ("file", "name", "path"),
+    [
+        pytest.param(*shape, id=shape[1], marks=[PHASE_10_GAP] if shape[1] in PHASE_10_GAPS else [])
+        for shape in SHAPES
+    ],
+)
 async def test_admin_config_types_match_the_server(
     api: Api, file: Path, name: str, path: tuple[str, ...]
 ) -> None:

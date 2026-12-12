@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import Any
 
+from arq.connections import ArqRedis
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +20,7 @@ from app.schemas import admin as out
 from app.schemas.reports import NewReport
 from app.services import audit
 from app.services import rate_limit as limits
+from app.services.account_deletion import close_account, finish_closing
 from app.services.auth import AuthService, Caller
 from app.services.meta import MetaService
 
@@ -46,10 +48,11 @@ def admin_user(row: Any, workouts: int) -> out.AdminUser:
 
 
 class AdminPeopleService:
-    def __init__(self, session: AsyncSession, meta: MetaService, auth: AuthService) -> None:
+    def __init__(self, session: AsyncSession, meta: MetaService, auth: AuthService, queue: ArqRedis) -> None:
         self.session = session
         self.meta = meta
         self.auth = auth
+        self.queue = queue
 
     # --- users ---
 
@@ -94,17 +97,16 @@ class AdminPeopleService:
         return await self.user(user_id)
 
     async def delete(self, caller: Caller, user_id: uuid.UUID, typed_email: str) -> None:
-        """Closes an app user's account now: sign-in ends and the account leaves every list. Erasing its
-        data is the account deletion job (phase 10). Staff accounts are never deleted here."""
+        """Closes an app user's account now (sign-in ends, the account leaves every list) and queues the same
+        purge as the person's own deletion. Staff accounts are never deleted here."""
         target = await self.target_user(caller, user_id)
         if target.staff_role is not None:
             raise conflict("staff")
         if typed_email.strip().casefold() != target.email.casefold():
             raise field_error("typed_email", FieldError.FIELD_INVALID)
-        target.status = "deleted"
-        target.deleted_at = datetime.now(UTC)
+        await close_account(self.session, target)
         await self.audit(caller, "user.delete", "user", str(target.id))
-        await self.auth.end_session(target)  # commits
+        await finish_closing(self.auth, self.queue, target)
 
     async def target_user(self, caller: Caller, user_id: uuid.UUID) -> User:
         """The target, locked with the caller. The caller is checked again under the lock: two admins

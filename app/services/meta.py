@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.core.errors import AppError, field_error, fields_of
 from app.core.messages import ErrorCode, FieldError
-from app.models.auth import User
 from app.models.configuration import ConfigKey
 from app.repositories import configuration
 from app.schemas.meta import (
@@ -30,11 +29,14 @@ from app.schemas.meta import (
     ClientNames,
     CoachLimits,
     ConfigValues,
+    GrievanceContact,
     ImageSizes,
     Limits,
     Plans,
+    PublicGrievanceContact,
     PublicLimits,
     PublicUploads,
+    Retention,
     Rules,
     Uploads,
     check_rules,
@@ -154,12 +156,16 @@ class MetaService:
 
     async def app_config(self) -> AppConfig:
         values = await self.cache.get(self.session)
+        contact: GrievanceContact | None = values[ConfigKey.GRIEVANCE_CONTACT]
+        public_contact = (
+            PublicGrievanceContact.model_validate(contact, from_attributes=True) if contact else None
+        )
         return AppConfig(
             coach_enabled=values[ConfigKey.COACH_ENABLED],
             form_check_enabled=values[ConfigKey.FORM_CHECK_ENABLED],
             maintenance_message=values[ConfigKey.MAINTENANCE_MESSAGE],
             min_app_version=values[ConfigKey.MIN_APP_VERSION],
-            grievance_contact=values[ConfigKey.GRIEVANCE_CONTACT],
+            grievance_contact=public_contact,
             limits=PublicLimits(workout=values[ConfigKey.LIMITS].workout),
             plans=values[ConfigKey.PLANS],
             uploads=PublicUploads(
@@ -206,6 +212,14 @@ class MetaService:
         accounts: list[str] = (await self.cache.get(self.session))[ConfigKey.SANDBOX_PURCHASE_ACCOUNTS]
         return [uuid.UUID(account) for account in accounts]
 
+    async def retention(self) -> Retention:
+        retention: Retention = (await self.cache.get(self.session))[ConfigKey.RETENTION]
+        return retention
+
+    async def grievance_contact(self) -> GrievanceContact | None:
+        contact: GrievanceContact | None = (await self.cache.get(self.session))[ConfigKey.GRIEVANCE_CONTACT]
+        return contact
+
     async def client_names(self) -> ClientNames:
         names: ClientNames = (await self.cache.get(self.session))[ConfigKey.CLIENT_NAMES]
         return names
@@ -227,9 +241,15 @@ class MetaService:
             sandbox_purchase_accounts_max=rules["sandbox_purchase_accounts_max"],
         )
 
-    async def set_config(self, admin: User, role: str, key: ConfigKey, value: Any) -> AdminConfig:
+    async def set_config(
+        self, actor_id: uuid.UUID | None, role: str, key: ConfigKey, value: Any
+    ) -> AdminConfig:
+        """An admin's edit, or the `python -m app.seed --set` command (`actor_id` None, role `system`)."""
         if key not in EDITABLE_KEYS:
             raise field_error("key", FieldError.FIELD_INVALID)
+        if key == ConfigKey.GRIEVANCE_CONTACT and value is None:
+            # Production won't start without it, so once set it can be changed but not cleared.
+            raise field_error("value", FieldError.FIELD_REQUIRED)
         adapter: TypeAdapter[Any] = TypeAdapter(CONFIG_TYPES[key])
         try:
             # Strict: the admin sends JSON of the right types ("1" is not a number, "yes" not a bool).
@@ -239,16 +259,31 @@ class MetaService:
         new = adapter.dump_python(typed, mode="json")
         saved = await configuration.saved_for_update(self.session, key)
         old = self.cache.defaults[key] if saved is None else saved
-        await configuration.save(self.session, key, new, admin.id)
-        # Settings, not personal data, so both values go in the audit.
+        await configuration.save(self.session, key, new, actor_id)
         await audit.record(
             self.session,
-            actor_user_id=admin.id,
+            actor_user_id=actor_id,
             actor_role=role,
             action="config.set",
             target_type="configuration",
             target_id=key,
-            details={"old": old, "new": new},
+            details=audit_details(key, old, new),
         )
         await self.session.commit()
         return await self.admin_config()
+
+
+def audit_details(key: ConfigKey, old: Any, new: Any) -> dict[str, Any]:
+    """Settings aren't personal data, so both values go in the audit, except the grievance contact's: it
+    names a person and their email, and the audit log is kept 2 years, so only the changed field names."""
+    if key != ConfigKey.GRIEVANCE_CONTACT:
+        return {"old": old, "new": new}
+    before = old or {}
+    return {"changed": sorted(name for name in new if before.get(name) != new[name])}
+
+
+async def require_grievance_contact(session: AsyncSession, cache: ConfigCache) -> None:
+    """Production start: the privacy screen must name who answers privacy requests (DPDP, DECISIONS D-11).
+    Set it with `python -m app.seed --set grievance_contact '{…}'` before the first start."""
+    if await MetaService(session, cache).grievance_contact() is None:
+        raise RuntimeError("grievance_contact is not set; ENV=prod needs it (python -m app.seed --set)")

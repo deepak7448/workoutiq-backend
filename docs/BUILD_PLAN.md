@@ -25,8 +25,8 @@ your decisions: [DECISIONS.md](DECISIONS.md).
 | 6 | AI coach (**DONE** 2026-12-11: reviews + fix rounds 1–3, admin Coach limits; D-2 decided: Groq via LangChain; tested with FakeAI, the live answer waits for the user's key) | D-2 (decided) | 2 days |
 | 7 | Notifications (**DONE** 2026-12-11: D-3 = A, preferences only; reviews + fix round 1) | D-3 (decided) | 0.5 day |
 | 8 | Subscriptions (**DONE on fake stores** 2026-12-11: D-4 = A, Play + App Store; reviews + fix rounds 1–3, sandbox allow-list, purchases tied to accounts, admin "Test purchase accounts" card; **open:** one sandbox purchase + restore on each store, waits for the user's store accounts) | D-4 (decided), store accounts | 2–2.5 days |
-| 9 | Admin API | D-14 | 3–4 days |
-| 10 | Export, delete, DPDP | D-9, D-11 | 1–1.5 days |
+| 9 | Admin API (**DONE, backend only** 2026-12-11: D-14 decided; reviews + fix rounds 1–2 (parts 1–2) and 1–2 (parts 3–4); migrations 0013–0016; `make check` 2050 passed; **open:** the admin suite in http mode, deferred by the user with the admin ↔ API integration, see pending.md) | D-14 (decided) | 3–4 days |
+| 10 | Export, delete, DPDP (**DONE** 2026-12-12: D-9 and D-11 decided; reviews + fix rounds 1–2, security PASS; migrations 0017–0019; `make check` 2151 passed, 98%; **open for Phase 11:** DB role split for the audit log, bucket lifecycle rules, 1-year log archive, restore drill) | D-9, D-11 (decided) | 1–1.5 days |
 | 11 | Hardening, deploy, CI/CD, backups | D-1, D-13 | 2–3 days |
 | | **Total** | | **about 19–23 working days** |
 
@@ -811,6 +811,22 @@ row present, audit row present; retention cron removes expired tokens/codes/stag
 an active subscription warns that the store subscription must be cancelled in the store.
 
 **Done when.** `make check`, `uv run pytest -k "export or deletion or retention" -v`.
+
+**Status 2026-12-12: BUILT, reviews pending.** The user decided D-9 (the proposals; `retention` config key; inactive
+accounts never deleted) and D-11 (`grievance_contact` object, production refuses to start while it is empty;
+`python -m app.seed --set`). Migration `0017_privacy` (the plan's `0012`): `data_exports`, `deletion_log`, one index
+per retention sweep, an audit trigger that allows DELETE only of rows older than 2 years, and the `retention` key.
+Verified on a scratch DB: round-trip -1 OK, `alembic check` clean, layer check OK, `-k "export or deletion or
+retention"` 32 passed, `make check` 2080 passed + 73 strict xfails (new: admin types and admin_demo.json
+`retention`, owners admin-web-engineer / content-curator), 98%. EXPLAIN on 200k–300k rows: every sweep batch
+uses its index, 3–12 ms per 1000 rows. Not built: the orphan heart-rate summary sweep (phase 11) and the bucket
+lifecycle rules (phase 11).
+
+**Fix round 1 (2026-12-12):** security H1/M1–M3/L1/L2/L5/L6, review S1–S4 and N1–N11, contract items, and the
+user's decisions (staff notes erased, `account_deleted` notice email, `DELETE /v1/me/coach-chats`, the export's own
+format `workoutiq-server-export`, logs 30 days + 1 year archive). Migration `0018_audit_no_truncate`. Verified on a
+scratch DB: round-trip -1 OK, `alembic check` clean, layers OK, `make check` 2139 passed, 5 skipped (MinIO; the
+5 S3 tests pass against a local MinIO), 76 xfailed, 98%.
 
 **Unlocks.** Flutter: Settings → Data export can include the server copy; Delete account calls `DELETE /v1/me`;
 the privacy policy screen shows the DPDP notice and grievance contact from `/v1/meta/app-config` (pending.md #18,

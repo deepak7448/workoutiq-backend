@@ -134,15 +134,7 @@ def test_the_mock_refuses_what_the_server_refuses(reason: str) -> None:
     assert f"key: '{key}'" in ASSETS_MOCK.read_text()
 
 
-NOT_SYNCED = drift(
-    "admin",
-    "src/data/copy_admin.json predates fitzone-design's (20:55, 2026-12-11): run `npm run sync`",
-)
-
-
-@pytest.mark.parametrize(
-    "copy_file", [DESIGN_COPY, pytest.param(ADMIN_COPY, marks=NOT_SYNCED)], ids=["design", "admin"]
-)
+@pytest.mark.parametrize("copy_file", [DESIGN_COPY, ADMIN_COPY], ids=["design", "admin"])
 def test_every_anatomy_conflict_reason_has_admin_copy(copy_file: Path) -> None:
     copy = json.loads(copy_file.read_text())["conflict"]
 
@@ -219,7 +211,7 @@ NO_FILE_COPY = drift(
 
 @pytest.mark.parametrize(
     "copy_file",
-    [pytest.param(DESIGN_COPY, marks=NO_FILE_COPY), pytest.param(ADMIN_COPY, marks=NOT_SYNCED)],
+    [pytest.param(DESIGN_COPY, marks=NO_FILE_COPY), pytest.param(ADMIN_COPY, marks=NO_FILE_COPY)],
     ids=["design", "admin"],
 )
 def test_every_upload_refusal_and_mesh_problem_has_admin_copy(copy_file: Path) -> None:

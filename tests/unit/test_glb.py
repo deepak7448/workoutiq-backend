@@ -9,7 +9,7 @@ import pytest
 from app.core.messages import ErrorCode
 from app.services.file_checks import FileRefused
 from app.services.glb import MAX_JSON_BYTES, MAX_MESHES, glb_mesh_names
-from tests.glb_files import BIN_CHUNK, JSON_CHUNK, chunk, glb, model_document, model_glb
+from tests.glb_files import BIN_CHUNK, JSON_CHUNK, accessor, chunk, glb, model_document, model_glb
 
 pytestmark = pytest.mark.unit
 
@@ -102,14 +102,17 @@ def test_no_uri_anywhere(uri: str) -> None:
 
 
 def test_only_listed_extensions() -> None:
-    allowed = model_document(NAMES, extensionsUsed=["KHR_draco_mesh_compression", "KHR_texture_transform"])
+    allowed = model_document(NAMES, extensionsUsed=["KHR_draco_mesh_compression", "KHR_mesh_quantization"])
     declared = model_document(NAMES, extensionsUsed=["KHR_audio"])
+    # Textures are refused, so their transform is too.
+    texture_transform = model_document(NAMES, extensionsUsed=["KHR_texture_transform"])
     required = model_document(NAMES, extensionsRequired=["EXT_unknown"])
     undeclared = model_document(NAMES)
     undeclared["nodes"][0]["extensions"] = {"MSFT_lod": {}}
 
     assert glb_mesh_names(glb(allowed)) == NAMES
     assert refused(glb(declared)) == ErrorCode.FILE_TYPE_NOT_ALLOWED
+    assert refused(glb(texture_transform)) == ErrorCode.FILE_TYPE_NOT_ALLOWED
     assert refused(glb(required)) == ErrorCode.FILE_TYPE_NOT_ALLOWED
     assert refused(glb(undeclared)) == ErrorCode.FILE_TYPE_NOT_ALLOWED
 
@@ -192,17 +195,108 @@ def test_bin_holds_only_what_the_buffer_views_read() -> None:
         NAMES,
         buffers=[{"byteLength": 16}],
         bufferViews=[{"buffer": 0, "byteLength": 4}, {"buffer": 0, "byteOffset": 12, "byteLength": 4}],
+        accessors=[accessor(0), accessor(1)],
     )
     padded = model_document(
         NAMES,
         buffers=[{"byteLength": 15}],
         bufferViews=[{"buffer": 0, "byteLength": 5}, {"buffer": 0, "byteOffset": 8, "byteLength": 7}],
+        accessors=[accessor(0), accessor(1)],
     )
 
     assert refused(glb(appended, b"\0" * 8 + payload)) == ErrorCode.FILE_HAS_HIDDEN_CONTENT
     assert refused(glb(model_document(NAMES), b"\0" * 8 + payload)) == ErrorCode.FILE_HAS_HIDDEN_CONTENT
     assert refused(glb(gap, b"\0" * 16)) == ErrorCode.FILE_HAS_HIDDEN_CONTENT
     assert glb_mesh_names(glb(padded, b"\0" * 15)) == NAMES  # gaps under 4 bytes are alignment
+
+
+GEOMETRY = b"\0" * 8
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b"PK\x03\x04" + b"\0" * 60,  # a zip: with the GLB a working GLB/zip polyglot
+        b"\x7fELF\x02\x01\x01" + b"\0" * 57,
+        b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*",
+    ],
+    ids=["zip", "elf", "eicar"],
+)
+def test_every_buffer_view_must_be_read_by_something(payload: bytes) -> None:
+    """A view nothing reads covers BIN for the gap check, but its bytes can be anything."""
+    payload += b"\0" * (-len(payload) % 4)
+    orphan = model_document(
+        NAMES,
+        buffers=[{"byteLength": 8 + len(payload)}],
+        bufferViews=[
+            {"buffer": 0, "byteLength": 8},
+            {"buffer": 0, "byteOffset": 8, "byteLength": len(payload)},
+        ],
+    )
+    sparse = dict(orphan, accessors=[accessor(0), {**accessor(0), "sparse": {"values": {"bufferView": 1}}}])
+
+    assert refused(glb(orphan, GEOMETRY + payload)) == ErrorCode.FILE_HAS_HIDDEN_CONTENT
+    assert glb_mesh_names(glb(sparse, GEOMETRY + payload)) == NAMES  # read: the viewer decodes it as data
+
+
+def test_a_draco_model_passes() -> None:
+    """Draco's compressed data is read by the primitive's extension; its accessors have no bufferView."""
+    draco = model_document(["a"], extensionsUsed=["KHR_draco_mesh_compression"])
+    draco["accessors"] = [{"componentType": 5126, "count": 3, "type": "VEC3"}]
+    draco["meshes"][0]["primitives"] = [
+        {
+            "attributes": {"POSITION": 0},
+            "extensions": {"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"POSITION": 0}}},
+        }
+    ]
+
+    assert glb_mesh_names(glb(draco)) == ["a"]
+
+
+def meshopt_document(**view_extension: int) -> dict[str, object]:
+    """gltfpack's layout: the views sit on a data-less fallback buffer, their compressed data in BIN."""
+    return model_document(
+        ["a"],
+        extensionsUsed=["EXT_meshopt_compression"],
+        extensionsRequired=["EXT_meshopt_compression"],
+        buffers=[
+            {"byteLength": 8},
+            {"byteLength": 96, "extensions": {"EXT_meshopt_compression": {"fallback": True}}},
+        ],
+        bufferViews=[
+            {
+                "buffer": 1,
+                "byteLength": 96,
+                "extensions": {
+                    "EXT_meshopt_compression": {
+                        "buffer": 0,
+                        "byteLength": 8,
+                        "byteStride": 12,
+                        "count": 8,
+                        "mode": "ATTRIBUTES",
+                        **view_extension,
+                    }
+                },
+            }
+        ],
+    )
+
+
+def test_a_meshopt_model_passes_and_its_views_are_checked_like_any_other() -> None:
+    good = meshopt_document()
+    orphan = meshopt_document()
+    orphan["accessors"] = []
+    data_buffer = meshopt_document()
+    data_buffer["buffers"][1]["extensions"]["EXT_meshopt_compression"] = {"fallback": False}  # type: ignore[index]
+
+    assert glb_mesh_names(glb(good)) == ["a"]
+    assert refused(glb(orphan)) == ErrorCode.FILE_HAS_HIDDEN_CONTENT
+    assert refused(glb(data_buffer)) == ErrorCode.FILE_UNREADABLE  # a second buffer must be a fallback
+    assert refused(glb(meshopt_document(buffer=1))) == ErrorCode.FILE_UNREADABLE  # its data is in BIN
+    assert refused(glb(meshopt_document(byteLength=12))) == ErrorCode.FILE_UNREADABLE  # past BIN's end
+    assert refused(glb(meshopt_document(byteLength=4), b"\0" * 4 + b"PK\x03\x04")) == (
+        ErrorCode.FILE_HAS_HIDDEN_CONTENT  # what the compressed data doesn't cover
+    )
 
 
 @pytest.mark.parametrize(

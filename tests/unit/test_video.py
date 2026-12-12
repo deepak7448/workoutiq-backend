@@ -117,10 +117,22 @@ async def test_a_truncated_file_is_unreadable(tmp_path: Path) -> None:
     assert await refused(mp4[: len(mp4) // 2]) == ErrorCode.FILE_UNREADABLE
 
 
-async def test_markers_in_the_tags_are_refused(tmp_path: Path) -> None:
+async def test_tags_are_never_read_and_never_kept(tmp_path: Path) -> None:
+    """A tag can be any size, so ffprobe isn't asked for them; the re-encode drops them."""
     tagged = clip(tmp_path, "in.mp4", 1, "-metadata", "artist=<script>alert(1)</script>")
 
-    assert await refused(tagged) == ErrorCode.FILE_HAS_HIDDEN_CONTENT
+    kept = await clean_video(tagged, MAX_BYTES, 60)
+
+    assert b"<script>" not in kept.data
+    assert "artist" not in tags_of(kept.data, tmp_path)["format"].get("tags", {})  # type: ignore[attr-defined]
+
+
+async def test_a_process_printing_too_much_is_stopped(tmp_path: Path) -> None:
+    async with asyncio.timeout(5):  # the call must end at once, not run until its time limit
+        with pytest.raises(FileRefused) as caught:
+            await video.run(["cat", "/dev/zero"], 30, 10**6, tmp_path)
+
+    assert caught.value.reason == ErrorCode.FILE_UNREADABLE
 
 
 async def test_a_concat_playlist_is_never_read_as_one(tmp_path: Path) -> None:

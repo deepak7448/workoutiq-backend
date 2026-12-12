@@ -14,6 +14,8 @@ PREHEADERS = {
     "reset_password": "Use this code to set a new password. It expires in 10 minutes.",
     "new_sign_in": "Your account was signed in on another device.",
     "account_exists": "This email already has a workoutIQ account.",
+    "export_ready": "Download it from the app within 24 hours.",
+    "account_deleted": "Your account is closed and its data is being erased.",
 }
 
 

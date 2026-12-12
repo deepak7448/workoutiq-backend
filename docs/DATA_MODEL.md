@@ -79,7 +79,8 @@ UNIQUE (provider, subject); index (user_id).
 | revoked_at | ts NULL | logout, reset, theft, suspension |
 | created_at | ts | the sign-in |
 | last_used_at | ts | last refresh |
-No `updated_at`. Built by the phase 1 migration `0001` (edited in place before any deploy).
+No `updated_at`. Built by the phase 1 migration `0001` (edited in place before any deploy). Index (expires_at)
+(`0017`): the nightly purge deletes rows `retention.refresh_token_days` after it.
 
 ### `email_codes` (the OTP codes; rules in ARCHITECTURE §6.1 "OTP codes")
 | Column | Type | Notes |
@@ -91,7 +92,8 @@ No `updated_at`. Built by the phase 1 migration `0001` (edited in place before a
 | attempts | int2 DEFAULT 0 | max 5; claimed before each compare, then the code is dead |
 | used_at | ts NULL | set when used, and when a newer code for the same user + purpose is sent |
 | created_at | ts | no `updated_at` |
-Index (user_id, purpose, created_at): verify reads the newest code.
+Index (user_id, purpose, created_at): verify reads the newest code. Index (expires_at) (`0017`): the nightly
+purge deletes rows `retention.email_code_days` after it.
 
 ### `profiles` §22 (1 : 1 with users; `user_id` is the primary key)
 | Column | Type | Notes |
@@ -245,7 +247,8 @@ CHECK exactly one of (exercise_media_id, anatomy_model_id) is set. UNIQUE (exerc
 | reason | text NULL | why it was rejected, an `ErrorCode` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `upload_failed`); was `failure_key`, whose `errors.` prefix `0007` strips |
 | result | jsonb NULL | checks done (type, size, pixels, length, mesh names, duplicates) |
 | expires_at | ts | 1 h for `awaiting_upload` |
-Index (status, expires_at).
+Index (expires_at): the nightly purge deletes rows of any status `retention.staging_upload_hours` after it, with
+their staging files (`0017`; replaced the unused (status, expires_at)).
 
 ### `anatomy_bodies` — version counter per body (so a number is never reused, admin `ModelState.last_version`)
 `body text PRIMARY KEY CHECK (body IN ('male','female'))`, `last_version int4 NOT NULL`. No uuid (two rows).
@@ -697,6 +700,7 @@ verify finishing after a revocation arrived applies it), `event_type text(64)` (
 `received_at`, `processed_at ts NULL` (set when the row was updated from it), `payload jsonb`: only the store's
 type numbers or Apple's subtype (`{"notification_type": 3}`, `{"subtype": "AUTO_RENEW_DISABLED"}`), never a token,
 transaction id or personal field (`ref` holds the same hash / id as the subscription row). No `created_at` / `updated_at` (append-only).
+Index (received_at) (`0017`): the nightly purge deletes rows older than `retention.store_events_months`.
 
 ---
 
@@ -715,9 +719,13 @@ transaction id or personal field (`ref` holds the same hash / id as the subscrip
 | created_at | ts | (no updated_at) |
 Index (created_at, id) for the admin Audit list (keyset, newest first; `0013`). No index on (target_type,
 target_id) or actor_user_id yet: nothing filters by them; they come with the first screen or job that does.
-Append-only in the database: a `BEFORE UPDATE OR DELETE` trigger raises (`0015`), whatever the role. The app's
-DB role also gets INSERT + SELECT only on this table: a grant set up with the production roles (phase 11); in
-dev the app owns the database. Phase 1 writes `staff.create`, `password.reset`,
+Append-only in the database: a `BEFORE UPDATE OR DELETE` trigger raises (`0015`), whatever the role, except a
+DELETE of a row older than `interval '2 years'` (`0017`, D-9): the floor is in the database, so no setting or
+bug can delete younger history; the nightly purge deletes rows older than `retention.audit_log_months` (≥ 24).
+A `BEFORE TRUNCATE` statement trigger refuses TRUNCATE (`0018`), which row triggers don't see. The table's owner
+can still disable triggers, so production splits the roles (phase 11, pending.md): migrations run as the owner;
+the app's role gets SELECT, INSERT and DELETE on this table (DELETE for the nightly purge, which the trigger limits
+to rows over 2 years old), never TRUNCATE or ownership. In dev the app owns the database. Phase 1 writes `staff.create`, `password.reset`,
 `password.change`.
 
 ### `user_reports` (admin Reports; `admin_demo.json reports`)
@@ -754,7 +762,8 @@ a deleted row comes back on the next start; a new key gets its row on the next d
 | `coach_enabled`, `form_check_enabled` | bool | phone (`/v1/meta/app-config`); coach |
 | `maintenance_message` | text, ≤ `maintenance_message_max_chars`, no hidden characters (ARCHITECTURE §15) | phone |
 | `min_app_version` | text matching `min_app_version_pattern` | phone |
-| `grievance_contact` | text or null (D-11; not editable yet) | phone |
+| `grievance_contact` | null (not set) or `{officer_name, email, privacy_notice_version, breach_contact_email}` (D-11, decided 2026-12-12; was text, never set); admin-editable, can't be cleared once set; **ENV=prod refuses to start while null** (`python -m app.seed --set grievance_contact '{…}'` sets it first) | phone (without `breach_contact_email`); the breach runbook |
+| `retention` | `{audit_log_months, store_events_months, export_file_hours, export_row_days, staging_upload_hours, refresh_token_days, email_code_days}`, inside `limits_ranges.retention`; default 24 / 24 / 24 / 30 / 24 / 7 / 1 (D-9, decided 2026-12-12; `0017` adds the key) | the nightly `purge_expired`; server only |
 | `catalog_version` | int (default 0 = never seeded), bumped by the seed only (never the admin) | catalogue ETags |
 | `client_names` | `{mobile, admin}`, each 1 to `client_name_max_chars` characters matching `client_name_pattern` (letters, marks, digits, space and `( ) ' ’ -`) | server only: the "new sign-in" email |
 | `limits` | `{workout: {max_kg, max_reps, max_duration_s, max_exercises, max_sets_per_exercise}, daily: {workouts, health_uploads, new_activity_sessions, new_meals, new_photos}}`, each inside `limits_ranges` (`0007` adds `new_meals` 200 and `new_photos` 20 to a saved row) | `workout`: server and phone; `daily`: server only, except `new_photos` (public, for the phone's photo check) |
@@ -783,35 +792,54 @@ settings, not personal data).
 PK (user_id, route, key); `body_sha256 bytea`, `status int2`, `created_at`. Only if Redis-only replay proves
 insufficient for POSTs. Purged after 24 h.
 
-### `data_exports`
-`user_id`, `status CHECK in (queued, building, ready, failed, expired)`, `object_key text NULL`, `expires_at ts`.
+### `data_exports` (`0017`)
+`id`, `user_id uuid FK CASCADE` (indexed), `status text CHECK in (queued, building, ready, failed, expired)`
+(default queued), `object_key text NULL` (`exports/{user_id}/{id}.zip`, set when ready), `expires_at ts NULL`
+(ready + `retention.export_file_hours`), `created_at`, `updated_at`. Partial unique index (user_id) WHERE status
+IN (queued, building): one running export per person, also under a race. Partial index (expires_at) WHERE status =
+ready (the purge marks them `expired` and deletes the file); index (created_at) (the purge deletes rows after
+`retention.export_row_days`, and fails exports still running after 1 h, `LOST_EXPORT_HOURS`; a `ready` row is never deleted, only once
+the file sweep has made it `expired`).
 
-### `deletion_log` — survives purge on purpose
-`user_id uuid` (no FK), `scope text CHECK in ('account')`, `requested_at`, `purged_at ts NULL`. Holds no personal
-data. After restoring a backup, every user id here is purged again.
+### `deletion_log` — survives purge on purpose (`0017`)
+`id`, `user_id uuid UNIQUE` (no FK), `scope text CHECK in ('account')` (default account), `requested_at` (default
+now), `purged_at ts NULL`, `purge_attempts int` (default 0, `0019`). Holds no personal data. Written when the account
+closes (the person or the admin); `purged_at` set when `purge_account` finished. Partial index (purge_attempts,
+requested_at) WHERE purged_at IS NULL: the nightly sweep re-runs purges requested over an hour ago that didn't
+finish, fewest attempts first, and counts each attempt, so one that keeps failing goes behind newer ones. After restoring a backup, every user id here is
+purged again (docs/runbooks/restore.md).
 
 ---
 
 ## 16. Soft delete and retention
 
-| Data | Delete style | Retention (proposal — final numbers are D-9) |
+Built in phase 10: the nightly `purge_expired` (`app/services/retention.py`, 21:41 UTC) applies the server's
+periods from the `retention` setting (D-9, decided 2026-12-12), 1000 rows per statement, one commit each.
+Unfinished account purges run first; each account and each sweep is isolated (a failure is rolled back, logged at
+error level and tried again the next night), and once all have run the job fails naming them (`PurgeFailed`). Rows
+that point at a file (uploads, export files) lose the file first, then the row; when storage refuses part of a
+batch, each file is tried alone and only the rows whose files went are removed.
+
+| Data | Delete style | Retention (D-9, decided 2026-12-12) |
 |---|---|---|
 | Catalogue: exercises, foods, programs, muscle groups | **Soft** (`archived_at`) for every admin delete (user decision 2026-12-11): keys are never reused, history keeps pointing at the row and the seed never revives it. Admin "delete" of an exercise a program or routine uses, or of a featured item, is blocked (409) — PLAN.md v0.9 locked deletes | forever |
 | Muscles | never deleted | forever |
-| One workout (History delete) | **Hard** delete: workout, its sets, its heart-rate summary | kept until the person deletes it or the account (user decision 2026-12-10). A `workout` heart-rate summary whose workout hasn't arrived within 30 days is removed by the phase 10/11 retention job (accepted 2026-12-10, security review L2) |
+| One workout (History delete) | **Hard** delete: workout, its sets, its heart-rate summary | kept until the person deletes it or the account (user decision 2026-12-10). A `workout` heart-rate summary whose workout hasn't arrived within 30 days is removed by the retention job (accepted 2026-12-10, security review L2; not built in phase 10, moved to phase 11, pending.md) |
 | Counting data | `auto_reps` set to NULL on every set; kg, reps, method, confidence, corrected kept (sync_privacy.json `deletion_scopes.counting_data`) | — |
 | Imported workouts | Hard delete rows (notes, merge choices and overlaps go with them) + their heart-rate summaries and those of the workouts they were merged into (C5) | kept until the person deletes them or the account (user decision 2026-12-10) |
 | Heart rate (switch off, or C7) | Hard delete all `heart_rate_summaries` for the user, in the switch's own transaction | kept until the person deletes them (also: one workout, C5, switch off) or the account (user decision 2026-12-10, D-16) |
 | Activity (day totals, sessions, connections) | Hard delete; goals kept. Switch off: all; disconnect with `delete_data`: that platform's; `DELETE /v1/activity/imported-data`: day totals and sessions | kept until the person deletes them or the account (user decision 2026-12-10, D-8 option A) |
-| Account | Login blocked at once; hard purge of all rows + objects within 24 h; `deletion_log` row kept | backups age out per D-9 |
-| Refresh tokens | deleted 7 days after expiry | — |
-| Email codes | deleted 1 day after expiry | — |
-| Staging uploads | deleted after 24 h | — |
-| Data exports | file deleted after 24 h, row after 30 days | — |
-| subscription_events | 2 years | proposal (store disputes) |
-| audit_logs | 2 years (staff actions) | proposal; DPDP Rules ask for logs ≥ 1 year — confirm with legal |
-| Access logs (app logs) | 30 days hot, 1 year archived if legal says so | D-9 |
-| Inactive accounts | no auto-deletion proposed | D-9 |
+| Coach chats | Hard delete: one conversation (API.md §13) or all of them (`DELETE /v1/me/coach-chats`, phase 10 fix round 1); messages go with their conversation | kept until the person deletes them or the account |
+| Account | Login blocked at once and a notice emailed; `purge_account` (queued at once; the nightly sweep retries) deletes every row and object; their reports stay without `description` and the staff `note` (user decision 2026-12-12); `deletion_log` row kept | backups age out: 14 days daily, weekly dumps 30 days (phase 11) |
+| Refresh tokens | deleted `refresh_token_days` (7) after expiry | config `retention` |
+| Email codes | deleted `email_code_days` (1) after expiry | config |
+| Staging uploads | rows and files deleted `staging_upload_hours` (24) after the PUT window; bucket rule `staging/` 1 day (phase 11) | config |
+| Data exports | file deleted after `export_file_hours` (24; bucket rule `exports/` 1 day, phase 11), row after `export_row_days` (30) | config |
+| subscription_events | `store_events_months` (24) | config (store disputes) |
+| audit_logs | `audit_log_months` (24, at least 24: the database refuses younger, `0017`, and any TRUNCATE, `0018`) | config; DPDP Rules ask for logs ≥ 1 year |
+| Deleted storage object versions | 30 days | bucket rule (phase 11) |
+| Access logs (app logs) | 30 days searchable, then 1 year archive-only (user decision 2026-12-12) | the log host (phase 11) |
+| Inactive accounts | **never deleted automatically** | user decision 2026-12-12 |
 
 Personal data is never soft-deleted: when a person deletes something, it goes.
 

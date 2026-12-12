@@ -235,7 +235,7 @@ async def test_sandbox_accounts_are_a_short_list_of_user_ids(
     assert list(response.json()["error"]["fields"]) == [path]
 
 
-@pytest.mark.parametrize("key", ["catalog_version", "grievance_contact", "nope"])
+@pytest.mark.parametrize("key", ["catalog_version", "nope"])
 async def test_keys_the_admin_cant_set_are_422(api: Api, key: str) -> None:
     headers = await staff_headers(api)
 

@@ -279,10 +279,10 @@ async def test_no_transaction_or_lock_is_held_while_the_file_is_checked(
     assert (await slot(api, editor))["status"] == "ready"
 
 
-async def test_a_job_cut_short_leaves_the_upload_rejected(
+async def test_a_check_out_of_time_rejects_the_upload_and_marks_the_empty_slot_failed(
     edited_catalog: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """arq's job timeout (or a worker stopping) cancels the job; the admin must not poll `pending` for
+    """The check's own time limit (a little under arq's job timeout): the admin must not poll `pending` for
     ever."""
     api = edited_catalog
     editor = await staff(api, "content_editor")
@@ -294,11 +294,44 @@ async def test_a_job_cut_short_leaves_the_upload_rejected(
 
     monkeypatch.setitem(upload_jobs.CHECKS, "exercise_image", endless)
 
-    with pytest.raises(TimeoutError):
-        await asyncio.wait_for(run_check(api, upload_id), 0.3)  # how arq applies its job timeout
+    async with asyncio.timeout(5):  # not the sleep's 30 s
+        await run_check(api, upload_id, time_limit_s=0.2)
 
     upload = (await api.client.get(f"{MEDIA}/uploads/{upload_id}", headers=editor)).json()
     assert (upload["status"], upload["reason"]) == ("rejected", "upload_failed")
+    assert (await slot(api, editor))["status"] == "failed"
+
+
+async def test_a_worker_stopping_leaves_the_upload_pending_for_arqs_re_run(
+    edited_catalog: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deploy: arq cancels the running job and runs it again after the restart."""
+    api = edited_catalog
+    editor = await staff(api, "content_editor")
+    upload_id = await started_upload(api, editor, png())
+    real = upload_jobs.CHECKS["exercise_image"]
+    started = asyncio.Event()
+
+    async def endless(*_: Any) -> list[str]:
+        started.set()
+        await asyncio.sleep(30)
+        return []
+
+    monkeypatch.setitem(upload_jobs.CHECKS, "exercise_image", endless)
+    job = asyncio.create_task(run_check(api, upload_id))
+    async with asyncio.timeout(5):
+        await started.wait()
+    job.cancel()  # what arq's signal handler does to every running job
+    with pytest.raises(asyncio.CancelledError):
+        await job
+    pending = (await api.client.get(f"{MEDIA}/uploads/{upload_id}", headers=editor)).json()
+    monkeypatch.setitem(upload_jobs.CHECKS, "exercise_image", real)
+    await run_check(api, upload_id, job_try=2)  # arq's re-run
+
+    done = (await api.client.get(f"{MEDIA}/uploads/{upload_id}", headers=editor)).json()
+    assert pending["status"] == "pending"
+    assert done["status"] == "ready"
+    assert (await slot(api, editor))["status"] == "ready"
 
 
 async def test_videos_are_checked_on_their_own_queue(edited_catalog: Api) -> None:

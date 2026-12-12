@@ -3,6 +3,7 @@ import email.message
 from collections.abc import AsyncGenerator
 from email import message_from_bytes
 from email.policy import default
+from pathlib import Path
 from typing import cast
 
 from aiosmtpd.smtp import SMTP, Envelope, Session
@@ -77,9 +78,15 @@ class MemoryStorage:
     async def write(self, key: str, data: bytes, content_type: str) -> None:
         self.objects[key] = data
 
+    async def write_file(self, key: str, path: Path, content_type: str) -> None:
+        self.objects[key] = await asyncio.to_thread(path.read_bytes)
+
     async def delete(self, *keys: str) -> None:
         for key in keys:
             self.objects.pop(key, None)
+
+    async def delete_prefix(self, prefix: str) -> None:
+        await self.delete(*[key for key in self.objects if key.startswith(prefix)])
 
 
 # The anti-virus test file (eicar.org): harmless text that every scanner flags.

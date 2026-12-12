@@ -21,7 +21,7 @@ async def saved_for_update(session: AsyncSession, key: ConfigKey) -> Any | None:
     return await session.scalar(query)
 
 
-async def save(session: AsyncSession, key: ConfigKey, value: Any, updated_by: uuid.UUID) -> None:
+async def save(session: AsyncSession, key: ConfigKey, value: Any, updated_by: uuid.UUID | None) -> None:
     statement = insert(Configuration).values(key=key, value=value, updated_by=updated_by)
     await session.execute(
         statement.on_conflict_do_update(

@@ -505,12 +505,12 @@ Jobs:
 
 | Job | Trigger |
 |---|---|
-| `send_email` (verify code, reset, export ready) | enqueue, on its **own queue** `arq:email` and worker (`EmailWorkerSettings`), so a code never waits behind other jobs |
-| `process_upload` (by purpose: photos and admin images re-encoded to WebP, admin videos checked with `ffprobe` and re-encoded by `ffmpeg` to MP4, GLB parsed and made a draft; §11a). Videos go to their **own queue** `arq:video` and worker (`VideoWorkerSettings`, `max_jobs = 1`, job timeout 390 s = probe 30 + encode 300 + 60 for storage), so an encode never crowds out photo, image, model or progress jobs (user decision 2026-12-11). The job reads the row and ends its transaction, runs the file check with **no transaction or lock open**, then locks the row again, re-checks it is still `pending` and writes the outcome in one commit (files it replaced are deleted after). A temporary failure retries twice, then `rejected` / `upload_failed`; a job **cancelled** (arq's timeout, a worker stopping) is marked `rejected` / `upload_failed` in a fresh, shielded session before the cancel goes on, and ffmpeg's process group is killed with it | after upload "complete" |
+| `send_email` (verify code, reset, new sign-in, export ready, account deleted) | enqueue, on its **own queue** `arq:email` and worker (`EmailWorkerSettings`), so a code never waits behind other jobs |
+| `process_upload` (by purpose: photos and admin images re-encoded to WebP, admin videos checked with `ffprobe` and re-encoded by `ffmpeg` to MP4, GLB parsed and made a draft; §11a). Videos go to their **own queue** `arq:video` and worker (`VideoWorkerSettings`, `max_jobs = 1`, job timeout 390 s = probe 30 + encode 300 + 60 for storage), so an encode never crowds out photo, image, model or progress jobs (user decision 2026-12-11). The job reads the row and ends its transaction, runs the file check with **no transaction or lock open**, then locks the row again, re-checks it is still `pending` and writes the outcome in one commit (files it replaced are deleted after). A temporary failure retries twice, then `rejected` / `upload_failed`. The check runs under its **own time limit, 20 s under arq's job timeout** (default worker 300 → 280 s, video worker 390 → 370 s, `CHECK_MARGIN_S`): when it passes, the upload is `rejected` / `upload_failed` (an empty media slot `failed`) and the job ends normally. A job **cancelled** by a worker stopping (a deploy) is not marked: arq runs it again after the restart and the row is still `pending`. Either way ffmpeg's process group is killed | after upload "complete" |
 | `refresh_progress_records` (PRs) and `refresh_recovery_cache` for one user | after a workout PUT/DELETE. Each change bumps `progress_rev:{user_id}` and queues a job with that number; a job that finds a newer number returns at once, so a backlog collapses to one rebuild per person. Sync writes and the rebuild take the same per-user advisory lock, so a rebuild never records a set being deleted. A failure is logged and re-raised as its type only (no values or ids) |
-| `build_data_export` (JSON + photos zip to private bucket, link valid 24 h) | `POST /v1/me/export` |
-| `purge_account` (hard delete rows + objects) | account deletion, then a daily sweep |
-| `purge_expired` (refresh tokens, email codes, staging uploads, old exports, idempotency rows) | cron, nightly |
+| `build_data_export` (built phase 10, `app/worker/jobs/export.py`): locks the row, marks it `building` and commits; reads everything with no lock held in one REPEATABLE READ transaction, writes the zip in a temporary folder (one photo in memory at a time; the JSON deflated, the WebPs stored) and uploads it to `exports/{user_id}/{id}.zip`; then locks the row again and, only if it is still `building` and the account still active, marks it `ready` with `expires_at` (`retention.export_file_hours`) and queues the `export_ready` email (no link: the file is fetched in the app with a 5-minute link). Otherwise (failed by a newer request or the account closing) the file is deleted and no email goes. A failure retries after 30 s and 60 s, then `failed` (logged as its type only). The build has its own limit (`EXPORT_JOB_TIMEOUT_S` 15 min minus 20 s): past it the export is `failed` at once. Failing also deletes a zip the build already uploaded (a missing one is fine; a storage error is logged, the bucket's 1-day rule on `exports/` is the backstop); a cancel (the worker stopping) is re-raised and arq re-runs the job. A rerun of a finished export does nothing | `POST /v1/me/export`; a queue failure there marks the new row `failed` (503) |
+| `purge_account` (built phase 10): deletes the `users` row (cascades to every owner row; staff references go NULL), erases the person's report descriptions and the staff's notes on them (the staging files go just before the rows, which are the only record of their keys), then deletes the objects under `users/{id}/` and `exports/{id}/`, the idempotency replays, and marks `deletion_log` purged with an audit row `account.purge` (actor `system`). Rows first, so a storage failure leaves the log unpurged for the sweep | account deletion (`DELETE /v1/me`, admin `users.delete`), job id `purge_account:{id}` |
+| `purge_expired` (built phase 10, `app/services/retention.py`): first up to 100 account purges requested over an hour ago that didn't finish (the legal duty), then ended refresh tokens, expired email codes, exports running for over 1 h (→ `failed`), expired export files, old export rows (never a `ready` one), upload rows of any status and their staging files, audit rows and store notifications past `retention.*` (D-9). Unfinished purges go fewest attempts first (`deletion_log.purge_attempts`). Each account and each sweep is isolated: one that fails is rolled back, logged at error level as its error type and tried again the next night, and the rest still run; then the job fails (`PurgeFailed`, naming the failed sweeps). Uploads and export files: the files are deleted first, then their rows, so a storage failure leaves the rows for the next night; when storage refuses part of a batch, each file is tried alone and only the rows whose files went are removed. 1000 rows per statement, one commit each, each on its own index; logs counts only. Inactive accounts are never deleted (D-9) | cron, nightly 21:41 UTC (03:11 IST), timeout 30 min |
 | `reconcile_subscriptions` (re-check entitlements near expiry) | cron, hourly (minute 17). App Store rows whose period ends within a day or ended in the last 60 days, unchecked for an hour, 50 a run (arq timeout 10 min): asked again from Apple's status API with no transaction open, then each row is locked, updated and committed on its own (a notification applied meanwhile is never overwritten, and an outage keeps what is done). Google rows can't be asked again (only the token's hash is kept), so they follow the notifications; one more than a day past its period is labelled `expired` (access already ended with the period; `on_hold` is left to the store). A store outage fails the run (logged as its type only) and the next hour tries again |
 | `refresh_admin_dashboard` (KPIs) | cron, every 15 min |
 
@@ -525,7 +525,7 @@ Jobs:
   `console`, without host or sender, with `none`, or with a placeholder (`change-me`) SMTP username or password.
   Certificates are always verified.
 - **Templates:** Jinja2 files in `app/templates/email/`: `base.html` / `base.txt` plus an `.html` and a `.txt`
-  per email (`verify_email`, `reset_password`, `new_sign_in`, `account_exists`). HTML is autoescaped and a
+  per email (`verify_email`, `reset_password`, `new_sign_in`, `account_exists`, `export_ready`). HTML is autoescaped and a
   missing param fails the send (`StrictUndefined`). The client's name in `new_sign_in` ("the app", "the admin
   site") is the `client_names` setting (§15, editable in the admin), resolved by the API when it queues the
   email and passed as the `client_name` param, so the email worker still needs no database. Rendered once per send; console prints the text part, SMTP
@@ -637,7 +637,8 @@ add their own (7 to 10 below). The worker's `process_upload` picks the check by 
    the fields the checks read): every video and audio stream's codec on the allow-list (H.264, HEVC, VP8, VP9,
    AV1, AAC, Opus, Vorbis, MP3; else `file_type_not_allowed`), a video stream (not cover art), a duration (a
    WebM recorded live has none: `file_unreadable`), duration ≤ `uploads.video_max_s` (60 s; `video_too_long`),
-   first frame ≤ 4K, and the marker list over every container and stream tag. Then **ffmpeg re-encodes** to MP4:
+   first frame ≤ 4K. Tags are **not** asked for (one can be any size; the re-encode drops them), and ffprobe's
+   output is capped at 1 MB (`MAX_STDOUT_BYTES`; more → `file_unreadable`, process killed). Then **ffmpeg re-encodes** to MP4:
    H.264 (`veryfast`, CRF 23, yuv420p, at most 1920 px on the longer side, even sizes), AAC 128 kb/s stereo or
    no audio, the first real video and audio stream only, `-map_metadata -1 -map_chapters -1 -sn -dn`, **no
    encoder strings** (x264's settings SEI removed with `-bsf:v filter_units=remove_types=6`, the sample entry's
@@ -647,7 +648,8 @@ add their own (7 to 10 below). The worker's `process_upload` picks the check by 
    forced (`-f mov` with `-enable_drefs 0`, or `-f matroska`), so a playlist (HLS, concat) is never read as one
    and an MP4 never follows its external references; `-protocol_whitelist file`; **`-codec_whitelist`** as an
    input option on both (decoder names: `h264,hevc,vp8,vp9,libdav1d,aac,opus,vorbis,mp3float,mp3`; ffprobe
-   then refuses to open any other, so such a file is `file_unreadable`); **`-max_pixels`** 4K on the decoder, so
+   then refuses to open any other, so such a file is `file_unreadable`, a subtitle track or cover art
+   included); **`-max_pixels`** 4K on the decoder, so
    a small first frame can't hide 8K frames (larger frames are dropped or stop the decode); `-nostdin`; time
    limits (probe 30 s, encode 300 s); `prlimit` before exec: 1.5 GiB address space, CPU seconds, output file size
    (= the upload limit; over it → `file_too_large`); 2 threads; **no environment but `PATH=/usr/bin`** (no
@@ -664,13 +666,18 @@ add their own (7 to 10 below). The worker's `process_upload` picks the check by 
    with `asset.version` "2.0"; **no `uri` key anywhere** (no http, file or data URIs), **no `images` or
    `textures`** (user decision 2026-12-11: the anatomy models are untextured) and extensions
    (`extensionsUsed`, `extensionsRequired` and any `extensions` object) only from `KHR_draco_mesh_compression`,
-   `KHR_mesh_quantization`, `KHR_texture_transform`, `EXT_meshopt_compression`,
+   `KHR_mesh_quantization`, `EXT_meshopt_compression`,
    `KHR_materials_emissive_strength`, `KHR_materials_ior`, `KHR_materials_specular` (else
    `file_type_not_allowed`); no marker from step 3 in **any key or string after JSON decoding** (so `\u003c`
-   escapes hide nothing; one search over all strings joined by newlines); **exactly one buffer**, with no `uri`,
-   whose `byteLength` is the BIN chunk's length less at most 3 bytes of padding, and **bufferViews** that all
-   read `buffer` 0 inside it and cover it but for gaps under 4 bytes (BIN bytes no bufferView reads →
-   `file_has_hidden_content`; a view outside the buffer → `file_unreadable`); at most **5000 meshes**
+   escapes hide nothing; one search over all strings joined by newlines); the **first buffer is BIN**, with no
+   `uri`, its `byteLength` the BIN chunk's length less at most 3 bytes of padding; **any other buffer** only as
+   gltfpack's data-less meshopt fallback (`EXT_meshopt_compression: {fallback: true}`, no `uri`; else
+   `file_unreadable`); **every bufferView read by something**: an accessor's `bufferView`, its sparse
+   `indices` / `values`, or a primitive's `KHR_draco_mesh_compression.bufferView` (an unread view could hold a
+   zip or an executable → `file_has_hidden_content`); the views on buffer 0 and every view's meshopt data (which
+   must be in buffer 0) cover BIN but for gaps under 4 bytes (BIN bytes nothing reads →
+   `file_has_hidden_content`; a view outside its buffer → `file_unreadable`). No raw marker scan over BIN
+   (compressed data would give false positives); at most **5000 meshes**
    (`MAX_MESHES`; the draft's manifest is one INSERT under asyncpg's 32,767 parameters; more →
    `file_too_large`). The mesh names are read as three.js names scene objects (a node with a `mesh`: its name,
    else its mesh's, else `node_<i>`; ≤ 120 printable characters). Then the anatomy check: names used twice →
@@ -791,7 +798,12 @@ for by the sources.
 - **What is a setting** (user rule 2026-12-10): every product setting is a key here; security and protocol
   bounds stay code. docs/CONFIGURATION.md lists each constant with its reason, and a test fails on a new number in
   `app/services` or `app/api` that isn't listed. Phase 5 added `image_sizes`, `plans`, `uploads` and
-  `limits.daily.new_meals`; the upload worker keeps its own `ConfigCache`.
+  `limits.daily.new_meals`; the upload worker keeps its own `ConfigCache`. Phase 10 added `retention` (D-9) and
+  made `grievance_contact` an editable object (D-11).
+- **A setting production needs** (D-11, phase 10): with `ENV=prod` the API refuses to start while
+  `grievance_contact` is null, like a placeholder secret. Because the admin site needs a running API,
+  `python -m app.seed --set KEY JSON` saves one setting from the shell, checked like the admin's edit and audited
+  as `system`.
 - **Defaults and rules in code** (user decision 2026-12-10): `CONFIG_DEFAULTS` and `CONFIG_RULES` beside
   `CONFIG_TYPES` in `app/schemas/meta.py` are the only definition. `ensure_config_defaults` gives every
   `ConfigKey` a row with its default at API startup and in `make seed` (insert-if-missing, so admin values
@@ -927,22 +939,36 @@ What the plan provides (the legal text itself needs a lawyer; pending.md #18):
 | Right / duty | How |
 |---|---|
 | Notice and consent | `user_consents` stores which privacy-notice version was accepted and when (register checkbox, PLAN.md v0.4). The heart-rate switch (C8) is its own consent: on appends a `heart_rate` row (notice version `HEART_RATE_NOTICE_VERSION`, time), off sets its `withdrawn_at`, in the switch's own transaction. Imports (C9): the phone's OS health permission is the consent. Activity (phase 4b, D-8 option A): the "Save activity to your account" switch is its own consent (`user_consents` kind `activity`, same on/off rules as heart rate), and what the person allowed in the health app is recorded as `connected_health_sources.granted_types`; an activity row of any other type is rejected |
-| Access / export | `POST /v1/me/export` builds the same whitelisted JSON the phone exports (sync_privacy.json `export_whitelist`, `export_fields`), plus server-only items (coach chats, subscription status). Ready link by email + in-app, 24 h |
+| Access / export | `POST /v1/me/export` builds the whitelisted groups the phone exports (sync_privacy.json `export_whitelist`, `export_fields`, for the groups the server holds), plus server-only items (subscription, activity, progress photos, progress records, heart-rate summaries without their workout, consents, the person's own reports, coach usage), zipped with the photos. Its own format `workoutiq-server-export` (user decision 2026-12-12), every record shape in API.md §16, read in one REPEATABLE READ transaction. An email says it is ready (no link); the app fetches it with a 5-minute link for 24 h (`retention.export_file_hours`). A test checks every field path against the whitelist and that no other person's data appears. Built phase 10 |
 | Correction | Profile/goals/settings editable via `/v1/me/*` |
-| Erasure | Scoped deletes from the contract (one workout, counting data, imported workouts, heart rate) + activity imported data + account deletion |
+| Erasure | Scoped deletes from the contract (one workout, counting data, imported workouts, heart rate) + coach chats (`DELETE /v1/me/coach-chats`) + activity imported data + account deletion |
 | Withdraw consent | Heart-rate switch off → consent marked withdrawn + `DELETE /v1/me/heart-rate`; activity switch off → consent marked withdrawn + day totals, sessions and connections deleted (goals kept); disconnect a health source → `DELETE /v1/health-connections/{id}` (activity spec §7, §10.6–7) |
-| Grievance contact | Served in `GET /v1/meta/app-config` as `grievance_contact` (D-11) |
-| Breach handling | Runbook in phase 11 (who to notify, within what time) — needs legal confirmation |
+| Grievance contact | The admin-editable `grievance_contact` setting (D-11, decided 2026-12-12): officer name, email, privacy-notice version (public in `GET /v1/meta/app-config`) and a breach contact (server only). Production refuses to start while it is unset; `python -m app.seed --set grievance_contact '{…}'` sets it before the first start |
+| Breach handling | docs/runbooks/breach.md — a **draft for legal review** (who decides, who is told, within what time) |
+| Retention | The nightly `purge_expired` (§10) with the `retention` setting (D-9, decided 2026-12-12); audit rows younger than 2 years can't be deleted at all (database trigger). Backups 14 days, weekly dumps 30 days, deleted storage versions 30 days, app logs 30 days searchable then 1 year archive-only (user decision 2026-12-12): host settings in phase 11. The audit table also refuses TRUNCATE (migration 0018); a database role without the owner's rights is phase 11. Inactive accounts are never deleted automatically |
 | Children | 18+ only, so no parental consent flow |
 | No selling / ads | No health data leaves to third parties except the AI provider for coach messages the person sends (stated in the notice) |
 | Data location | India region recommended (D-1) |
 
-**Account deletion:** `DELETE /v1/me` (password or fresh sign-in required, typed confirmation in the app) →
-immediately: status `deleted`, all tokens revoked, login blocked, store subscription left for the person to cancel in
-the store (we can't cancel it for them; the app says so). Then `purge_account` hard-deletes every row with that
-`user_id` and every object under `users/{user_id}/` within 24 h. Kept: `audit_logs` rows that mention the user id
-(no personal data in them) and a `deletion_log` row (user id + date) so a backup restore can re-delete. Backups
-age out by their own retention (D-9).
+**Account deletion** (built phase 10, `app/services/account_deletion.py`): `DELETE /v1/me` (password required
+until Google/Apple sign-in exists, then a fresh sign-in; the word `DELETE` typed in the app) → immediately: status
+`deleted`, the sign-in ended and its access tokens blocked, login refused, a `deletion_log` row and an audit row
+`account.delete`. A store subscription that still renews is named in the answer (`store_subscription`) so the app
+tells the person to cancel it in the store (we can't). The last active admin can't delete their own account (409
+`last_admin`). The password check is limited to 5 tries a minute per person, a wrong one counts toward the sign-in pause,
+and while sign-in is paused even the right password is refused (password change does the same). A running export is
+failed (its build keeps no file). The account's address gets the `account_deleted` notice (user decision 2026-12-12;
+no data, only the grievance contact's email to write to if it wasn't them). The admin's `users.delete` closes an app
+account the same way. Then `purge_account` (§10)
+hard-deletes every row with that `user_id` (a test finds every user-id column from the models and checks none
+holds it) and every object under `users/{user_id}/` and `exports/{user_id}/`, within minutes; the nightly sweep
+retries one that didn't finish. Between closing and the purge (minutes; until the next nightly sweep if the job is lost or storage fails) the rows
+still exist but nothing can read them: every token is refused and sign-in fails; the email can sign up again only
+once the purge has run. Kept: their reports without the text they wrote or the staff's note about them (user
+decision 2026-12-12; `reporter_user_id` NULL),
+`audit_logs` rows that mention the user id (no personal data in them) and the `deletion_log` row (user id + dates)
+so a backup restore can re-delete (docs/runbooks/restore.md). Backups age out by their own retention (D-9: 14 days,
+weekly dumps 30).
 
 **Workout history** (user decision 2026-12-10) is kept until the person deletes it (one workout, counting data)
 or deletes the account; there is no automatic expiry.

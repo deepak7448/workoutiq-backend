@@ -13,6 +13,7 @@ from sqlalchemy import (
     Select,
     SQLColumnExpression,
     Text,
+    and_,
     cast,
     delete,
     func,
@@ -21,7 +22,7 @@ from sqlalchemy import (
     text,
     update,
 )
-from sqlalchemy.dialects.postgresql import INTERVAL, insert
+from sqlalchemy.dialects.postgresql import INTERVAL, UUID, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.activity import ActivityDailySummary, ActivityGoal, ActivitySession, ConnectedHealthSource
@@ -522,6 +523,30 @@ async def old_exports(session: AsyncSession, days: int, limit: int) -> list[uuid
 async def old_audit_rows(session: AsyncSession, months: int, limit: int) -> list[uuid.UUID]:
     """The database refuses any row younger than 2 years (migration 0017), whatever `months` says."""
     return await delete_batch(session, AuditLog, older_than(AuditLog.created_at, "months", months), limit)
+
+
+async def orphan_workout_heart_rates(
+    session: AsyncSession, days: int, window_days: int, limit: int
+) -> list[uuid.UUID]:
+    """`workout` heart-rate summaries whose workout hasn't arrived `days` after them (security review L2).
+    A workout's delete takes its summary with it, so this finds only ones that never had a workout. Only
+    summaries between `days` and `days + window_days` old are looked at: older ones were already looked at
+    on an earlier night, and without the bound every night would re-check every summary ever kept."""
+    workout_arrived = (
+        select(UserWorkout.id)
+        .where(
+            UserWorkout.user_id == HeartRateSummary.user_id,
+            UserWorkout.client_uuid == cast(HeartRateSummary.subject_ref, UUID),
+        )
+        .exists()
+    )
+    where = and_(
+        HeartRateSummary.subject_kind == "workout",
+        older_than(HeartRateSummary.created_at, "days", days),
+        ~older_than(HeartRateSummary.created_at, "days", days + window_days),
+        ~workout_arrived,
+    )
+    return await delete_batch(session, HeartRateSummary, where, limit)
 
 
 async def old_store_events(session: AsyncSession, months: int, limit: int) -> list[uuid.UUID]:

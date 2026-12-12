@@ -1,0 +1,18 @@
+# Only pyproject.toml, uv.lock, .python-version, alembic*, app/ and scripts/ go into the images.
+.env
+.env.*
+.git
+.github
+.venv
+build
+docs
+infra
+loadtest
+tests
+.minio-data
+**/__pycache__
+.mypy_cache
+.pytest_cache
+.ruff_cache
+.coverage
+minio.pid

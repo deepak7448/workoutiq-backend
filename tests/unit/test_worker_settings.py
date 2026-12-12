@@ -4,11 +4,13 @@ from typing import Any, cast
 
 import pytest
 from arq import worker
+from structlog.testing import capture_logs
 
 from app.clients.email import EMAIL_QUEUE
 from app.services.export import LOST_EXPORT_HOURS
 from app.worker import main as worker_main
 from app.worker.jobs.export import EXPORT_MAX_TRIES, RETRY_STEP_S
+from app.worker.jobs.queues import report_queue_depth
 from app.worker.jobs.subscriptions import ReconcileFailed, reconcile_subscriptions
 
 pytestmark = pytest.mark.unit
@@ -51,7 +53,7 @@ def test_emails_have_their_own_queue_and_worker() -> None:
 
 
 def test_subscriptions_are_reconciled_hourly_and_expired_data_purged_nightly() -> None:
-    reconcile, purge = get_kwargs(worker_main.WorkerSettings)["cron_jobs"]
+    reconcile, purge, _ = get_kwargs(worker_main.WorkerSettings)["cron_jobs"]
 
     assert reconcile.name == "cron:reconcile_subscriptions"
     assert reconcile.minute == 17
@@ -79,3 +81,52 @@ def test_an_export_is_called_lost_only_after_its_job_could_have_finished() -> No
     longest_s = EXPORT_MAX_TRIES * worker_main.EXPORT_JOB_TIMEOUT_S + waits_s
 
     assert longest_s < LOST_EXPORT_HOURS * 3600
+
+
+def test_queue_depth_is_reported_every_minute() -> None:
+    *_, depth = get_kwargs(worker_main.WorkerSettings)["cron_jobs"]
+
+    assert depth.name == "cron:report_queue_depth"
+    assert (depth.hour, depth.minute, depth.second) == (None, None, 7)
+
+
+class FakePipeline:
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def __aenter__(self) -> "FakePipeline":
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+    def zcard(self, queue: str) -> None:
+        self.asked.append(queue)
+
+    async def execute(self) -> list[int]:
+        return [3, 0, 1]
+
+
+class FakeRedis:
+    def __init__(self) -> None:
+        self.pipe = FakePipeline()
+
+    def pipeline(self, transaction: bool) -> FakePipeline:
+        return self.pipe
+
+
+async def test_queue_depth_is_one_log_line() -> None:
+    redis = FakeRedis()
+
+    with capture_logs() as logs:
+        await report_queue_depth({"redis": redis})
+
+    assert redis.pipe.asked == ["arq:queue", "arq:email", "arq:video"]
+    assert logs == [{"event": "queue_depth", "log_level": "info", "default": 3, "email": 0, "video": 1}]
+
+
+def test_the_video_worker_lets_an_encode_finish_on_a_deploy() -> None:
+    video = get_kwargs(worker_main.VideoWorkerSettings)
+
+    assert video["queue_name"] == "arq:video"
+    assert 0 < video["job_completion_wait"] < worker_main.VIDEO_STOP_GRACE_S  # stopTimeout in infra/

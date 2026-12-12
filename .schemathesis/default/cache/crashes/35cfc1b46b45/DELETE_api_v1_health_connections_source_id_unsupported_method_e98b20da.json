@@ -1,0 +1,120 @@
+{
+  "operation": "DELETE /api/v1/health-connections/{source_id}",
+  "method": "PUT",
+  "path_template": "/api/v1/health-connections/{source_id}",
+  "fingerprint": "e98b20da",
+  "case_id": "lcAPcT",
+  "code_sample": "curl -X PUT -H 'Authorization: [Filtered]' -H 'X-App-Version: schemathesis' 'http://127.0.0.1:8011/api/v1/health-connections/c62f3d8c-6758-4243-b697-cecb33e50212?delete_data=true'",
+  "sequence": [
+    {
+      "method": "PUT",
+      "url": "http://127.0.0.1:8011/api/v1/health-connections/c62f3d8c-6758-4243-b697-cecb33e50212?delete_data=true",
+      "url_template": "http://127.0.0.1:8011/api/v1/health-connections/{source_id}",
+      "headers": {
+        "User-Agent": "schemathesis/4.35.3",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis",
+        "X-Schemathesis-TestCaseId": "lcAPcT",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Sat, 12 Dec 2026 06:53:42 GMT",
+          "server": "uvicorn",
+          "x-request-id": "0455740a-426e-4a48-b3c4-794074313282",
+          "content-length": "164",
+          "content-type": "application/json",
+          "vary": "Origin",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "cache-control": "no-store"
+        },
+        "body": "{\"error\":{\"code\":\"unauthenticated\",\"message_key\":\"errors.unauthenticated\",\"params\":{},\"fields\":{},\"details\":{},\"request_id\":\"0455740a-426e-4a48-b3c4-794074313282\"}}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "unsupported_method",
+          "status": "failure",
+          "message": "Wrong response to undeclared method\n\nUnsupported method PUT returned 401, expected 405 Method Not Allowed\n\nReturn 405 for methods not listed in the OpenAPI spec"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 5.278998287394643e-06,
+          "mode": "negative"
+        },
+        "components": {
+          "PATH": "positive",
+          "QUERY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Unspecified HTTP method: PUT",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "scenario": "unspecified_http_method"
+          }
+        },
+        "pool_draws": [
+          {
+            "location": "path",
+            "parameter_name": "source_id",
+            "resource_name": "ConnectedHealthSource",
+            "resource_field": "id",
+            "source_operation": "<jwt:auth>",
+            "source_status": 200,
+            "source_identity": null,
+            "source_input": false,
+            "source_query": null
+          }
+        ],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {
+          "PATH": {
+            "source_id": "c62f3d8c-6758-4243-b697-cecb33e50212"
+          },
+          "QUERY": {
+            "delete_data": true
+          }
+        }
+      },
+      "path": "/api/v1/health-connections/{source_id}",
+      "path_parameters": {
+        "source_id": "c62f3d8c-6758-4243-b697-cecb33e50212"
+      },
+      "query": {
+        "delete_data": "true"
+      },
+      "case_headers": {
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis"
+      },
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "DELETE /api/v1/health-connections/{source_id}",
+      "sent_by_check": false
+    }
+  ],
+  "aliases": [
+    "Pm7jxS"
+  ]
+}

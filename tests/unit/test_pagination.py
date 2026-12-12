@@ -28,6 +28,8 @@ def test_offset_cursor_round_trip() -> None:
         raw_cursor("o:-1"),
         raw_cursor("o:1\x00"),
         "o:999999999999",
+        "\u0080",  # non-ASCII: b64decode raises a plain ValueError (Schemathesis, phase 11)
+        "a\u009f\U0005a2e6\x12\u00cfw",
     ],
 )
 def test_a_bad_offset_cursor_is_a_field_error(cursor: str) -> None:
@@ -66,6 +68,7 @@ def test_a_keyset_cursor_of_time_and_id_passes() -> None:
         bookmark(datetime(9999, 12, 31, 23, tzinfo=timezone(-timedelta(hours=18))), uuid.uuid4()),
         bookmark(datetime(1, 1, 1, tzinfo=timezone(timedelta(hours=18))), uuid.uuid4()),
         bookmark(datetime(2100, 1, 1, tzinfo=UTC), uuid.uuid4()),
+        "\u00fcp\u0081",  # non-ASCII (Schemathesis, phase 11)
     ],
 )
 def test_a_bad_keyset_cursor_is_a_field_error(cursor: str) -> None:

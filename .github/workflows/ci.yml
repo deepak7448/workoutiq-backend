@@ -1,37 +1,143 @@
-# Written for later; not run yet (no git or GitHub, DECISIONS D-20).
+# Every pull request, and every push to main as the first job of the deploy workflow (deploy.yml calls this
+# one, so staging deploys only a commit whose CI passed: BUILD_PLAN phase 11, item 1). Needs, in the GitHub
+# repo's settings (docs/DEPLOY.md step 1): the secret FITZONE_DESIGN_DEPLOY_KEY, a read-only deploy key of the
+# fitzone-design repo, whose commit in fitzone-design.ref supplies the seed data (DECISIONS D-20: read in
+# place, never copied).
+#
+# Every `uses:` is pinned to a full commit SHA and every image to a digest once you have filled them in
+# (docs/DEPLOY.md "Pins"); until then the `pins` job fails. Dependabot (.github/dependabot.yml) keeps them
+# current.
 name: ci
 on:
-  push:
-    branches: [main]
   pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request replaces its older run; runs on main (inside a deploy) are never cancelled.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  pins:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5 # TODO(pin): full commit SHA of the v5 release
+      # PyYAML from Ubuntu's signed archive (usually already there): the runner's own Python, no uv yet.
+      - name: Actions at commit SHAs, images at digests, downloads with checksums
+        run: |
+          python3 -c 'import yaml' 2> /dev/null || (sudo apt-get update -q && sudo apt-get install -y -q python3-yaml)
+          python3 -I scripts/check_pins.py
+
   check:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine # TODO(pin): @sha256 digest
         env:
+          # A superuser, so the role-split test (tests/integration/test_db_roles.py) can create the app role.
           POSTGRES_USER: workoutiq
-          POSTGRES_PASSWORD: workoutiq
+          POSTGRES_PASSWORD: ci-test-only-password
           POSTGRES_DB: workoutiq_test
         ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U workoutiq" --health-interval 5s --health-retries 10
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine # TODO(pin): @sha256 digest
         ports: ["6379:6379"]
         options: >-
           --health-cmd "redis-cli ping" --health-interval 5s --health-retries 10
     env:
       ENV: test
-      DATABASE_URL: postgresql+asyncpg://workoutiq:workoutiq@localhost:5432/workoutiq_test
-      TEST_DATABASE_URL: postgresql+asyncpg://workoutiq:workoutiq@localhost:5432/workoutiq_test
+      DATABASE_URL: postgresql+asyncpg://workoutiq:ci-test-only-password@localhost:5432/workoutiq_test
+      TEST_DATABASE_URL: postgresql+asyncpg://workoutiq:ci-test-only-password@localhost:5432/workoutiq_test
       REDIS_URL: redis://localhost:6379/2
       TEST_REDIS_URL: redis://localhost:6379/2
+      CACHE_REDIS_URL: redis://localhost:6379/4
+      TEST_CACHE_REDIS_URL: redis://localhost:6379/4
       JWT_KEYS: '[{"kid":"ci","secret":"change-me-ci-only-32-bytes-minimum"}]'
+      OTP_PEPPER: change-me-ci-only-otp-pepper-32-bytes
+      LOG_HASH_SALT: change-me-ci-only-log-salt-32-bytes
+    defaults:
+      run:
+        working-directory: workoutiq-backend
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@v5 # TODO(pin): full commit SHA of the v5 release
+        with:
+          path: workoutiq-backend
+      - id: seed
+        run: echo "ref=$(head -n1 fitzone-design.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5 # TODO(pin): full commit SHA of the v5 release
+        with:
+          repository: ${{ github.repository_owner }}/fitzone-design
+          ref: ${{ steps.seed.outputs.ref }}
+          ssh-key: ${{ secrets.FITZONE_DESIGN_DEPLOY_KEY }}
+          path: fitzone-design
+      - uses: astral-sh/setup-uv@v7 # TODO(pin): full commit SHA of the v7 release
+        with:
+          version: "0.13.5" # the uv that wrote uv.lock; Dependabot doesn't move it
+      # ffmpeg for the video tests, libmagic for the upload pipeline.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libmagic1
       - run: uv sync --frozen
-      - run: make check
+      - run: make lint
+      - run: make type
+      - name: Migrations apply, round-trip and match the models
+        run: |
+          uv run alembic upgrade head
+          uv run alembic downgrade -1
+          uv run alembic upgrade head
+          uv run alembic check
+      - name: Tests (services/ coverage at least 85 %)
+        run: |
+          uv run pytest --cov=app --cov-report=term
+          uv run coverage report --include='app/services/*' --fail-under=85
+      - name: docs/openapi.json is up to date
+        run: |
+          make openapi
+          git diff --exit-code -- docs/openapi.json
+      - name: Known vulnerabilities in the locked dependencies
+        run: uv export --frozen --no-hashes --format requirements-txt > "$RUNNER_TEMP/requirements.txt" && uvx pip-audit@2.9.0 --strict --no-deps --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+
+  secrets:
+    runs-on: ubuntu-24.04
+    # gitleaks-action reads the pull request's commits. On a repository owned by an organisation it also needs
+    # the secret GITLEAKS_LICENSE (free from gitleaks.io); a personal account's repo doesn't.
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v5 # TODO(pin): full commit SHA of the v5 release
+        with:
+          fetch-depth: 0  # every commit, not only the last
+      - uses: gitleaks/gitleaks-action@v2 # TODO(pin): full commit SHA of the v2 release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+
+  images:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5 # TODO(pin): full commit SHA of the v5 release
+        with:
+          path: workoutiq-backend
+      - id: seed
+        run: echo "ref=$(head -n1 workoutiq-backend/fitzone-design.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5 # TODO(pin): full commit SHA of the v5 release
+        with:
+          repository: ${{ github.repository_owner }}/fitzone-design
+          ref: ${{ steps.seed.outputs.ref }}
+          ssh-key: ${{ secrets.FITZONE_DESIGN_DEPLOY_KEY }}
+          path: fitzone-design
+      - uses: docker/setup-buildx-action@v3 # TODO(pin): full commit SHA of the v3 release
+        with:
+          driver-opts: image=moby/buildkit:buildx-stable-1 # TODO(pin): moby/buildkit:<version>@sha256:<digest>
+      - name: Build the api, worker and backup images (not pushed)
+        working-directory: workoutiq-backend
+        run: |
+          for target in api worker backup; do
+            docker buildx build --target "$target" --build-context seed=../fitzone-design/data \
+              -f docker/Dockerfile --provenance=false --load -t "workoutiq-$target:ci" .
+          done

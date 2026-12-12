@@ -152,9 +152,11 @@ async def test_pages_are_stable_and_complete(catalog_api: Api) -> None:
 
 async def test_a_bad_cursor_or_limit_is_a_field_error(catalog_api: Api) -> None:
     bad_cursor = await catalog_api.client.get("/api/v1/exercises", params={"cursor": "nope!"})
+    non_ascii = await catalog_api.client.get("/api/v1/exercises", params={"cursor": "\u0080"})  # was a 500
     too_many = await catalog_api.client.get("/api/v1/exercises", params={"limit": 501})
 
-    assert bad_cursor.status_code == too_many.status_code == 422
+    assert bad_cursor.status_code == non_ascii.status_code == too_many.status_code == 422
+    assert non_ascii.json()["error"]["fields"] == bad_cursor.json()["error"]["fields"]
     assert bad_cursor.json()["error"]["fields"] == {"cursor": {"key": "errors.field_invalid", "params": {}}}
     assert too_many.json()["error"]["fields"] == {
         "limit": {"key": "errors.too_large", "params": {"max": 500}}

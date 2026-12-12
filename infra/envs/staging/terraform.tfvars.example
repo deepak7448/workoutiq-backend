@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (git-ignored). No secrets here: those go in the `provided` secret (docs/DEPLOY.md).
+api_domain   = "api-staging.example.com"
+media_domain = "media-staging.example.com"
+admin_origin = "https://admin-staging.example.com"
+smtp_host    = "email-smtp.ap-south-1.amazonaws.com"
+smtp_from    = "workoutIQ <no-reply@example.com>"
+alarm_email  = "change-me@example.com"
+# Once their keys are in the `provided` secret, list them here and add their plain settings:
+# provided_secret_keys = ["SMTP_USERNAME", "SMTP_PASSWORD", "SENTRY_DSN", "AI_API_KEY"]
+# extra_environment    = { AI_MODEL = "openai/gpt-oss-120b" }

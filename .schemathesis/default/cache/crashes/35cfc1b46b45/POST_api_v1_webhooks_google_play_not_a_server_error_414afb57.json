@@ -1,0 +1,109 @@
+{
+  "operation": "POST /api/v1/webhooks/google-play",
+  "method": "POST",
+  "path_template": "/api/v1/webhooks/google-play",
+  "fingerprint": "414afb57",
+  "case_id": "tnUL2c",
+  "code_sample": "curl -X POST -H 'Authorization: [Filtered]' -H 'X-App-Version: schemathesis' -H 'Content-Type: application/json' -d '{\"message\": {\"data\": \"\", \"messageId\": \"0\"}}' http://127.0.0.1:8011/api/v1/webhooks/google-play",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8011/api/v1/webhooks/google-play",
+      "url_template": "http://127.0.0.1:8011/api/v1/webhooks/google-play",
+      "headers": {
+        "User-Agent": "schemathesis/4.35.3",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis",
+        "X-Schemathesis-TestCaseId": "tnUL2c",
+        "Content-Type": "application/json",
+        "Content-Length": "43"
+      },
+      "response": {
+        "status_code": 503,
+        "headers": {
+          "date": "Sat, 12 Dec 2026 06:53:38 GMT",
+          "server": "uvicorn",
+          "retry-after": "5",
+          "x-request-id": "bc15f5b7-d86b-4f23-bc81-610f7f29065f",
+          "content-length": "168",
+          "content-type": "application/json",
+          "vary": "Origin",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "cache-control": "no-store"
+        },
+        "body": "{\"error\":{\"code\":\"store_unavailable\",\"message_key\":\"errors.store_unavailable\",\"params\":{},\"fields\":{},\"details\":{},\"request_id\":\"bc15f5b7-d86b-4f23-bc81-610f7f29065f\"}}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "not_a_server_error",
+          "status": "failure",
+          "message": "Server error"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.0021567780058830976,
+          "mode": "positive"
+        },
+        "components": {
+          "HEADER": "positive",
+          "BODY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Valid object",
+            "location": null,
+            "parameter": "application/json",
+            "parameter_location": "BODY",
+            "scenario": "valid_object"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {
+          "HEADER": {
+            "authorization": "[Filtered]"
+          }
+        }
+      },
+      "path": "/api/v1/webhooks/google-play",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis"
+      },
+      "cookies": {},
+      "case_body": {
+        "encoding": "json",
+        "value": {
+          "message": {
+            "data": "",
+            "messageId": "0"
+          }
+        }
+      },
+      "media_type": "application/json",
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/v1/webhooks/google-play",
+      "sent_by_check": false
+    }
+  ],
+  "aliases": [
+    "HIaoKp"
+  ]
+}

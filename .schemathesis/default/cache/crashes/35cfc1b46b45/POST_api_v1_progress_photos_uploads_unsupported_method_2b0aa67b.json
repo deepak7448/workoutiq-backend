@@ -1,0 +1,102 @@
+{
+  "operation": "POST /api/v1/progress-photos/uploads",
+  "method": "DELETE",
+  "path_template": "/api/v1/progress-photos/uploads",
+  "fingerprint": "2b0aa67b",
+  "case_id": "l1cF8g",
+  "code_sample": "curl -X DELETE -H 'Authorization: [Filtered]' -H 'X-App-Version: schemathesis' -H 'Content-Type: application/json' -d '{\"content_type\": \"image/jpeg\", \"size\": 1, \"taken_on\": \"2000-01-01\"}' http://127.0.0.1:8011/api/v1/progress-photos/uploads",
+  "sequence": [
+    {
+      "method": "DELETE",
+      "url": "http://127.0.0.1:8011/api/v1/progress-photos/uploads",
+      "url_template": "http://127.0.0.1:8011/api/v1/progress-photos/uploads",
+      "headers": {
+        "User-Agent": "schemathesis/4.35.3",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis",
+        "X-Schemathesis-TestCaseId": "l1cF8g",
+        "Content-Type": "application/json",
+        "Content-Length": "67"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Sat, 12 Dec 2026 06:53:38 GMT",
+          "server": "uvicorn",
+          "x-request-id": "0ba855ae-d283-4c38-8521-0f5d223f0050",
+          "content-length": "164",
+          "content-type": "application/json",
+          "vary": "Origin",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "cache-control": "no-store"
+        },
+        "body": "{\"error\":{\"code\":\"unauthenticated\",\"message_key\":\"errors.unauthenticated\",\"params\":{},\"fields\":{},\"details\":{},\"request_id\":\"0ba855ae-d283-4c38-8521-0f5d223f0050\"}}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "unsupported_method",
+          "status": "failure",
+          "message": "Wrong response to undeclared method\n\nUnsupported method DELETE returned 401, expected 405 Method Not Allowed\n\nReturn 405 for methods not listed in the OpenAPI spec"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 2.3560132831335068e-06,
+          "mode": "negative"
+        },
+        "components": {
+          "BODY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Unspecified HTTP method: DELETE",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "scenario": "unspecified_http_method"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/v1/progress-photos/uploads",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis"
+      },
+      "cookies": {},
+      "case_body": {
+        "encoding": "json",
+        "value": {
+          "content_type": "image/jpeg",
+          "size": 1,
+          "taken_on": "2000-01-01"
+        }
+      },
+      "media_type": "application/json",
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/v1/progress-photos/uploads",
+      "sent_by_check": false
+    }
+  ],
+  "aliases": [
+    "0LOdVc"
+  ]
+}

@@ -1,3 +1,6 @@
+import pytest
+from alembic.script import ScriptDirectory
+
 from app.core.config import Settings
 from tests.conftest import ClientFactory
 
@@ -28,3 +31,15 @@ async def test_readyz_503_when_redis_is_down(make_client: ClientFactory, setting
 
     assert response.status_code == 503
     assert response.json() == {"status": "fail", "db": "ok", "redis": "fail", "migrations": "ok"}
+
+
+async def test_readyz_stays_200_when_the_schema_is_not_this_releases(
+    make_client: ClientFactory, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A deploy migrates first: the old tasks keep serving the newer schema (and so do rolled-back ones)."""
+    monkeypatch.setattr(ScriptDirectory, "get_current_head", lambda _self: "an_older_release")
+    async with make_client(settings) as client:
+        response = await client.get("/readyz")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "db": "ok", "redis": "ok", "migrations": "fail"}

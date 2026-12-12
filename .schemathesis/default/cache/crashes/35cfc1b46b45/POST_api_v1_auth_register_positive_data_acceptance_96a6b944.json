@@ -1,0 +1,108 @@
+{
+  "operation": "POST /api/v1/auth/register",
+  "method": "POST",
+  "path_template": "/api/v1/auth/register",
+  "fingerprint": "96a6b944",
+  "case_id": "orbZY8",
+  "code_sample": "curl -X POST -H 'Authorization: [Filtered]' -H 'X-App-Version: schemathesis' -H 'Content-Type: application/json' -d '{\"password\": \"[Filtered]\", \"full_name\": \"0\", \"date_of_birth\": \"2000-01-01\", \"adult_confirmed\": false, \"accepted\": {\"terms\": \"0\", \"privacy_notice\": \"0\"}, \"email\": \"\"}' http://127.0.0.1:8011/api/v1/auth/register",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8011/api/v1/auth/register",
+      "url_template": "http://127.0.0.1:8011/api/v1/auth/register",
+      "headers": {
+        "User-Agent": "schemathesis/4.35.3",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis",
+        "X-Schemathesis-TestCaseId": "orbZY8",
+        "Content-Type": "application/json",
+        "Content-Length": "155"
+      },
+      "response": {
+        "status_code": 422,
+        "headers": {
+          "date": "Sat, 12 Dec 2026 06:53:37 GMT",
+          "server": "uvicorn",
+          "x-request-id": "d09b80a4-e9f1-43b4-a31a-19b8c0642fdd",
+          "content-length": "352",
+          "content-type": "application/json",
+          "vary": "Origin",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "cache-control": "no-store"
+        },
+        "body": "{\"error\":{\"code\":\"validation_failed\",\"message_key\":\"errors.validation_failed\",\"params\":{},\"fields\":{\"password\":{\"key\":\"errors.password_too_short\",\"params\":{\"min\":8}},\"adult_confirmed\":{\"key\":\"errors.age_under_18\",\"params\":{\"min\":18}},\"email\":{\"key\":\"errors.email_invalid\",\"params\":{}}},\"details\":{},\"request_id\":\"d09b80a4-e9f1-43b4-a31a-19b8c0642fdd\"}}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "positive_data_acceptance",
+          "status": "failure",
+          "message": "Schema-valid request rejected\n\nValid data should have been accepted\nExpected: 2xx, 3xx, 401, 403, 404, 409, 429, 5xx"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.00393492600414902,
+          "mode": "positive"
+        },
+        "components": {
+          "BODY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Valid object",
+            "location": null,
+            "parameter": "application/json",
+            "parameter_location": "BODY",
+            "scenario": "valid_object"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/v1/auth/register",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis"
+      },
+      "cookies": {},
+      "case_body": {
+        "encoding": "json",
+        "value": {
+          "password": "[Filtered]",
+          "full_name": "0",
+          "date_of_birth": "2000-01-01",
+          "adult_confirmed": false,
+          "accepted": {
+            "terms": "0",
+            "privacy_notice": "0"
+          },
+          "email": ""
+        }
+      },
+      "media_type": "application/json",
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/v1/auth/register",
+      "sent_by_check": false
+    }
+  ],
+  "aliases": [
+    "F6HrTK"
+  ]
+}

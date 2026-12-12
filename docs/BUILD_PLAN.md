@@ -27,7 +27,7 @@ your decisions: [DECISIONS.md](DECISIONS.md).
 | 8 | Subscriptions (**DONE on fake stores** 2026-12-11: D-4 = A, Play + App Store; reviews + fix rounds 1–3, sandbox allow-list, purchases tied to accounts, admin "Test purchase accounts" card; **open:** one sandbox purchase + restore on each store, waits for the user's store accounts) | D-4 (decided), store accounts | 2–2.5 days |
 | 9 | Admin API (**DONE, backend only** 2026-12-11: D-14 decided; reviews + fix rounds 1–2 (parts 1–2) and 1–2 (parts 3–4); migrations 0013–0016; `make check` 2050 passed; **open:** the admin suite in http mode, deferred by the user with the admin ↔ API integration, see pending.md) | D-14 (decided) | 3–4 days |
 | 10 | Export, delete, DPDP (**DONE** 2026-12-12: D-9 and D-11 decided; reviews + fix rounds 1–2, security PASS; migrations 0017–0019; `make check` 2151 passed, 98%; **open for Phase 11:** DB role split for the audit log, bucket lifecycle rules, 1-year log archive, restore drill) | D-9, D-11 (decided) | 1–1.5 days |
-| 11 | Hardening, deploy, CI/CD, backups | D-1, D-13 | 2–3 days |
+| 11 | Hardening, deploy, CI/CD, backups (**DONE locally** 2026-12-12: D-1 AWS Mumbai one account locked down, D-13 Sentry, D-20 own repo; reviews + fix rounds 1–3, security PASS; `make check` 2250 passed, 98%; restore drill PASS; **open:** 17 version pins, then the first staging deploy on your AWS account, domain and GitHub repo, see docs/DEPLOY.md) | D-1, D-13, D-20 (decided) | 2–3 days |
 | | **Total** | | **about 19–23 working days** |
 
 Order notes:
@@ -835,6 +835,77 @@ text needs legal review).
 ---
 
 ## Phase 11 — Hardening, deploy, CI/CD, backups (2–3 days)
+
+**Status 2026-12-12: built locally, review fix round 1 done (re-review pending); not deployed** (no AWS account, domain or GitHub repo yet;
+DECISIONS D-1, D-13, D-20 decided by the user). Built:
+- CI `.github/workflows/ci.yml` (lint, types, migration round-trip + `alembic check`, tests with the 85 %
+  `services/` coverage floor, `docs/openapi.json` up to date, pip-audit, gitleaks, image builds; fitzone-design
+  checked out at `fitzone-design.ref`) and CD `deploy.yml` + `infra/deploy.sh` (OIDC to AWS, images tagged with
+  the SHA, migrations as a one-off task, staging smoke test of `/readyz` and a sign-in, production on a `v*` tag
+  after approval, first-deploy roles step).
+- OpenTofu `infra/` (`global`: ECR, GitHub OIDC deploy roles, budget; `modules/workoutiq` + `envs/staging|prod`:
+  VPC with isolated subnets, RDS 16 with 14-day PITR, two ElastiCache Redis, S3 private/media/backups/logs with
+  the lifecycle rules, CloudFront, ECS services api/worker/email-worker/video-worker/encoder, one-off tasks,
+  weekly backup schedule, Secrets Manager, ALB + ACM, logs 30 days + 1-year Glacier archive, metric filters,
+  alarms, dashboard). Not validated: no `tofu` binary on this machine.
+- The video encoder in its own container (`app/encoder.py`, `app/clients/video_encoder.py`, `VIDEO_ENCODER_URL`),
+  Sentry with scrubbing (`app/clients/error_tracker.py`), queue-depth reports, the orphan heart-rate sweep
+  (migration `0020`), `FORWARDED_ALLOW_IPS=*` refused online, every placeholder secret refused online.
+- Database role split (`scripts/db_roles.py`, test as a non-owner role), backups (`scripts/backup.sh`, docker target
+  `backup`), restore (`scripts/after_restore.py`, `scripts/restore_drill.sh`, runbook rewritten), load test
+  (`loadtest/locustfile.py`, `scripts/loadtest_users.py`), security walk-through (docs/SECURITY.md).
+
+**Local results (not staging numbers):** load test, 200 phones for 2 minutes against one uvicorn process with
+Locust on the same machine: 26 248 requests, **0 failures**, 219 req/s; server p50/p95 (access log): catalogue
+lists 15/74 ms, exercise detail 14/66 ms, history 27/149 ms, sync C1 68/910 ms, C2 (40 sets) 73/850 ms (one
+saturated process; a single phone: C1 64 ms, C2 30 ms). Restore drill: dump 4.8 MB, 201 accounts restored, the 5
+deleted after the dump closed again and purged, PASS. Schemathesis 4.35 (`--checks all`, 8 minutes, 174
+operations, ~81 000 cases): the first run found a real 500 (a catalogue or history `cursor` with non-ASCII
+characters: `b64decode` raises a plain ValueError, which pydantic turned into a 500), fixed in
+`app/core/pagination.py` with tests; the re-run has **no 500**. What it still lists, all by design: the two store
+webhooks answer 503 `store_unavailable` with no store set up (dev); 13 "schema-valid request rejected" (rules the
+schema can't say: email format, password length, opaque cursors, the activity-goal maximum from the settings);
+4 "undeclared method" (a path parameter matches a literal segment, e.g. `DELETE /progress-photos/uploads` is
+`DELETE /progress-photos/{id}`, so it answers 401 before 405).
+
+**Review fix round 1 (2026-12-12).** User decisions recorded in DECISIONS D-1 (one AWS account, locked down;
+encoder S3 locked to our buckets; a restore signs everyone out). B1 `/readyz` is 503 only for the database or
+Redis (migrations reported, `migrations_not_at_head` → a 15-minute alarm, smoke tests require `ok`); B2 a re-run
+deploy skips images already pushed; the deploy workflow calls `ci.yml` and staging needs it, production checks the
+commit's main-branch deploy run and deploys the `staged-<sha>` digests (DEPLOY.md "How a release is fenced");
+`deploy.sh` copies the template revisions OpenTofu lists in SSM, checks each rollout `COMPLETED` on the registered
+ARN and pins the backup schedule; `infra/tag_images.sh`; ECR keeps `release-*`; media bucket AES256 and CloudFront
+on its own domain with TLS 1.2; S3 endpoint policy; the video worker's own security group; the encoder refuses a
+second request (503) and the worker reads its answer capped and checks it; Sentry allow-list + route template;
+`verify-full` with the RDS CA bundle; a read-only `workoutiq_backup` role for `pg_dump` (password via env),
+`set -euo pipefail`, read-back with `pg_restore --list`, failed-backup EventBridge alarm; `scripts/after_restore.py`
+(renamed from `restore_deletions.py`: also ends every session and matches staff to live); `https://` admin
+origin required online; pins as placeholders with the CI gate `scripts/check_pins.py` and Dependabot. Results:
+`make check` 2239 passed, 17 skipped (test_db_roles skips cleanly on a login without CREATEROLE), 98 %; the
+role-split and restore tests on a superuser cluster 17 passed; orphan heart-rate sweep on 1 M summaries
+1712 ms / 2.67 M buffers → 74 ms / 85 k buffers (window 30–37 days); restore drill with the backup role and a
+live database that deleted 5 accounts, removed one admin role and suspended one support account: 5 purged, 195
+sessions ended, 2 staff changes, PASS.
+
+**Review fix round 2 (2026-12-12, last).** User decision (DECISIONS D-1 notes, restore runbook): after a restore
+every account takes `email`, `password_hash` and `status` from the live database, staff also their role.
+Security H-1/L-1: production deploys only the digests the commit's main-branch push run recorded when it built
+them (`infra/build_images.sh`: buildx `--metadata-file`, `--provenance=false`, artifact `image-digests`, a
+first attempt refuses an existing `<sha>` tag; `infra/release_digests.sh`; `infra/tag_images.sh` checks every
+tag against the record before tagging anything; `deploy.sh` takes a digest folder); DEPLOY.md "How a release
+is fenced" corrected (both roles can write tags; the gates are the reviewer with prevent self-review and a
+`v*` tag ruleset; L-2 staging tasks in prod subnets documented). M-2: BuildKit image, uv and pip-audit
+pinned; `check_pins.py` reads lowercase `from`, `RUN --mount=…from=`, job/service containers, flow style,
+`*.yaml`, BuildKit, uv and `uvx`. L-3: backups read back in full (`pg_restore --file=/dev/null`) from
+`incoming/` before moving to `weekly/`, plus a 7-day no-backup alarm. L-4: the encoder's answer gets the MP4
+box walk. Nits: `workoutiq_backup` can't create temp tables (TEMPORARY revoked from PUBLIC; `lo_create`
+noted), gitleaks permissions and Dependabot secret. Results: `make check` 2255 passed, 5 skipped, 75 xfailed,
+98 % (superuser cluster, role tests included); infra scripts against stub `aws`/`gh`/`docker`: 16 cases
+(forged `<sha>`, `staged-<sha>`, fork/manual/other-workflow runs) as expected; a dump with corrupted table data
+passes `pg_restore --list` but is refused by the full read and never reaches `weekly/`; restore drill with a
+live database that deleted 5 accounts, removed one admin role, suspended a staff and a plain account and
+changed a password: 5 purged, 195 sessions ended, 3 accounts and 1 role matched to live, 0 accounts differing
+from live, PASS.
 
 **Goal.** Staging and production run the same images, deploys are automatic to staging and approved to production,
 backups are tested, and the security and load checks pass.

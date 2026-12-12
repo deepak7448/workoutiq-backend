@@ -23,13 +23,14 @@ import json
 import os
 import signal
 import tempfile
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+import httpx
 import magic
 
 from app.clients.storage import Storage
+from app.clients.video_encoder import CleanVideo, EncoderRefused, clean_remotely
 from app.core.messages import ErrorCode
 from app.services.file_checks import (
     SNIFF_BYTES,
@@ -73,14 +74,6 @@ MP4_TOP_LEVEL = frozenset(
 MP4_PADDING = frozenset({b"free", b"skip", b"wide", b"uuid"})
 # WebM's top level: the EBML header, then the Segment (no Void padding, where a file could hide).
 EBML_TOP_LEVEL = frozenset({0x1A45DFA3, 0x18538067})
-
-
-@dataclass(frozen=True)
-class CleanVideo:
-    data: bytes
-    width: int
-    height: int
-    duration_s: float
 
 
 def hidden() -> FileRefused:
@@ -264,11 +257,32 @@ async def clean_video(data: bytes, max_bytes: int, max_seconds: int) -> CleanVid
     return CleanVideo(clean, stream["width"], stream["height"], stream["duration"])
 
 
-async def checked_video(storage: Storage, key: str, max_bytes: int, max_seconds: int) -> CleanVideo:
-    """The whole pipeline for an uploaded video at `key`. Raises FileRefused."""
+def checked_answer(video: CleanVideo, max_seconds: int) -> CleanVideo:
+    """The encoder's answer, trusted no more than an upload (it decodes hostile files): an MP4 by its bytes,
+    with nothing after its last box, and sizes and a length within the ceilings the encoder enforces."""
+    sniffed = magic.from_buffer(video.data[:SNIFF_BYTES], mime=True)
+    sizes_ok = video.width > 0 and video.height > 0 and video.width * video.height <= MAX_PIXELS
+    if sniffed != STORED_TYPE or not sizes_ok or not 0 < video.duration_s <= max_seconds:
+        raise FileRefused(ErrorCode.FILE_UNREADABLE)
+    CONTAINER_ENDS[STORED_TYPE](video.data)
+    return video
+
+
+async def checked_video(
+    storage: Storage, key: str, max_bytes: int, max_seconds: int, encoder: httpx.AsyncClient | None
+) -> CleanVideo:
+    """The whole pipeline for an uploaded video at `key`: in the encoder's own container when there is one
+    (staging, prod), else in this process (dev, test). Raises FileRefused."""
     original = await read_upload(storage, key, max_bytes)
     try:
-        return await clean_video(original, max_bytes, max_seconds)
+        if encoder is None:
+            return await clean_video(original, max_bytes, max_seconds)
+        try:
+            return checked_answer(
+                await clean_remotely(encoder, original, max_bytes, max_seconds), max_seconds
+            )
+        except EncoderRefused as refused:
+            raise FileRefused(ErrorCode(refused.reason)) from None
     except FileRefused as refused:
         log_refusal(refused, original)
         raise

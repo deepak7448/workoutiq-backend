@@ -3,10 +3,11 @@
 The server for workoutIQ (FITZONE): accounts, catalogue, workout sync from the phone, AI coach, subscriptions,
 the admin API, and data export / deletion.
 
-**Status: Phase 1 (core and auth) built.** Register / verify (email code) / sign-in / refresh rotation / sign-out,
-password reset and change, staff cookie sign-in with CSRF, RBAC from `admin_demo.json`, `/api/v1/me`, app config,
-one error format, request ids, access logs without secrets, rate limits. Email goes out over SMTP
-(provider still open, DECISIONS D-5); dev prints it to the console by default. The phone (`../workoutiq-mobile/`) still runs without a server (`NoServerSyncApi`) and the admin
+**Status: phases 0–10 built and reviewed; phase 11 (hardening, CI/CD, infrastructure, backups) built locally
+2026-12-12.** Accounts and sign-in, catalogue, workout sync, activity and heart-rate imports, personal data,
+AI coach, notification preferences, subscriptions (on fake stores until the sandbox check), the admin API,
+export and account deletion. Deploying needs your AWS account, domain and GitHub repo: [docs/DEPLOY.md](docs/DEPLOY.md).
+The phone (`../workoutiq-mobile/`) still runs without a server (`NoServerSyncApi`) and the admin
 (`../workoutiq-admin/`) on sample data.
 
 ## Run locally
@@ -30,6 +31,7 @@ make dev                # http://localhost:8000/readyz (API docs at /docs)
 make worker             # in a second terminal: sends queued email; dev prints sign-up codes here
 make messages           # after editing app/core/messages.py: rewrites docs/messages.md
 make email-previews     # after editing app/templates/email/: rewrites docs/email-previews/*.html
+make openapi            # after changing a route or schema: rewrites docs/openapi.json (CI checks it)
 uv run python -m scripts.create_staff --email you@example.com --role admin   # first admin; prompts for a password
 ```
 
@@ -57,6 +59,30 @@ TEST_S3_ENDPOINT_URL=http://127.0.0.1:9000 uv run pytest tests/integration/test_
 Uploaded files are checked in the worker by the shared pipeline (ARCHITECTURE §11a): real type from the bytes,
 no hidden content, safe decode, re-encode to WebP with no metadata. There is no antivirus engine (D-14).
 
+## Checks beyond `make check`
+
+```bash
+# Load test (dev or staging only): 200 phones syncing a 40-set workout and reading the catalogue.
+uv run python -m scripts.loadtest_users 200 build/loadtest_tokens.json   # tokens to the file only, never printed
+uv run locust -f loadtest/locustfile.py --headless --host http://localhost:8000 --users 200 --spawn-rate 20 --run-time 2m
+# Fuzz every endpoint from the OpenAPI schema (dev server; a dev token).
+uv run schemathesis run http://localhost:8000/openapi.json --checks all -H "Authorization: Bearer <token>"
+# Backup and the restore drill (docs/runbooks/restore.md).
+scripts/backup.sh build/drill.dump
+LIVE_DATABASE_URL=… RESTORED_DATABASE_URL=… scripts/restore_drill.sh build/drill.dump
+```
+
+The role-split test (`tests/integration/test_db_roles.py`) needs a test database login that may create roles
+(CI's can); it is skipped otherwise.
+
+## Deploy (AWS Mumbai)
+
+`infra/` (OpenTofu/Terraform: `global`, `modules/workoutiq`, `envs/staging`, `envs/prod`), `infra/deploy.sh`,
+`.github/workflows/ci.yml` and `deploy.yml`, `docker/Dockerfile` (targets `api`, `worker`, `backup`; the seed data
+is the `seed` build context). The first deploy, step by step: [docs/DEPLOY.md](docs/DEPLOY.md). Runbooks:
+[restore](docs/runbooks/restore.md), [breach](docs/runbooks/breach.md) (draft). Security walk-through:
+[docs/SECURITY.md](docs/SECURITY.md).
+
 ## Stack (fixed by the master spec §2)
 
 Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2 (async) · Alembic · PostgreSQL 16 · Redis 7 · arq (background
@@ -73,6 +99,9 @@ env file in git.
 | [docs/API.md](docs/API.md) | Every endpoint under `/api/v1`, with auth, request/response, errors, idempotency, pagination; the Flutter sync contract rows; the admin API mapped to the admin's `AdminApi` |
 | [docs/BUILD_PLAN.md](docs/BUILD_PLAN.md) | Phase 0 (local setup with exact commands and file contents) and phases 1–11, each with setup, files, endpoints, tables, tests, done checks, what it unlocks in the apps, and time; deployment, CI, backups, environments |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Questions for you, each with options and a recommendation |
+| [docs/DEPLOY.md](docs/DEPLOY.md) | The first deploy to AWS (staging, then production), day-to-day deploys, roll-backs, logs, backups, alarms |
+| [docs/SECURITY.md](docs/SECURITY.md) | OWASP API Top 10 walk-through with the test behind each item |
+| [docs/openapi.json](docs/openapi.json) | The API description (`make openapi`; served only in dev) |
 
 ## Sources
 
@@ -82,4 +111,3 @@ env file in git.
 `../workoutiq-mobile/lib/app/data/services/sync_api.dart`, `sync_service.dart` · `../fitzone-design/data/*.json` ·
 `../workoutiq-admin/src/shared/lib/api/types.ts` · `../pending.md`.
 
-Note: AGENTS.md still names this folder `backend/`; it becomes `workoutiq-backend/` once the plan is approved.

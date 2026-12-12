@@ -1,0 +1,94 @@
+{
+  "operation": "GET /api/v1/programs",
+  "method": "GET",
+  "path_template": "/api/v1/programs",
+  "fingerprint": "b8850c91",
+  "case_id": "XhsS0z",
+  "code_sample": "curl -X GET -H 'Authorization: [Filtered]' -H 'X-App-Version: schemathesis' 'http://127.0.0.1:8011/api/v1/programs?cursor=%C2%A9%C2%BC%F0%AB%87%87'",
+  "sequence": [
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8011/api/v1/programs?cursor=%C2%A9%C2%BC%F0%AB%87%87",
+      "url_template": "http://127.0.0.1:8011/api/v1/programs",
+      "headers": {
+        "User-Agent": "schemathesis/4.35.3",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis",
+        "X-Schemathesis-TestCaseId": "XhsS0z"
+      },
+      "response": {
+        "status_code": 500,
+        "headers": {
+          "date": "Sat, 12 Dec 2026 06:43:41 GMT",
+          "server": "uvicorn",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "cache-control": "no-store",
+          "x-request-id": "2c742c8c-1638-42a0-bc3b-18daaedd69d1",
+          "content-length": "158",
+          "content-type": "application/json"
+        },
+        "body": "{\"error\":{\"code\":\"server_error\",\"message_key\":\"errors.server_error\",\"params\":{},\"fields\":{},\"details\":{},\"request_id\":\"2c742c8c-1638-42a0-bc3b-18daaedd69d1\"}}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "not_a_server_error",
+          "status": "failure",
+          "message": "Server error"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.0005496520025189966,
+          "mode": "positive"
+        },
+        "components": {
+          "QUERY": "positive"
+        },
+        "phase": {
+          "name": "fuzzing",
+          "data": {
+            "type": "FuzzingPhaseData",
+            "description": "Positive test case",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "mutations": []
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/v1/programs",
+      "path_parameters": {},
+      "query": {
+        "cursor": "\u00a9\u00bc\ud86c\uddc7"
+      },
+      "case_headers": {
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis"
+      },
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "GET /api/v1/programs",
+      "sent_by_check": false
+    }
+  ],
+  "aliases": []
+}

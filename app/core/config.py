@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     # Salt for hashing user ids in logs.
     log_hash_salt: str
     admin_origin: str = "http://localhost:3000"
+    # Uvicorn reads this itself (X-Forwarded-For is trusted only from these addresses or networks); it is
+    # declared here only so staging and prod can refuse "*", which would take the client's own claim as its
+    # IP and let anyone dodge the per-IP rate limits.
+    forwarded_allow_ips: str = "127.0.0.1"
     # Email (DECISIONS D-5: provider-neutral SMTP). "console" prints codes: staging and prod refuse it.
     email_backend: Literal["console", "smtp"] = "console"
     smtp_host: str | None = None
@@ -97,6 +101,13 @@ class Settings(BaseSettings):
     appstore_private_key: SecretStr | None = None  # the In-App Purchase key (.p8 contents)
     appstore_product_ids: dict[str, str] = {}
 
+    # Error reports (DECISIONS D-13: Sentry on staging and prod, scrubbed; app/clients/error_tracker.py).
+    # Unset = off (dev, test); staging and prod refuse to start without it.
+    sentry_dsn: SecretStr | None = None
+    # The video encoder's own container (no network, no secrets; ARCHITECTURE §11a step 8). Unset = ffmpeg
+    # runs inside the video worker (dev, test); staging and prod refuse that.
+    video_encoder_url: str | None = None
+
     # Only the test suite reads these.
     test_database_url: str | None = None
     test_redis_url: str | None = None
@@ -132,6 +143,29 @@ class Settings(BaseSettings):
                     f"{name} is a placeholder or shorter than {MIN_SECRET_BYTES} bytes; "
                     f"set a real secret before starting with ENV={self.env}"
                 )
+        # A connection URL's password counts as a secret too.
+        for name, url in (
+            ("DATABASE_URL", self.database_url),
+            ("REDIS_URL", self.redis_url),
+            ("CACHE_REDIS_URL", self.cache_redis_url),
+        ):
+            if is_placeholder(urlsplit(url).password or ""):
+                raise ValueError(f"{name} has a placeholder password; set it before ENV={self.env}")
+        dsn = self.sentry_dsn.get_secret_value() if self.sentry_dsn else ""
+        if not dsn or is_placeholder(dsn):
+            raise ValueError(f"SENTRY_DSN is unset or a placeholder; ENV={self.env} reports errors to Sentry")
+        # The admin's cookies are `__Host-` (Secure) and CORS trusts this one origin: never plain http.
+        if not self.admin_origin.startswith("https://"):
+            raise ValueError(f"ADMIN_ORIGIN must be an https:// origin with ENV={self.env}")
+        if "*" in self.forwarded_allow_ips:
+            raise ValueError(
+                f"FORWARDED_ALLOW_IPS=* trusts any client's X-Forwarded-For; ENV={self.env} "
+                "needs the load balancer's subnets"
+            )
+        if not self.video_encoder_url:
+            raise ValueError(
+                f"VIDEO_ENCODER_URL is unset; ENV={self.env} encodes videos in their own container"
+            )
         if self.email_backend == "console":
             raise ValueError(f"EMAIL_BACKEND=console prints codes; ENV={self.env} needs EMAIL_BACKEND=smtp")
         if self.smtp_security == "none":

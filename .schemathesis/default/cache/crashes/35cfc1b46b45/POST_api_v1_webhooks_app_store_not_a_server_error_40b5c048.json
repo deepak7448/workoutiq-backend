@@ -1,0 +1,101 @@
+{
+  "operation": "POST /api/v1/webhooks/app-store",
+  "method": "POST",
+  "path_template": "/api/v1/webhooks/app-store",
+  "fingerprint": "40b5c048",
+  "case_id": "mAwoxP",
+  "code_sample": "curl -X POST -H 'Authorization: [Filtered]' -H 'X-App-Version: schemathesis' -H 'Content-Type: application/json' -d '{\"signedPayload\": \"0\"}' http://127.0.0.1:8011/api/v1/webhooks/app-store",
+  "sequence": [
+    {
+      "method": "POST",
+      "url": "http://127.0.0.1:8011/api/v1/webhooks/app-store",
+      "url_template": "http://127.0.0.1:8011/api/v1/webhooks/app-store",
+      "headers": {
+        "User-Agent": "schemathesis/4.35.3",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis",
+        "X-Schemathesis-TestCaseId": "mAwoxP",
+        "Content-Type": "application/json",
+        "Content-Length": "22"
+      },
+      "response": {
+        "status_code": 503,
+        "headers": {
+          "date": "Sat, 12 Dec 2026 06:53:38 GMT",
+          "server": "uvicorn",
+          "retry-after": "5",
+          "x-request-id": "e7fc1675-1db8-46e3-a8f4-474d122cf960",
+          "content-length": "168",
+          "content-type": "application/json",
+          "vary": "Origin",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "cache-control": "no-store"
+        },
+        "body": "{\"error\":{\"code\":\"store_unavailable\",\"message_key\":\"errors.store_unavailable\",\"params\":{},\"fields\":{},\"details\":{},\"request_id\":\"e7fc1675-1db8-46e3-a8f4-474d122cf960\"}}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "not_a_server_error",
+          "status": "failure",
+          "message": "Server error"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.001090090983780101,
+          "mode": "positive"
+        },
+        "components": {
+          "BODY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Valid object",
+            "location": null,
+            "parameter": "application/json",
+            "parameter_location": "BODY",
+            "scenario": "valid_object"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/v1/webhooks/app-store",
+      "path_parameters": {},
+      "query": {},
+      "case_headers": {
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis"
+      },
+      "cookies": {},
+      "case_body": {
+        "encoding": "json",
+        "value": {
+          "signedPayload": "0"
+        }
+      },
+      "media_type": "application/json",
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "POST /api/v1/webhooks/app-store",
+      "sent_by_check": false
+    }
+  ],
+  "aliases": [
+    "aDd5pt"
+  ]
+}

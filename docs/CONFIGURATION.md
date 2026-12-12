@@ -184,6 +184,8 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `PURGE_BATCH` | `app/services/retention.py` | code | infrastructure: rows per retention statement (1000), so each transaction and lock stays short |
 | `PURGE_RETRY_AFTER` | `app/services/retention.py` | code | infrastructure: the nightly sweep re-runs only account purges requested over an hour ago (the queued job runs at once) |
 | `PURGES_PER_RUN` | `app/services/retention.py` | code | infrastructure: unfinished account purges re-run per night (100) |
+| `ORPHAN_HEART_RATE_DAYS` | `app/services/retention.py` | code | privacy bound accepted in the security review (L2, 2026-12-10): a `workout` heart-rate summary whose workout hasn't arrived within 30 days is removed by the nightly purge (phase 11); data with no purpose, not a product choice |
+| `ORPHAN_HEART_RATE_WINDOW_DAYS` | `app/services/retention.py` | code | performance bound (phase 11 review S3): the orphan sweep looks only at summaries 30–37 days old, so a night's work doesn't grow with every summary ever kept; 7 days covers a missed week of nightly purges |
 
 Rate limits written inline as `rate_limit(bucket, limit, window_s)` arguments are code (they protect the server,
 not a product choice). The guard test doesn't read call arguments, so every one is stated here: `catalogue`

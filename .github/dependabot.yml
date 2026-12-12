@@ -1,0 +1,23 @@
+# Keeps the pins current (docs/DEPLOY.md "Pins", security review M1): GitHub Actions at commit SHAs, Python
+# packages in uv.lock, Docker base images at digests. Weekly, one pull request per ecosystem; CI checks each.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
+  # uv.lock (Dependabot's `uv` ecosystem reads it; `pip` would only see pyproject.toml).
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly

@@ -1,0 +1,7 @@
+# Copy to backend.hcl (git-ignored) with your state bucket (docs/DEPLOY.md step 3), then in each root:
+#   tofu init -backend-config=../backend.hcl            (global)
+#   tofu init -backend-config=../../backend.hcl         (envs/staging, envs/prod)
+bucket       = "change-me-workoutiq-tfstate"
+region       = "ap-south-1"
+encrypt      = true
+use_lockfile = true

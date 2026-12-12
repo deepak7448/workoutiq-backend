@@ -101,6 +101,7 @@ flowchart LR
 |---|---|---|
 | `api` | FastAPI app under Uvicorn (one Docker image). Stateless: no session in memory. | More replicas behind the load balancer |
 | `worker` | Same image, started as `arq app.worker.main.WorkerSettings`. Runs jobs and cron. | More worker processes |
+| `encoder` | The worker image, started as `uvicorn app.encoder:app`: ffprobe/ffmpeg for admin videos, no secrets, no network out (phase 11) | One at a time per task; more tasks |
 | `postgres` | One PostgreSQL 16 database, `workoutiq`. | Bigger instance; read replica later if needed |
 | `redis` | Redis 7. Cache, rate-limit counters, idempotency replay, arq queue. Nothing here is the only copy of anything. | Bigger instance |
 | object storage | S3 API. Buckets: `wiq-public` (published catalogue media, GLB, via CDN), `wiq-private` (progress photos, profile photos, data exports, upload staging). | Managed |
@@ -465,7 +466,7 @@ app's Redis connection pool (`REDIS_URL`, not the cache Redis) and keeps our key
 The check and the hit are one Lua script, so a parallel burst can't pass the limit; refused hits aren't counted,
 so waiting `Retry-After` (from the window's reset time, at least 1 s) always works. A Redis error is raised, never
 swallowed: an unchecked limit refuses (503 `unavailable`). Key = user id when signed in,
-else client IP (uvicorn `--proxy-headers` with `--forwarded-allow-ips` set to our load balancer only). Phase 1
+else client IP (uvicorn `--proxy-headers` with `FORWARDED_ALLOW_IPS` set to our load balancer only: on AWS the ALB's subnets, set by `infra/`; staging and prod refuse `*`, which would make the client IP the left-most, client-written `X-Forwarded-For` entry). Phase 1
 keeps the limits as constants next to the code that applies them; they move to env settings if a deploy ever
 needs different numbers. Starting values:
 
@@ -655,8 +656,12 @@ add their own (7 to 10 below). The worker's `process_upload` picks the check by 
    (= the upload limit; over it → `file_too_large`); 2 threads; **no environment but `PATH=/usr/bin`** (no
    secrets inherited); **its own process group**, killed (SIGKILL) and waited for whenever the call ends early
    (time-out, job cancelled). The worker image installs ffmpeg (`docker/Dockerfile`, target `worker`).
-   **Phase 11 (user decision 2026-12-11, not built yet):** the encoder runs in its own container with no
-   network and no secrets; the worker hands it the file and takes back the clean copy.
+   **Phase 11 (user decision 2026-12-11, built 2026-12-12):** the encoder runs in its own container with no
+   network and no secrets (`app/encoder.py`, `uvicorn app.encoder:app --port 8080`, the worker image); the video
+   worker sends it the upload's bytes and takes back the clean MP4 (`app/clients/video_encoder.py`,
+   `VIDEO_ENCODER_URL`, required in staging and prod; unset in dev and test, where ffmpeg runs in the worker).
+   On AWS it sits in isolated subnets: inbound only from the workers, outbound only to the ECR/logs endpoints and
+   S3, no task role, read-only root file system.
 9. **3D models (GLB)** (`app/services/glb.py`, D-14; no extra package): ≤ `uploads.glb_max_mb` (25 MB); the
    12-byte header (magic `glTF`, version 2, a declared length equal to the file's size: bytes after it →
    `file_has_hidden_content`, short → `file_unreadable`); exactly a JSON chunk then a BIN chunk (no BIN →
@@ -743,10 +748,24 @@ Status codes: 400 malformed JSON · 401 · 403 · 404 · 405 · 409 · 413 · 41
 - **Request ids:** `X-Request-ID` echoed on every response and inside every error body.
 - **Health:** `GET /healthz` (process is up, no deps) and `GET /readyz` (DB `SELECT 1`, Redis `PING`, migrations at
   head). Both outside `/api/v1`, not rate-limited, no auth, no details in the body beyond ok/fail per dependency.
-- **Metrics:** Prometheus at `GET /metrics` on an internal port only: request count/latency by route template and
-  status, DB pool use, Redis latency, arq queue depth and job failures, coach tokens used, sync outcomes by code.
-- **Errors:** an error tracker (Sentry or similar) is optional, **Open → D-13**; if used, request bodies and
-  headers are scrubbed before sending.
+  `/readyz` is the load balancer's health check: 503 only when the database or Redis fails. The migration
+  state is reported (`"migrations": "fail"` when the code's head and the database's differ) but doesn't fail
+  it, because old tasks serve a newer schema during every deploy and after a rollback (expand → migrate →
+  contract); it logs `migrations_not_at_head` instead (an alarm after 15 minutes), and the deploy's smoke test
+  requires `"ok"` (phase 11 review B1).
+- **Metrics (phase 11):** taken from the log lines by CloudWatch metric filters (`infra/modules/workoutiq/
+  observability.tf`), so the app has no metrics endpoint or client: request count and latency p50/p95 (from
+  `request` lines, health checks left out), 5xx, coach tokens in/out (`coach_answer`), and the jobs waiting on
+  each arq queue (`queue_depth`, logged every minute by the worker's `report_queue_depth`). One dashboard per
+  environment; alarms (email) on 5xx rate over 5 %, `/readyz` failing (the load balancer's health check), the code
+  and the schema at different migrations for 15 minutes, a queue stuck for 15 minutes or the worker not
+  reporting, a failed weekly backup, database storage at 80 %, and the monthly budget.
+- **Log retention:** 30 days searchable in CloudWatch, plus a copy streamed to S3 and kept 1 year in Glacier
+  (D-9, user 2026-12-12).
+- **Errors (D-13, decided 2026-12-12):** Sentry on staging and prod (`app/clients/error_tracker.py`, initialised in
+  `create_app` and when the worker module loads). Only the exception type, the stack (no local variables), the
+  route template (never the path) and the release are sent; bodies, headers, cookies, query strings, users, log
+  lines and job arguments are never collected, and `scrubbed` keeps only an allow-list of event fields.
 
 ---
 
@@ -921,14 +940,15 @@ phone ──POST /v1/ai-coach/chat (SSE, Idempotency-Key)──▶ api
 | Sensitive business flows (API6) | Purchases verified with the store server-side only (spec §26 "do not simulate successful payments") |
 | SSRF (API7) | The server never fetches client-supplied URLs; uploads go to presigned S3 keys we choose |
 | Misconfiguration (API8) | Security headers, CORS allow-list, debug off, docs (`/docs`, `/openapi.json`) on in dev only, non-root container |
-| Inventory (API9) | One OpenAPI file generated in CI and committed to `docs/openapi.json` (phase 11) |
+| Inventory (API9) | One OpenAPI file, `make openapi` → `docs/openapi.json`, committed; CI fails when it is out of date (phase 11). The walk-through with a test per item: [SECURITY.md](SECURITY.md) |
 | Unsafe consumption (API10) | Store webhooks verified (Google Pub/Sub OIDC token: Google's keys via PyJWT's cached `PyJWKClient`, audience, issuer, service-account email + `email_verified`; Apple: signed JWS chain to Apple Root CA G3, bundle id, via `app-store-server-library`). A webhook only says "look again": the state always comes from the store's server API (REVOKE / SUBSCRIPTION_REVOKED end access at once; a refund ends it only if the store no longer grants the period). No database transaction or row lock is held while a store is asked (deadlocks, pool exhaustion); one purchase's writes serialise on an advisory lock, restores take them in sorted order. Each store answer carries the database time it was asked (`clock_timestamp()`); a row holding a later answer or notification (`last_verified_at`) drops it, and a refund that arrives during a verify's store call makes it ask once more. **Play purchase acknowledgement:** the phone's `completePurchase`, only after `/verify` returns 200 (never the server); Google refunds a purchase not acknowledged within 3 days, so an unverified purchase is never kept by mistake. A purchase naming another account (appAccountToken / obfuscatedExternalAccountId) is refused (409); on the live server store test purchases give Premium only to the admin's `sandbox_purchase_accounts` |
 | Input validation | Pydantic v2 strict models, bounds, enums; SQL only via SQLAlchemy parameters |
-| Secrets | Env vars only; `.env.example` in git with placeholders; real `.env` blocked by the repo's guard hook; prod secrets in the host's secret manager (D-1) |
+| Secrets | Env vars only; `.env.example` in git with placeholders; real `.env` blocked by the repo's guard hook; staging and prod read theirs from AWS Secrets Manager at task start (D-1); staging and prod refuse every placeholder secret (a test lists them all) |
 | Audit logging | `audit_logs` for every staff write and for sensitive user actions (login from a new device is **not** tracked — not asked for) |
 | Secure account deletion | §18 below |
 | Transport | HTTPS only, HSTS; TLS at the load balancer; DB and Redis on a private network with TLS where the host offers it |
-| At rest | Managed DB/storage encryption at rest; private bucket; field-level encryption **Open → D-15** |
+| At rest | Managed DB/storage encryption at rest; private buckets; field-level encryption **Open → D-15** |
+| Database rights | The API and workers connect as `workoutiq_app` (rows only; on `audit_logs` SELECT, INSERT, DELETE); migrations as `workoutiq_owner` (`scripts/db_roles.py`, phase 11) |
 
 ---
 
@@ -1003,7 +1023,7 @@ DB pool: 10 per API replica (asyncpg), `statement_timeout` 5 s for API, 60 s for
 
 | | dev | staging | prod |
 |---|---|---|---|
-| Where | your machine, native Postgres + Redis (D-12 note) | same host type as prod, smaller | D-1 |
+| Where | your machine, native Postgres + Redis (D-12 note) | AWS Mumbai, small sizes (`infra/envs/staging`) | AWS Mumbai (`infra/envs/prod`), D-1 |
 | Data | seed + test users | seed + test accounts; never real people | real |
 | AI / store / email | fakes by default; real sandbox keys optional | sandbox (Play test track, App Store sandbox, test email) | live |
 | Docs `/docs`, `/openapi.json` | on | off (phase 1 fix round; `make openapi` builds the file) | off |
@@ -1018,8 +1038,8 @@ with kid rotation · refresh rotation with family reuse detection · cookies + C
 DB-first idempotency + Redis replay · last-write-wins · presigned uploads · one error format with copy keys ·
 cursor pagination · Hindi via overlay JSONB · `/api` base URL so the Flutter `/v1/...` paths stay as written.
 
-Open (DECISIONS.md): D-1 hosting/region · D-2 AI provider and limits · D-4 payments · D-5 email provider and copy (SMTP decided) ·
+Open (DECISIONS.md, some since decided there): D-1 hosting/region (decided: AWS Mumbai) · D-2 AI provider and limits · D-4 payments · D-5 email provider and copy (SMTP decided) ·
 D-6 reset by code or link · D-7 Google/Apple accounts · D-8 activity data level · D-9 retention · D-10 two phones ·
-D-11 grievance contact · D-12 local object store · D-13 error tracker · D-14 upload limits · D-15 field encryption ·
+D-11 grievance contact · D-12 local object store · D-13 error tracker (decided: Sentry) · D-14 upload limits · D-15 field encryption ·
 D-16 heart-rate switch final · D-17 catalogue ids · D-18 user reports from the app · D-19 free vs Premium ·
-D-20 code repo and GitHub. (D-21 decided: password set on the code screen. D-3 decided: no server push.)
+D-20 code repo and GitHub (decided: own private repo). (D-21 decided: password set on the code screen. D-3 decided: no server push.)

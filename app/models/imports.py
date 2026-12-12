@@ -7,7 +7,7 @@ reference can only ever reach the caller's own rows."""
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, Index, Integer, SmallInteger, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Index, Integer, SmallInteger, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, Timestamps, UuidPk, max_length, one_of
@@ -66,6 +66,12 @@ class HeartRateSummary(UuidPk, Timestamps, Base):
         CheckConstraint("max_bpm >= average_bpm", name="max_not_below_average"),
         # GET /v1/me/heart-rate: newest first, keyset on (created_at, id).
         Index("ix_heart_rate_summaries_user_id_created_at_id", "user_id", "created_at", "id"),
+        # The nightly sweep of `workout` summaries whose workout never arrived (retention.py).
+        Index(
+            "ix_heart_rate_summaries_workout_created_at",
+            "created_at",
+            postgresql_where=text("subject_kind = 'workout'"),
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk())

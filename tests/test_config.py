@@ -18,6 +18,9 @@ def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     monkeypatch.setenv("JWT_KEYS", REAL_LOOKING_KEYS)
     monkeypatch.setenv("OTP_PEPPER", REAL_LOOKING_SECRET)
     monkeypatch.setenv("LOG_HASH_SALT", REAL_LOOKING_SECRET)
+    monkeypatch.setenv("SENTRY_DSN", "https://fake-test-key@o0.ingest.sentry.io/0")
+    monkeypatch.setenv("VIDEO_ENCODER_URL", "http://encoder.workoutiq.internal:8080")
+    monkeypatch.setenv("ADMIN_ORIGIN", "https://admin.example.com")
     monkeypatch.setenv("ENV", "dev")
     return monkeypatch
 
@@ -386,3 +389,97 @@ def test_prod_starts_without_stores(env: pytest.MonkeyPatch) -> None:
     settings = load()
 
     assert (settings.play_package_name, settings.appstore_bundle_id) == (None, None)
+
+
+# --- every secret, checked together (phase 11 security pass) ---
+
+# One placeholder per secret a server is given; staging and prod must refuse each one.
+PLACEHOLDER_SECRETS = {
+    "JWT_KEYS": PLACEHOLDER_KEYS,
+    "OTP_PEPPER": "change-me-otp-pepper-32-bytes-minimum",
+    "LOG_HASH_SALT": "change-me-log-salt-32-bytes-minimum",
+    "SMTP_USERNAME": "change-me",
+    "SMTP_PASSWORD": "change-me",
+    "S3_ACCESS_KEY_ID": "change-me",
+    "S3_SECRET_ACCESS_KEY": "change-me",
+    "AI_API_KEY": "change-me",
+    "PLAY_SERVICE_ACCOUNT_JSON": '{"private_key": "change-me"}',
+    "APPSTORE_PRIVATE_KEY": "change-me",
+    "SENTRY_DSN": "https://change-me@o0.ingest.sentry.io/0",
+    "DATABASE_URL": "postgresql+asyncpg://app:change-me@db.example.com:5432/workoutiq",
+    "REDIS_URL": "rediss://default:change-me@redis.example.com:6379/0",
+    "CACHE_REDIS_URL": "rediss://default:change-me@cache.example.com:6379/0",
+}
+# Each half-pair setting needs its partner to load at all.
+PARTNERS = {
+    "SMTP_USERNAME": {"SMTP_PASSWORD": "fake-test-smtp-password"},
+    "SMTP_PASSWORD": {"SMTP_USERNAME": "fake-test-user"},
+    "S3_ACCESS_KEY_ID": {"S3_SECRET_ACCESS_KEY": "fake-test-s3-secret"},
+    "S3_SECRET_ACCESS_KEY": {"S3_ACCESS_KEY_ID": "fake-test-s3-key"},
+    "AI_API_KEY": {"AI_MODEL": "fake-model"},
+}
+
+
+def test_every_secret_setting_is_in_the_placeholder_list() -> None:
+    """A new SecretStr setting must be added above (and refused as a placeholder online)."""
+    secret_fields = {
+        name.upper()
+        for name, field in Settings.model_fields.items()
+        if "SecretStr" in str(field.annotation) and not name.startswith("test_")
+    }
+
+    assert secret_fields <= set(PLACEHOLDER_SECRETS)
+
+
+@pytest.mark.parametrize("stage", ["staging", "prod"])
+@pytest.mark.parametrize("name", list(PLACEHOLDER_SECRETS))
+def test_a_placeholder_secret_is_refused_online(env: pytest.MonkeyPatch, stage: str, name: str) -> None:
+    settings = PLAY if name.startswith("PLAY_") else APPSTORE if name.startswith("APPSTORE_") else {}
+    for key, value in (settings | PARTNERS.get(name, {}) | {name: PLACEHOLDER_SECRETS[name]}).items():
+        smtp(env).setenv(key, value)
+    env.setenv("ENV", stage)
+
+    with pytest.raises(ValidationError, match="placeholder") as error:
+        load()
+
+    assert "change-me" not in str(error.value).lower()
+
+
+@pytest.mark.parametrize("missing", ["SENTRY_DSN", "VIDEO_ENCODER_URL"])
+def test_prod_needs_error_reports_and_the_video_encoder(env: pytest.MonkeyPatch, missing: str) -> None:
+    smtp(env).setenv("ENV", "prod")
+    env.delenv(missing)
+
+    with pytest.raises(ValidationError, match=missing):
+        load()
+
+
+def test_dev_needs_neither(env: pytest.MonkeyPatch) -> None:
+    env.delenv("SENTRY_DSN")
+    env.delenv("VIDEO_ENCODER_URL")
+
+    assert (load().sentry_dsn, load().video_encoder_url) == (None, None)
+
+
+def test_trusting_every_proxy_is_refused_online(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("ENV", "prod")
+    env.setenv("FORWARDED_ALLOW_IPS", "*")
+
+    with pytest.raises(ValidationError, match="FORWARDED_ALLOW_IPS"):
+        load()
+
+
+@pytest.mark.parametrize("stage", ["staging", "prod"])
+def test_a_plain_http_admin_origin_is_refused_online(env: pytest.MonkeyPatch, stage: str) -> None:
+    smtp(env).setenv("ENV", stage)
+    env.setenv("ADMIN_ORIGIN", "http://admin.example.com")
+
+    with pytest.raises(ValidationError, match="ADMIN_ORIGIN"):
+        load()
+
+
+def test_the_load_balancers_subnets_are_fine_online(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("ENV", "prod")
+    env.setenv("FORWARDED_ALLOW_IPS", "10.20.0.0/24,10.20.1.0/24")
+
+    assert load().forwarded_allow_ips == "10.20.0.0/24,10.20.1.0/24"

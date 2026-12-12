@@ -12,6 +12,7 @@ import logging
 from contextlib import AsyncExitStack
 from typing import Any, ClassVar
 
+import httpx
 import structlog
 from arq.connections import RedisSettings
 from arq.cron import cron
@@ -27,6 +28,7 @@ from app.clients.email import (
     Template,
     email_client,
 )
+from app.clients.error_tracker import init_error_tracker
 from app.clients.play_billing import play_billing_client
 from app.clients.storage import s3_storage
 from app.core.config import get_settings
@@ -41,6 +43,7 @@ from app.services.video import ENCODE_TIMEOUT_S, PROBE_TIMEOUT_S
 from app.worker.jobs.export import build_data_export
 from app.worker.jobs.progress import refresh_progress_records
 from app.worker.jobs.purge import purge_account, purge_expired
+from app.worker.jobs.queues import report_queue_depth
 from app.worker.jobs.subscriptions import reconcile_subscriptions
 from app.worker.jobs.uploads import process_upload
 
@@ -110,6 +113,11 @@ async def startup(ctx: dict[str, Any]) -> None:
 async def video_startup(ctx: dict[str, Any]) -> None:
     await startup(ctx)
     ctx["upload_time_limit_s"] = VIDEO_JOB_TIMEOUT_S - CHECK_MARGIN_S
+    url = get_settings().video_encoder_url
+    if url:
+        # Staging and prod: ffmpeg runs in the encoder's container (no network, no secrets).
+        encoder = httpx.AsyncClient(base_url=url, timeout=VIDEO_JOB_TIMEOUT_S)
+        ctx["video_encoder"] = await ctx["resources"].enter_async_context(encoder)
 
 
 async def shutdown(ctx: dict[str, Any]) -> None:
@@ -133,7 +141,13 @@ EXPORT_JOB_TIMEOUT_S = 900
 # or failed (a job arq times out would leave it pending or running; a cancel is kept for the worker stopping,
 # which arq re-runs).
 CHECK_MARGIN_S = 20
+# The video worker's container gets ECS' longest stop grace period (stopTimeout 120 s, infra/): on SIGTERM
+# (a deploy) arq lets a running encode finish for up to 110 s before it cancels it; a cancelled check is run
+# again after the restart (the upload is still pending).
+VIDEO_STOP_GRACE_S = 120
 REDIS_SETTINGS = RedisSettings.from_dsn(get_settings().redis_url)
+# Before arq builds its Worker: Sentry's arq integration wraps the job functions then.
+init_error_tracker(get_settings())
 
 
 class WorkerSettings:
@@ -149,6 +163,8 @@ class WorkerSettings:
         cron(reconcile_subscriptions, minute=17, timeout=RECONCILE_TIMEOUT_S),
         # Nightly, 03:11 in India (21:41 UTC), when hardly anyone trains.
         cron(purge_expired, hour=21, minute=41, timeout=PURGE_TIMEOUT_S),
+        # Every minute, for the queue depth metric and its alarm.
+        cron(report_queue_depth, second=7),
     ]
     job_timeout = UPLOAD_JOB_TIMEOUT_S
     on_startup = startup
@@ -173,6 +189,7 @@ class VideoWorkerSettings:
     # One encode at a time: each takes two CPU threads and up to 1.5 GiB (services/video.py).
     max_jobs = 1
     job_timeout = VIDEO_JOB_TIMEOUT_S
+    job_completion_wait = VIDEO_STOP_GRACE_S - 10
     on_startup = video_startup
     on_shutdown = shutdown
     redis_settings = REDIS_SETTINGS

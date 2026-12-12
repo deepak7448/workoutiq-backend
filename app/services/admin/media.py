@@ -15,7 +15,6 @@ from typing import Any, get_args
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.clients.storage import Storage
 from app.core.errors import AppError, field_error
 from app.core.messages import ErrorCode, FieldError
 from app.core.pagination import CataloguePage, CatalogueParams
@@ -151,10 +150,13 @@ class AdminMediaService:
         return await self.row(key)
 
 
-async def clean_file(storage: Storage, row: MediaUpload, limits: Uploads, sizes: ImageSizes) -> CleanFile:
+async def clean_file(tools: CheckTools, row: MediaUpload, limits: Uploads, sizes: ImageSizes) -> CleanFile:
     """The kind's pipeline with the limits in force. Raises FileRefused."""
+    storage = tools.storage
     if row.target_ref["kind"] == "video":
-        video = await checked_video(storage, row.staging_key, limits.video_max_mb * MB, limits.video_max_s)
+        video = await checked_video(
+            storage, row.staging_key, limits.video_max_mb * MB, limits.video_max_s, tools.video_encoder
+        )
         return CleanFile(video.data, VIDEO_TYPE, video.width, video.height, video.duration_s)
     image = await checked_image(
         storage,
@@ -177,7 +179,7 @@ async def check_media(session: AsyncSession, tools: CheckTools, row: MediaUpload
     limits, sizes = await meta.uploads(), await meta.image_sizes()
     await session.commit()  # no transaction open during the file check (a video takes minutes)
     try:
-        clean = await clean_file(tools.storage, row, limits, sizes)
+        clean = await clean_file(tools, row, limits, sizes)
     except FileRefused as refused:
         if await still_pending(session, row):
             await refuse(session, row, refused.reason)

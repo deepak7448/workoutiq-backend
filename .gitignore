@@ -14,3 +14,8 @@ htmlcov/
 build/
 dist/
 .minio-data/
+# OpenTofu / Terraform: local state, plugins and filled-in variable files never go in git.
+infra/**/.terraform/
+infra/**/*.tfstate*
+infra/**/terraform.tfvars
+infra/backend.hcl

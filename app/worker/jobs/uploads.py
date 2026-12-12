@@ -53,7 +53,7 @@ async def process_upload(ctx: dict[str, Any], upload_id: str) -> None:
     upload is rejected (`upload_failed`) and the job ends normally. A cancel (the worker stopping for a
     deploy) is not caught: arq runs the job again after the restart, and the row is still `pending`."""
     job_try: int = ctx["job_try"]
-    tools = CheckTools(ctx["storage"], ctx["configuration"], ctx["rbac"])
+    tools = CheckTools(ctx["storage"], ctx["configuration"], ctx["rbac"], ctx.get("video_encoder"))
     time_limit = asyncio.timeout(ctx["upload_time_limit_s"])
     try:
         async with time_limit, ctx["sessionmaker"]() as session:

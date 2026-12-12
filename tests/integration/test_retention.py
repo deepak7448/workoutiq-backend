@@ -15,7 +15,9 @@ from app.models.auth import AuditLog, EmailCode, RefreshToken, User
 from app.models.billing import SubscriptionEvent
 from app.models.catalogue import MediaUpload
 from app.models.configuration import ConfigKey
+from app.models.imports import HeartRateSummary
 from app.models.privacy import DataExport, DeletionLog
+from app.models.workouts import UserWorkout
 from app.repositories import privacy as privacy_repo
 from app.schemas.meta import CONFIG_DEFAULTS
 from app.services import retention
@@ -489,3 +491,49 @@ async def test_a_purge_that_keeps_failing_goes_behind_newer_ones(
         logs = {row.user_id: row for row in await session.scalars(select(DeletionLog))}
     assert (logs[stuck_id].purged_at, logs[stuck_id].purge_attempts) == (None, 1)
     assert logs[newer_id].purged_at is not None
+
+
+def heart_rate(user_id: uuid.UUID, kind: str, ref: str, age: timedelta) -> HeartRateSummary:
+    return HeartRateSummary(
+        user_id=user_id,
+        subject_kind=kind,
+        subject_ref=ref,
+        average_bpm=120,
+        max_bpm=150,
+        created_at=datetime.now(UTC) - age,
+    )
+
+
+async def test_a_workout_heart_rate_whose_workout_never_came_goes_after_30_days(api: Api) -> None:
+    """Security review L2 (phase 11): only `workout` summaries with no workout, and only after 30 days. The
+    sweep looks back 7 days past that (a missed week of nights still catches up), not at every summary ever
+    kept; older ones were swept on their own nights."""
+    user_id, _ = await app_user(api, "hr@example.com")
+    arrived, never, late, past_window = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    async with api.db() as session:
+        session.add(
+            UserWorkout(
+                user_id=user_id,
+                client_uuid=arrived,
+                name="Upper A",
+                started_at=datetime.now(UTC) - timedelta(days=40),
+                tz_offset_min=330,
+                duration_s=1800,
+            )
+        )
+        session.add_all(
+            [
+                heart_rate(user_id, "workout", str(arrived), timedelta(days=40)),
+                heart_rate(user_id, "workout", str(never), timedelta(days=31)),
+                heart_rate(user_id, "workout", str(late), timedelta(days=29)),  # may still come
+                heart_rate(user_id, "workout", str(past_window), timedelta(days=38)),
+                heart_rate(user_id, "imported", "health_connect:abc", timedelta(days=400)),
+            ]
+        )
+        await session.commit()
+
+    await purge_expired(worker_ctx(api))
+
+    async with api.db() as session:
+        kept = set(await session.scalars(select(HeartRateSummary.subject_ref)))
+    assert kept == {str(arrived), str(late), str(past_window), "health_connect:abc"}

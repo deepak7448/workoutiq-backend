@@ -1,0 +1,112 @@
+{
+  "operation": "GET /api/v1/muscles",
+  "method": "GET",
+  "path_template": "/api/v1/muscles",
+  "fingerprint": "af285f76",
+  "case_id": "kYU81P",
+  "code_sample": "curl -X GET -H 'Authorization: [Filtered]' -H 'X-App-Version: schemathesis' 'http://127.0.0.1:8011/api/v1/muscles?q=&group=null&cursor=%02%28%C3%AD%C2%B5%1Ea%C2%83%C2%BAMT'",
+  "sequence": [
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8011/api/v1/muscles?q=&group=null&cursor=%02%28%C3%AD%C2%B5%1Ea%C2%83%C2%BAMT",
+      "url_template": "http://127.0.0.1:8011/api/v1/muscles",
+      "headers": {
+        "User-Agent": "schemathesis/4.35.3",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis",
+        "X-Schemathesis-TestCaseId": "kYU81P"
+      },
+      "response": {
+        "status_code": 500,
+        "headers": {
+          "date": "Sat, 12 Dec 2026 06:43:41 GMT",
+          "server": "uvicorn",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "cache-control": "no-store",
+          "x-request-id": "a24f2108-9c70-4c24-982c-b8941672a3bd",
+          "content-length": "158",
+          "content-type": "application/json"
+        },
+        "body": "{\"error\":{\"code\":\"server_error\",\"message_key\":\"errors.server_error\",\"params\":{},\"fields\":{},\"details\":{},\"request_id\":\"a24f2108-9c70-4c24-982c-b8941672a3bd\"}}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "not_a_server_error",
+          "status": "failure",
+          "message": "Server error"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.0018330040038563311,
+          "mode": "negative"
+        },
+        "components": {
+          "QUERY": "negative"
+        },
+        "phase": {
+          "name": "fuzzing",
+          "data": {
+            "type": "FuzzingPhaseData",
+            "description": "violates `anyOf` at /properties/q",
+            "location": "/properties/q",
+            "parameter": "q",
+            "parameter_location": "QUERY",
+            "mutations": [
+              {
+                "path": [
+                  "q"
+                ],
+                "parameter_location": "query",
+                "schema_pointer": "/properties/q",
+                "channel": "schema",
+                "operator": "negate_constraints",
+                "keywords": [
+                  "anyOf"
+                ],
+                "parameter": "q",
+                "original_value": null,
+                "new_value": null
+              }
+            ]
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/v1/muscles",
+      "path_parameters": {},
+      "query": {
+        "q": {},
+        "group": "null",
+        "cursor": "\u0002(\u00ed\u00b5\u001ea\u0083\u00baMT"
+      },
+      "case_headers": {
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis"
+      },
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "GET /api/v1/muscles",
+      "sent_by_check": false
+    }
+  ],
+  "aliases": []
+}

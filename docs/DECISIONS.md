@@ -12,16 +12,44 @@ heart-rate straps and phone-on-arm curl counting stay (2026-12-10); 18+ only; Hi
 
 | # | Question | Recommendation | Needed by |
 |---|---|---|---|
-| D-20 | Where does the backend code live (git, GitHub)? | **Decided 2026-12-10: local folder for now** (no git, no GitHub yet; revisit before Phase 11 CI) | Phase 0 |
+| D-20 | Where does the backend code live (git, GitHub)? | **Decided 2026-12-12: option A**, its own private GitHub repo; CI checks out `fitzone-design` at a pinned commit (the user creates both repos) | Phase 0 |
 | D-21 | Who sets the password of an unverified sign-up? | **Decided 2026-12-10: the code screen (option A, generalised)** | Phase 1 |
 | D-5 | Email provider for sign-up codes and resets | **SMTP, provider-neutral, decided 2026-12-10; provider and copy still open.** Amazon SES in Mumbai if hosting on AWS, else Resend or Postmark | Phase 1 (staging) |
-| D-1 | Hosting and data region | AWS Mumbai (ap-south-1) | Phase 11 (staging earlier is nicer) |
+| D-1 | Hosting and data region | **Decided 2026-12-12: AWS Mumbai (ap-south-1)**, ECS Fargate + RDS + ElastiCache + S3/CloudFront, OpenTofu | Phase 11 |
 | D-2 | AI provider, model and monthly budget for the coach | one provider behind our own interface; a hard monthly cap | Phase 6 |
 | D-4 | Payments | **Decided 2026-12-11:** Google Play Billing + App Store in-app purchase only | Phase 8 |
 
 ---
 
 ## D-1. Hosting and data region — **account**
+
+**Decided (user, 2026-12-12): A, AWS Mumbai (ap-south-1).** ECS Fargate for the API, the workers and the video
+worker (plus the video encoder in its own isolated task); RDS PostgreSQL 16, ElastiCache Redis, S3 + CloudFront,
+Secrets Manager, ALB + ACM; written in OpenTofu/Terraform (`infra/`). Built locally in phase 11; the live staging
+deploy waits for the user's AWS account, domain and GitHub repo (`docs/DEPLOY.md`, pending.md "Phase 11").
+
+**Notes (user, 2026-12-12, phase 11 review fix round 1):**
+- **One AWS account for staging and prod, locked down** (docs/DEPLOY.md "How a release is fenced"): the GitHub
+  `staging` environment deploys from `main` only (environment rule + workflow guard); one set of ECR
+  repositories, and production deploys by digest only the digests the commit's main-branch push run recorded
+  when it built them (its `image-digests` artifact), and only if the immutable tag `staged-<sha>` points at
+  exactly those (fix round 2: either role can write any tag, so tags are checked against the record; the
+  real gates on production are the required reviewer with "prevent self-review" and a ruleset letting only
+  maintainers create `v*` tags); GitHub's build-provenance attestations were not used because they need GitHub Enterprise
+  Cloud for a private repo. Each deploy role registers task definitions only tagged with its environment, passes
+  only its own roles and is denied the other environment's families. `infra/deploy.sh` registers from the
+  template revisions OpenTofu wrote (listed in SSM), never "the latest revision", and pins the backup schedule
+  to the revision it registered.
+- **Encoder S3 locked to our buckets:** the S3 gateway endpoint's policy allows our four buckets and ECR's layer
+  bucket (`prod-ap-south-1-starport-layer-bucket`) only; DNS stays open (accepted, docs/SECURITY.md).
+- **A restore signs everyone out:** `scripts/after_restore.py` (the restore runbook's step 3) clears every refresh
+  token in the restored copy and gives each staff account its live role (or prints the staff list to check
+  against the audit log when there is no live database); both go in the incident record.
+- **After a restore every account follows the live database (user, 2026-12-12, fix round 2):** when the live
+  database can be read, every account in the restored copy (not only staff) takes its `email`,
+  `password_hash` and `status` from it, so a password changed or an account suspended after the backup stays
+  so; staff also take their role from it. Accounts created after the backup aren't added (they aren't in the
+  copy). docs/runbooks/restore.md step 3.
 
 Why it matters: cost, how much server work you do yourself, and where health-related data sits. India's DPDP Act
 allows transfer abroad except to countries the government blocks, but people will trust "stored in India" more,
@@ -213,6 +241,11 @@ Credentials are placeholders in `.env.example` only.
 
 ## D-13. Error tracker
 
+**Decided (user, 2026-12-12): Sentry on staging and prod**, with the official `sentry-sdk` (3.1) and its FastAPI
+and arq integrations, off when `SENTRY_DSN` is unset (dev, test); staging and prod refuse to start without it.
+Request bodies, headers, cookies, query strings, emails, users, log lines, job arguments and local variables are
+never collected and are dropped again before sending (`app/clients/error_tracker.py`); no health data leaves.
+
 Options: none (logs only), Sentry (hosted, has a free tier), self-hosted GlitchTip. If used, request bodies,
 headers and user emails are scrubbed before sending (no health data leaves).
 **Recommendation:** Sentry on staging and prod with scrubbing on; decide at phase 11.
@@ -315,7 +348,9 @@ free ranges (and `strength=true`) are Premium.
 
 ## D-20. Where the code lives, and GitHub — **account**
 
-**Decided (user, 2026-12-10): local folder `workoutiq-backend/` for now, no git or GitHub yet.** Phase 0 skips `pre-commit install` (needs git) and writes the CI workflow file without running it. Revisit before Phase 11.
+**Decided (user, 2026-12-12): A.** `workoutiq-backend` becomes its own private GitHub repo; CI checks out
+`fitzone-design` at the commit in `fitzone-design.ref` (read-only deploy key) for the seed data. The user creates
+both repos and pushes; Claude runs no git or GitHub commands. (Before: 2026-12-10, local folder only.)
 
 This folder (`workout/`) is not a git repo; `fitzone-design/` has its own. The backend needs a repo for CI
 (GitHub Actions), and CI needs the seed data from `fitzone-design/data`.

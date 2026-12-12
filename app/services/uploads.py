@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal, cast, get_args
 
+import httpx
 import structlog
 from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -174,6 +175,8 @@ class CheckTools:
     storage: Storage
     configuration: ConfigCache
     rbac: Matrix
+    # The video encoder's container (staging, prod); None = ffmpeg runs in the worker (dev, test).
+    video_encoder: httpx.AsyncClient | None = None
 
 
 async def upload_to_check(session: AsyncSession, upload_id: uuid.UUID) -> MediaUpload | None:

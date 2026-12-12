@@ -1,0 +1,105 @@
+{
+  "operation": "GET /api/v1/exercises/search",
+  "method": "GET",
+  "path_template": "/api/v1/exercises/search",
+  "fingerprint": "e588c92d",
+  "case_id": "rkJkGx",
+  "code_sample": "curl -X GET -H 'Authorization: [Filtered]' -H 'X-App-Version: schemathesis' 'http://127.0.0.1:8011/api/v1/exercises/search?q=0&limit=50&cursor=00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000'",
+  "sequence": [
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8011/api/v1/exercises/search?q=0&limit=50&cursor=00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "url_template": "http://127.0.0.1:8011/api/v1/exercises/search",
+      "headers": {
+        "User-Agent": "schemathesis/4.35.3",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis",
+        "X-Schemathesis-TestCaseId": "rkJkGx"
+      },
+      "response": {
+        "status_code": 422,
+        "headers": {
+          "date": "Sat, 12 Dec 2026 06:53:40 GMT",
+          "server": "uvicorn",
+          "x-request-id": "648f1fc2-fe88-44d9-a088-b8049d7f712b",
+          "content-length": "219",
+          "content-type": "application/json",
+          "vary": "Origin",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "cache-control": "no-store"
+        },
+        "body": "{\"error\":{\"code\":\"validation_failed\",\"message_key\":\"errors.validation_failed\",\"params\":{},\"fields\":{\"cursor\":{\"key\":\"errors.field_invalid\",\"params\":{}}},\"details\":{},\"request_id\":\"648f1fc2-fe88-44d9-a088-b8049d7f712b\"}}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "positive_data_acceptance",
+          "status": "failure",
+          "message": "Schema-valid request rejected\n\nValid data should have been accepted\nExpected: 2xx, 3xx, 401, 403, 404, 409, 429, 5xx"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.0002910470066126436,
+          "mode": "positive"
+        },
+        "components": {
+          "QUERY": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Default positive test case",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "scenario": "default_positive_test"
+          }
+        },
+        "pool_draws": [],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {
+          "QUERY": {
+            "q": "0",
+            "limit": 50,
+            "cursor": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+          }
+        }
+      },
+      "path": "/api/v1/exercises/search",
+      "path_parameters": {},
+      "query": {
+        "q": "0",
+        "limit": "50",
+        "cursor": "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "case_headers": {
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis"
+      },
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "GET /api/v1/exercises/search",
+      "sent_by_check": false
+    }
+  ],
+  "aliases": [
+    "CJoUx5"
+  ]
+}

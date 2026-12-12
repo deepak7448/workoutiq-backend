@@ -9,7 +9,6 @@ A bad cursor is a 422 on the `cursor` field, never a 500: everything taken from 
 """
 
 import base64
-import binascii
 import re
 import uuid
 from collections.abc import Sequence
@@ -42,9 +41,12 @@ def to_text(raw: bytes) -> str:
 
 
 def from_text(cursor: str) -> str:
+    # ValueError covers bad base64 (binascii.Error), bytes that aren't UTF-8 (UnicodeDecodeError) and a cursor
+    # with non-ASCII characters, which b64decode refuses with a plain ValueError (found by Schemathesis, phase
+    # 11). Raised inside the params model, that would surface as a 500.
     try:
         return base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode()
-    except (binascii.Error, UnicodeDecodeError):
+    except ValueError:
         raise bad_cursor() from None
 
 

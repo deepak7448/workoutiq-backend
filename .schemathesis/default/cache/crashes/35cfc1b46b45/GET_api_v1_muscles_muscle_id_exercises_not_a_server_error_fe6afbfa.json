@@ -1,0 +1,125 @@
+{
+  "operation": "GET /api/v1/muscles/{muscle_id}/exercises",
+  "method": "GET",
+  "path_template": "/api/v1/muscles/{muscle_id}/exercises",
+  "fingerprint": "fe6afbfa",
+  "case_id": "8y0IqX",
+  "code_sample": "curl -X GET -H 'Authorization: [Filtered]' -H 'X-App-Version: schemathesis' 'http://127.0.0.1:8011/api/v1/muscles/wrist_flexors/exercises?cursor=a%C2%9F%F1%9A%8B%A6%12%C3%8Fw&limit=1'",
+  "sequence": [
+    {
+      "method": "GET",
+      "url": "http://127.0.0.1:8011/api/v1/muscles/wrist_flexors/exercises?cursor=a%C2%9F%F1%9A%8B%A6%12%C3%8Fw&limit=1",
+      "url_template": "http://127.0.0.1:8011/api/v1/muscles/{muscle_id}/exercises",
+      "headers": {
+        "User-Agent": "schemathesis/4.35.3",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis",
+        "X-Schemathesis-TestCaseId": "8y0IqX"
+      },
+      "response": {
+        "status_code": 500,
+        "headers": {
+          "date": "Sat, 12 Dec 2026 06:44:36 GMT",
+          "server": "uvicorn",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "cache-control": "no-store",
+          "x-request-id": "a8a6168f-ae99-4b1c-921d-c3edb10fcf43",
+          "content-length": "158",
+          "content-type": "application/json"
+        },
+        "body": "{\"error\":{\"code\":\"server_error\",\"message_key\":\"errors.server_error\",\"params\":{},\"fields\":{},\"details\":{},\"request_id\":\"a8a6168f-ae99-4b1c-921d-c3edb10fcf43\"}}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "not_a_server_error",
+          "status": "failure",
+          "message": "Server error"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 0.002172098000301048,
+          "mode": "positive"
+        },
+        "components": {
+          "QUERY": "positive",
+          "PATH": "positive"
+        },
+        "phase": {
+          "name": "fuzzing",
+          "data": {
+            "type": "FuzzingPhaseData",
+            "description": "Positive test case",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "mutations": []
+          }
+        },
+        "pool_draws": [
+          {
+            "location": "path",
+            "parameter_name": "muscle_id",
+            "resource_name": "Muscle",
+            "resource_field": "id",
+            "source_operation": "GET /api/v1/muscles",
+            "source_status": 200,
+            "source_identity": null,
+            "source_input": false,
+            "source_query": {
+              "cursor": "",
+              "": "null"
+            }
+          }
+        ],
+        "pool_misses": [],
+        "semantic_draws": [
+          {
+            "path": [
+              "muscle_id"
+            ],
+            "type_token": "string",
+            "format_token": null,
+            "pattern_hash": "93d58b0f75374cf8",
+            "normalized_name": "muscleid",
+            "value": "adductors",
+            "source_operation": "GET /api/v1/anatomy/models/{model_id}/structures"
+          }
+        ],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {}
+      },
+      "path": "/api/v1/muscles/{muscle_id}/exercises",
+      "path_parameters": {
+        "muscle_id": "wrist_flexors"
+      },
+      "query": {
+        "cursor": "a\u009f\ud928\udee6\u0012\u00cfw",
+        "limit": 1
+      },
+      "case_headers": {
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis"
+      },
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "GET /api/v1/muscles/{muscle_id}/exercises",
+      "sent_by_check": false
+    }
+  ],
+  "aliases": []
+}

@@ -1,0 +1,114 @@
+{
+  "operation": "GET /api/v1/admin/media/uploads/{upload_id}",
+  "method": "DELETE",
+  "path_template": "/api/v1/admin/media/uploads/{upload_id}",
+  "fingerprint": "7f31d6e4",
+  "case_id": "FsCJ95",
+  "code_sample": "curl -X DELETE -H 'Authorization: [Filtered]' -H 'X-App-Version: schemathesis' http://127.0.0.1:8011/api/v1/admin/media/uploads/c62f3d8c-6758-4243-b697-cecb33e50212",
+  "sequence": [
+    {
+      "method": "DELETE",
+      "url": "http://127.0.0.1:8011/api/v1/admin/media/uploads/c62f3d8c-6758-4243-b697-cecb33e50212",
+      "url_template": "http://127.0.0.1:8011/api/v1/admin/media/uploads/{upload_id}",
+      "headers": {
+        "User-Agent": "schemathesis/4.35.3",
+        "Accept-Encoding": "gzip, deflate, br",
+        "Accept": "*/*",
+        "Connection": "keep-alive",
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis",
+        "X-Schemathesis-TestCaseId": "FsCJ95",
+        "Content-Length": "0"
+      },
+      "response": {
+        "status_code": 401,
+        "headers": {
+          "date": "Sat, 12 Dec 2026 06:53:47 GMT",
+          "server": "uvicorn",
+          "x-request-id": "131650d9-ce76-4722-8073-f7f25c5da35c",
+          "content-length": "164",
+          "content-type": "application/json",
+          "vary": "Origin",
+          "strict-transport-security": "max-age=63072000; includeSubDomains",
+          "x-content-type-options": "nosniff",
+          "x-frame-options": "DENY",
+          "referrer-policy": "no-referrer",
+          "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+          "cache-control": "no-store"
+        },
+        "body": "{\"error\":{\"code\":\"unauthenticated\",\"message_key\":\"errors.unauthenticated\",\"params\":{},\"fields\":{},\"details\":{},\"request_id\":\"131650d9-ce76-4722-8073-f7f25c5da35c\"}}"
+      },
+      "link": null,
+      "checks": [
+        {
+          "name": "unsupported_method",
+          "status": "failure",
+          "message": "Wrong response to undeclared method\n\nUnsupported method DELETE returned 401, expected 405 Method Not Allowed\n\nReturn 405 for methods not listed in the OpenAPI spec"
+        }
+      ],
+      "meta": {
+        "generation": {
+          "time": 5.139008862897754e-06,
+          "mode": "negative"
+        },
+        "components": {
+          "PATH": "positive"
+        },
+        "phase": {
+          "name": "coverage",
+          "data": {
+            "type": "CoveragePhaseData",
+            "description": "Unspecified HTTP method: DELETE",
+            "location": null,
+            "parameter": null,
+            "parameter_location": null,
+            "scenario": "unspecified_http_method"
+          }
+        },
+        "pool_draws": [
+          {
+            "location": "path",
+            "parameter_name": "upload_id",
+            "resource_name": "Upload",
+            "resource_field": "id",
+            "source_operation": "<jwt:auth>",
+            "source_status": 200,
+            "source_identity": null,
+            "source_input": false,
+            "source_query": null
+          }
+        ],
+        "pool_misses": [],
+        "semantic_draws": [],
+        "dictionary_draws": [],
+        "constants_draws": [],
+        "raw_containers": {
+          "PATH": {
+            "upload_id": "c62f3d8c-6758-4243-b697-cecb33e50212"
+          }
+        }
+      },
+      "path": "/api/v1/admin/media/uploads/{upload_id}",
+      "path_parameters": {
+        "upload_id": "c62f3d8c-6758-4243-b697-cecb33e50212"
+      },
+      "query": {},
+      "case_headers": {
+        "Authorization": "[Filtered]",
+        "X-App-Version": "schemathesis"
+      },
+      "cookies": {},
+      "case_body": {
+        "encoding": "none"
+      },
+      "media_type": null,
+      "parent_index": null,
+      "auth_identity": null,
+      "operation": "GET /api/v1/admin/media/uploads/{upload_id}",
+      "sent_by_check": false
+    }
+  ],
+  "aliases": [
+    "oXSjmc"
+  ]
+}

@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (git-ignored). No secrets here.
+github_owner       = "change-me"
+monthly_budget_usd = 150
+billing_email      = "change-me@example.com"

@@ -1,0 +1,174 @@
+# Deploys (BUILD_PLAN phase 11, item 2; docs/DEPLOY.md). One AWS account holds staging and prod (user decision
+# 2026-12-12, DECISIONS D-1), so each step is fenced (docs/DEPLOY.md "How a release is fenced"):
+# - A push to main runs CI first (ci.yml, called here), then the `staging` job: it builds and pushes the
+#   images (tag = the git SHA; infra/build_images.sh refuses a tag it didn't push) and keeps their digests as
+#   the run's `image-digests` artifact, migrates, deploys those digests and smoke-tests. When all of that
+#   passed it tags the same digests `staged-<sha>`. A manual run of a commit that is already staged reuses
+#   those digests instead of building.
+# - A release tag (v*) runs the `production` job, after a reviewer approves the `production` environment. It
+#   takes the digests from the `image-digests` artifact of this commit's successful deploy run on main,
+#   requires `staged-<sha>` to point at exactly those, tags them `release-<sha>` (kept by the ECR lifecycle)
+#   and deploys them by digest.
+# AWS access is GitHub's OIDC sign-in to one role per environment: no long-lived keys anywhere.
+#
+# Per GitHub environment (staging: deployment branch `main` only; production: tags `v*` only, a required
+# reviewer, "prevent self-review"; plus a tag ruleset: only maintainers create `v*`): the variable
+# AWS_DEPLOY_ROLE_ARN (infra/global output) and API_HOST (e.g. api-staging.example.com). Staging also has the
+# secrets SMOKE_EMAIL and SMOKE_PASSWORD (a test account on staging only). Repository secret:
+# FITZONE_DESIGN_DEPLOY_KEY (as in ci.yml). Every `uses:` and image gets pinned (docs/DEPLOY.md "Pins").
+name: deploy
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  # The first deploy of an environment, by hand (docs/DEPLOY.md): from main for staging, from the release tag
+  # for production. It makes the database roles before the migrations.
+  workflow_dispatch:
+    inputs:
+      first:
+        description: First deploy (create the database roles)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One deploy per environment at a time, never cancelled half way. While one runs, GitHub keeps only the newest
+# waiting run and cancels older waiting ones: merges in quick succession deploy (and stage) the last commit only.
+concurrency:
+  group: deploy-${{ github.ref_type }}
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-south-1
+
+jobs:
+  ci:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  staging:
+    needs: ci
+    # The guard on top of the environment's "main only" rule: staging never runs anything but main.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read # a re-run reads the digests an earlier attempt recorded
+      id-token: write # the OIDC token for AWS
+    defaults:
+      run:
+        working-directory: workoutiq-backend
+    steps:
+      - uses: actions/checkout@v5 # TODO(pin): full commit SHA of the v5 release
+        with:
+          path: workoutiq-backend
+      - id: seed
+        run: echo "ref=$(head -n1 fitzone-design.ref)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5 # TODO(pin): full commit SHA of the v5 release
+        with:
+          repository: ${{ github.repository_owner }}/fitzone-design
+          ref: ${{ steps.seed.outputs.ref }}
+          ssh-key: ${{ secrets.FITZONE_DESIGN_DEPLOY_KEY }}
+          path: fitzone-design
+      - uses: aws-actions/configure-aws-credentials@v5 # TODO(pin): full commit SHA of the v5 release
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2 # TODO(pin): full commit SHA of the v2 release
+      # The docker-container driver (not `docker`): with the runner's classic image store the `docker` driver
+      # reports a digest that isn't the pushed manifest's, and the fence relies on that digest.
+      - uses: docker/setup-buildx-action@v3 # TODO(pin): full commit SHA of the v3 release
+        with:
+          driver-opts: image=moby/buildkit:buildx-stable-1 # TODO(pin): moby/buildkit:<version>@sha256:<digest>
+      - name: The digests an earlier attempt of this run recorded (re-runs only)
+        if: github.run_attempt != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name image-digests
+          --dir "$RUNNER_TEMP/digests" || echo "no digests recorded yet"
+      # A manual run (first deploy, password rotation) of a commit whose push to main already deployed staging
+      # builds nothing: it takes that run's recorded digests, and only if `staged-<sha>` points at exactly
+      # those (tag_images.sh with from = to checks and writes nothing); build_images.sh then accepts the
+      # `<sha>` tags only at those digests too. Without such a run it builds as usual, and stops if `<sha>`
+      # exists (docs/DEPLOY.md "Day to day").
+      - name: The digests main's push run of this commit recorded (manual runs)
+        if: github.event_name == 'workflow_dispatch' && github.run_attempt == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if infra/release_digests.sh "$GITHUB_SHA" "$RUNNER_TEMP/digests"; then
+            infra/tag_images.sh "staged-$GITHUB_SHA" "staged-$GITHUB_SHA" "$RUNNER_TEMP/digests"
+          else
+            echo "no green push run of this commit on main: building it here"
+          fi
+      # Always something to upload, so `if-no-files-found: error` only catches a lost folder.
+      - id: record
+        run: mkdir -p "$RUNNER_TEMP/digests" && echo "$GITHUB_SHA" > "$RUNNER_TEMP/digests/commit"
+      - name: Build and push the images (tag = git SHA)
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: infra/build_images.sh "$GITHUB_SHA" "$RUNNER_TEMP/digests"
+      # Also after a failed build: a re-run must know what this attempt pushed. Production reads it later
+      # (infra/release_digests.sh): release a commit within the 90 days it is kept.
+      - uses: actions/upload-artifact@v4 # TODO(pin): full commit SHA of the v4 release
+        if: always() && steps.record.outcome == 'success'
+        with:
+          name: image-digests
+          path: ${{ runner.temp }}/digests
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
+      - name: Migrate and deploy (those digests)
+        run: infra/deploy.sh staging "$GITHUB_SHA" "$RUNNER_TEMP/digests" ${{ inputs.first && '--first' || '' }}
+      - name: Smoke test (/readyz with migrations at head, and a sign-in)
+        env:
+          API_HOST: ${{ vars.API_HOST }}
+          SMOKE_EMAIL: ${{ secrets.SMOKE_EMAIL }}
+          SMOKE_PASSWORD: ${{ secrets.SMOKE_PASSWORD }}
+        run: |
+          curl -fsS "https://$API_HOST/readyz" | jq -e '.status == "ok" and .migrations == "ok"'
+          jq -n --arg email "$SMOKE_EMAIL" --arg password "$SMOKE_PASSWORD" '{email: $email, password: $password}' |
+            curl -fsS -X POST "https://$API_HOST/api/v1/auth/login" -H 'Content-Type: application/json' -d @- |
+            jq -e '.tokens.access_token | length > 0' > /dev/null
+          echo "staging is up and signs in"
+      - name: Record what staging passed (tag staged-<sha>)
+        run: infra/tag_images.sh "$GITHUB_SHA" "staged-$GITHUB_SHA" "$RUNNER_TEMP/digests"
+
+  production:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-24.04
+    environment: production # required reviewers on this environment = the manual approval
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read # to find this commit's deploy run on main and read its digests
+      id-token: write # the OIDC token for AWS
+    defaults:
+      run:
+        working-directory: workoutiq-backend
+    steps:
+      - uses: actions/checkout@v5 # TODO(pin): full commit SHA of the v5 release
+        with:
+          path: workoutiq-backend
+      - name: The digests this commit's deploy run on main built (and CI and staging passed)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: infra/release_digests.sh "$GITHUB_SHA" "$RUNNER_TEMP/digests"
+      - uses: aws-actions/configure-aws-credentials@v5 # TODO(pin): full commit SHA of the v5 release
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: staged-<sha> is exactly those digests; keep them (tag release-<sha>)
+        run: infra/tag_images.sh "staged-$GITHUB_SHA" "release-$GITHUB_SHA" "$RUNNER_TEMP/digests"
+      - name: Migrate and deploy (those digests)
+        run: infra/deploy.sh prod "$GITHUB_SHA" "$RUNNER_TEMP/digests" ${{ inputs.first && '--first' || '' }}
+      - name: Smoke test (/readyz with migrations at head)
+        env:
+          API_HOST: ${{ vars.API_HOST }}
+        run: curl -fsS "https://$API_HOST/readyz" | jq -e '.status == "ok" and .migrations == "ok"'

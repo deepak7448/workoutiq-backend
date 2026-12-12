@@ -30,6 +30,11 @@ PURGE_BATCH = 1000
 # A purge is queued when the account closes; the sweep only takes ones that job should long have finished.
 PURGE_RETRY_AFTER = timedelta(hours=1)
 PURGES_PER_RUN = 100
+# A workout's heart-rate summary can reach the server before the workout; one whose workout hasn't come in
+# this long never will (accepted 2026-12-10, security review L2).
+ORPHAN_HEART_RATE_DAYS = 30
+# Nights the orphan sweep looks back past its 30 days, so a week of missed nightly purges still catches up.
+ORPHAN_HEART_RATE_WINDOW_DAYS = 7
 
 Batch = Callable[[int], Awaitable[Sequence[Any]]]
 FileRows = list[tuple[uuid.UUID, str | None]]
@@ -122,6 +127,10 @@ async def purge_expired(
         ("uploads", files(repo.old_uploads, repo.delete_uploads, keep.staging_upload_hours)),
         ("audit_logs", rows(repo.old_audit_rows, keep.audit_log_months)),
         ("store_events", rows(repo.old_store_events, keep.store_events_months)),
+        (
+            "orphan_heart_rates",
+            rows(repo.orphan_workout_heart_rates, ORPHAN_HEART_RATE_DAYS, ORPHAN_HEART_RATE_WINDOW_DAYS),
+        ),
     ]
     for name, run in sweeps:
         try:
@@ -136,10 +145,13 @@ async def purge_expired(
     return removed
 
 
-async def retry_purges(session: AsyncSession, storage: Storage, redis: Redis) -> tuple[int, int]:
+async def retry_purges(
+    session: AsyncSession, storage: Storage, redis: Redis, retry_after: timedelta = PURGE_RETRY_AFTER
+) -> tuple[int, int]:
     """Returns how many accounts were purged and how many failed (each waits for the next night). Taking an
-    account counts an attempt, so one that keeps failing goes behind newer ones."""
-    requested_before = datetime.now(UTC) - PURGE_RETRY_AFTER
+    account counts an attempt, so one that keeps failing goes behind newer ones. After a restore, every
+    listed account is taken at once (`retry_after` 0, scripts/after_restore.py)."""
+    requested_before = datetime.now(UTC) - retry_after
     user_ids = await repo.take_unpurged(session, requested_before, PURGES_PER_RUN)
     await session.commit()
     purged = 0

@@ -18,6 +18,7 @@ from app.api.v1 import MAX_JSON_BODY_BYTES, api_router, workouts
 from app.clients.ai import ai_client
 from app.clients.app_store import app_store_client
 from app.clients.email import QueuedEmailClient
+from app.clients.error_tracker import init_error_tracker
 from app.clients.play_billing import play_billing_client
 from app.clients.storage import s3_storage
 from app.core.config import Settings, get_settings
@@ -44,6 +45,7 @@ CHECK_TIMEOUT_S = 2
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
+    init_error_tracker(settings)
     # The head can't change while the process runs, so read it once.
     migrations_head = ScriptDirectory(str(MIGRATIONS_DIR)).get_current_head()
     admin_demo = read_seed_json(settings.seed_data_dir, "admin_demo.json")
@@ -126,12 +128,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/readyz")
     async def readyz() -> JSONResponse:
+        """The load balancer's health check: 503 only when the database or Redis is out of reach. The
+        migration state is reported but doesn't fail it: during a deploy (and after a rollback) the old
+        tasks run against a newer schema on purpose (expand → migrate → contract) and must keep serving.
+        The smoke test checks it, and the logged line feeds the "migrations differ" alarm."""
         db, migrations = await check_db(app, migrations_head)
         redis = await check_redis(app)
-        checks = {"db": db, "redis": redis, "migrations": migrations}
-        ready = all(value == "ok" for value in checks.values())
+        if db == "ok" and migrations != "ok":
+            structlog.get_logger().warning("migrations_not_at_head")
+        ready = db == "ok" and redis == "ok"
         return JSONResponse(
-            {"status": "ok" if ready else "fail", **checks}, status_code=200 if ready else 503
+            {"status": "ok" if ready else "fail", "db": db, "redis": redis, "migrations": migrations},
+            status_code=200 if ready else 503,
         )
 
     return app

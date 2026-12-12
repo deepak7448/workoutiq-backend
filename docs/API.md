@@ -773,7 +773,7 @@ the rows still exist but nothing can read them: every token is refused and sign-
 |---|---|---|---|
 | GET | `/v1/meta/app-config` | P | `AppConfig` (§20; `Cache-Control: public, max-age=60`; the `configuration` table, defaults from `admin_demo.json app_config` until the admin saves a value; `grievance_contact` null until the admin or `python -m app.seed --set` sets it; production refuses to start while it is, D-11). **Phone:** check a workout against `limits.workout` before saving it; a workout over a limit lowered later is refused with 422 at sync (ARCHITECTURE §15) |
 | GET | `/v1/meta/catalog` | P | §6 |
-| GET | `/healthz`, `/readyz` | P | ok / per-dependency ok |
+| GET | `/healthz`, `/readyz` | P | ok / per-dependency ok; `/readyz` is 503 only when the database or Redis fails (`migrations: fail` alone stays 200: old tasks serve a newer schema during a deploy) |
 
 ---
 

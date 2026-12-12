@@ -413,7 +413,9 @@ before or after the workout or import itself (the sync pass sends workouts, then
 every match includes `user_id`, so no foreign key to `user_workouts` / `imported_workouts` is needed and none can
 point at another person's row. C3 deletes a workout's summary by its ref; C5 deletes the `imported` ones and those
 of workouts an import was merged into. Retention: until the person deletes it (one workout, C5, C7, switch off) or
-the account (user decision 2026-12-10, D-16).
+the account (user decision 2026-12-10, D-16). A `workout` summary whose workout hasn't arrived within 30 days is
+removed by the nightly purge (security review L2; phase 11, migration `0020`: partial index
+`ix_heart_rate_summaries_workout_created_at (created_at) WHERE subject_kind = 'workout'`).
 
 ### `workout_history` §22 — a **view**, not a table
 `CREATE VIEW workout_history AS` the user's `user_workouts` UNION ALL the `imported_workouts` that are shown in
@@ -824,7 +826,7 @@ batch, each file is tried alone and only the rows whose files went are removed.
 |---|---|---|
 | Catalogue: exercises, foods, programs, muscle groups | **Soft** (`archived_at`) for every admin delete (user decision 2026-12-11): keys are never reused, history keeps pointing at the row and the seed never revives it. Admin "delete" of an exercise a program or routine uses, or of a featured item, is blocked (409) — PLAN.md v0.9 locked deletes | forever |
 | Muscles | never deleted | forever |
-| One workout (History delete) | **Hard** delete: workout, its sets, its heart-rate summary | kept until the person deletes it or the account (user decision 2026-12-10). A `workout` heart-rate summary whose workout hasn't arrived within 30 days is removed by the retention job (accepted 2026-12-10, security review L2; not built in phase 10, moved to phase 11, pending.md) |
+| One workout (History delete) | **Hard** delete: workout, its sets, its heart-rate summary | kept until the person deletes it or the account (user decision 2026-12-10). A `workout` heart-rate summary whose workout hasn't arrived within 30 days is removed by the nightly purge (accepted 2026-12-10, security review L2; built in phase 11, migration `0020`) |
 | Counting data | `auto_reps` set to NULL on every set; kg, reps, method, confidence, corrected kept (sync_privacy.json `deletion_scopes.counting_data`) | — |
 | Imported workouts | Hard delete rows (notes, merge choices and overlaps go with them) + their heart-rate summaries and those of the workouts they were merged into (C5) | kept until the person deletes them or the account (user decision 2026-12-10) |
 | Heart rate (switch off, or C7) | Hard delete all `heart_rate_summaries` for the user, in the switch's own transaction | kept until the person deletes them (also: one workout, C5, switch off) or the account (user decision 2026-12-10, D-16) |

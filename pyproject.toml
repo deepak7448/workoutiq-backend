@@ -21,7 +21,6 @@ dependencies = [
   "aioboto3>=13.2",           # S3-compatible storage
   "pillow>=11.0",             # photo re-encoding in the worker (phase 5); imported by the shared services
   "python-multipart>=0.0.20",
-  "prometheus-client>=0.21",
   "fastapi-pagination>=0.16.4",
   "babel>=2.19.0",
   "sqlakeyset>=2.0.1796008381",
@@ -35,6 +34,7 @@ dependencies = [
   "langsmith>=0.16.12",        # already in via langchain-core; imported to switch tracing off
   "app-store-server-library>=3.1.2",  # Apple's: signed transactions + notifications, App Store Server API
   "google-auth>=2.63.4",             # Google's: service-account token for the Android Publisher API
+  "sentry-sdk>=3.1.0",
 ]
 
 [dependency-groups]
@@ -49,6 +49,8 @@ dev = [
   "pre-commit>=4.0",
   "aiosmtpd>=1.4.6",
   "types-regex>=2024.11.6",
+  "locust>=2.48.0",
+  "schemathesis>=4.35.3",
 ]
 
 [tool.uv]
@@ -74,8 +76,9 @@ strict = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-# No type hints shipped (types-aioboto3 would be one more package for two calls).
-module = ["aioboto3", "botocore.*"]
+# No type hints shipped (types-aioboto3 would be one more package for two calls; asyncpg is used directly only
+# by scripts/db_roles.py and its test; yaml only by scripts/check_pins.py).
+module = ["aioboto3", "botocore.*", "asyncpg", "yaml"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

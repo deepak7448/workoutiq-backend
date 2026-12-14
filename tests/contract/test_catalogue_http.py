@@ -10,7 +10,7 @@ import pytest
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
 
-from app.api.v1 import anatomy, equipment, exercises, muscles, nutrition, programs
+from app.api.v1 import catalog, equipment, exercises, muscles, nutrition, programs
 from tests.conftest import Api
 
 pytestmark = pytest.mark.contract
@@ -19,13 +19,12 @@ pytestmark = pytest.mark.contract
 SAMPLE_IDS = {
     "muscle_id": "pectoralis_major_clavicular",
     "exercise_id": "flat_bench_press",
-    "model_id": "male_placeholder_v1",
     "program_id": "full_body_3day",
     "food_id": "paneer",
 }
 QUERIES = {"/api/v1/exercises/search": "?q=bench"}
 CACHED_TAGS = {"catalogue", "programs", "nutrition"}
-CATALOGUE_ROUTERS = (muscles, anatomy, exercises, equipment, programs, nutrition)
+CATALOGUE_ROUTERS = (catalog, muscles, exercises, equipment, programs, nutrition)
 
 CATALOGUE_READS = [
     pytest.param(

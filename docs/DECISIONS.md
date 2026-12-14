@@ -271,6 +271,10 @@ GLB uploads (phase 9), which can't be re-encoded the same way.
 
 **Decided (user, 2026-12-11, phase 9 security review), admin access:** opening one user's page in the admin writes a `user.view` audit row (who viewed whom, when); lists and searches are not logged. The audit log (and the dashboard's recent-activity list) needs a new `audit.view` permission held by **admin and support only**; content editors keep the rest of the dashboard.
 
+**Superseded in part (user, 2026-12-12, D-22):** the server no longer takes 3D models, so the GLB limit
+(`uploads.glb_max_mb`), the GLB parse and the GLB notes below no longer apply; the image and video limits and
+checks stay as decided.
+
 **Decided (user, 2026-12-11, phase 9 parts 3–4 security review):** anatomy GLBs with embedded texture images are **refused** (models use the app's flat colours). ffmpeg: **harden now** (codec allow-list, no secrets in its environment, videos one at a time on their own queue), and run the encoder in **its own container with no network and no secrets at deploy (Phase 11)**. GLB compression: **Draco and meshopt allowed**; the phone's and admin's 3D viewers must use a maintained decoder. Also (orchestrator, safe default): an upload completed by staff who are later suspended or lose the permission is dropped, not kept; one draft anatomy version per body stays the rule.
 
 **Decided (user, 2026-12-11, phase 9 parts 1–2 round 2), old workouts always sync:** a workout upload (C1, C2) may use any exercise that is published, archived, or one this person has already logged before (any status). Staff can still unpublish freely; a draft nobody logged stays refused. Also (round-2 bug fix, not a user choice): program routine ids stay reserved: a routine removed in the admin (or dropped from the seed files) is archived, never deleted, so its id can't name another routine later.
@@ -372,6 +376,27 @@ password, so login answers like a wrong password and sends nothing. Reviewers ha
 paths with the earlier "password tied to code" design (login resend after expiry, burning the owner's code then
 signing up again, and a squat kept alive by signing in); none works when the inbox holder types the password.
 Phone change: the code screen sends the password (flutter brief, phase 1 report).
+
+## D-22. The 3D body ships with the apps; body data comes from one snapshot (**decided 2026-12-12**)
+
+**Decided (user, 2026-12-12):**
+- **The 3D body ships inside the phone app and the admin, never from the server.** The server has no 3D model:
+  no model versions, manifests, mesh mapping or GLB uploads. Migration `0021_remove_anatomy_models` drops
+  `anatomy_bodies`, `anatomy_models`, `anatomy_meshes`, `anatomy_model_structures`, `anatomy_no_mesh_decisions`,
+  the `anatomy_glb` upload purpose, `media_files.anatomy_model_id` and `uploads.glb_max_mb` (a saved value loses
+  that field and keeps the rest). `GET /v1/anatomy/*`, `/v1/admin/anatomy/*` and `mesh_names`/`meshes` in the muscle
+  answers are gone. Muscle ids stay the shared contract with the apps' mesh names.
+- **Body data stays on the server** (muscles, muscle groups, exercises, the exercise↔muscle mapping, equipment,
+  workout categories), and the phone fetches it through **one snapshot endpoint**, `GET /v1/catalog?lang=en|hi`
+  (API.md §6): each list is the phone's bundled seed file of the same name; ETag / 304; cached per catalogue
+  version and language.
+- The phone will use `dio` for it; the admin switches only its body-data screens to the server. Both are later
+  tasks (pending.md).
+
+**Open (for the user):** the snapshot's lists come in the server's own order (muscles by group then id,
+exercises by name), not the files' hand-made order, because the tables keep no file position. If the phone must
+keep the files' order, the cheap fix is a `position` column on muscles, exercises, equipment, categories and the
+mapping, written by the seed and appended to by the admin (one migration).
 
 ---
 

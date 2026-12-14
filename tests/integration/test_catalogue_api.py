@@ -50,25 +50,14 @@ async def test_every_exercise_has_a_primary_muscle(catalog_api: Api) -> None:
     assert all(item["primary_muscles"] for item in body["items"])
 
 
-async def test_every_mesh_maps_to_a_real_muscle_once(catalog_api: Api, seed_data: SeedData) -> None:
-    muscles = {muscle.id for muscle in seed_data.muscles}
-    for model in seed_data.anatomy_models:
-        structures = await get(catalog_api, f"/api/v1/anatomy/models/{model.model_id}/structures")
-        names = [row["mesh_name"] for row in structures]
-        assert len(names) == len(set(names)) == len(model.structures)
-        assert {row["muscle_id"] for row in structures} <= muscles
+# --- muscles, small lists ---
 
 
-# --- muscles, anatomy, small lists ---
-
-
-async def test_muscle_detail_has_related_ids_and_meshes(catalog_api: Api) -> None:
+async def test_muscle_detail_has_related_ids(catalog_api: Api) -> None:
     body = await get(catalog_api, "/api/v1/muscles/biceps_long_head")
 
     assert body["group"] == "arms"
     assert body["related"]
-    assert set(body["meshes"]) == {"male", "female"}
-    assert "biceps_long_head__l" in body["meshes"]["male"]
 
 
 async def test_muscle_filters(catalog_api: Api) -> None:
@@ -79,16 +68,6 @@ async def test_muscle_filters(catalog_api: Api) -> None:
     assert "pectoralis_major_clavicular" in chest
     assert "pectoralis_major_clavicular" not in back_view
     assert found[0] == "pectoralis_major_clavicular"
-
-
-async def test_anatomy_models_are_labelled_placeholders(catalog_api: Api) -> None:
-    models = await get(catalog_api, "/api/v1/anatomy/models")
-
-    assert {model["body"] for model in models} == {"male", "female"}
-    for model in models:
-        assert model["placeholder"] is True
-        assert model["glb_url"] is None
-        assert model["structure_count"] == 88
 
 
 async def test_small_lists(catalog_api: Api, seed_data: SeedData) -> None:
@@ -183,7 +162,6 @@ async def test_unknown_ids_are_404(catalog_api: Api) -> None:
         "/api/v1/exercises/no_such",
         "/api/v1/muscles/no_such",
         "/api/v1/muscles/no_such/exercises",
-        "/api/v1/anatomy/models/no_such",
         "/api/v1/programs/no_such",
         "/api/v1/nutrition/foods/no_such",
     ):
@@ -200,11 +178,28 @@ async def test_drafts_and_archived_exercises_are_never_returned(catalog_api: Api
     listed = await ids(catalog_api, "/api/v1/exercises")
     for_muscle = await ids(catalog_api, "/api/v1/muscles/biceps_long_head/exercises")
     detail = await catalog_api.client.get("/api/v1/exercises/barbell_curl")
+    snapshot = await get(catalog_api, "/api/v1/catalog")
 
     assert "barbell_curl" not in listed
     assert "hammer_curl" not in listed
     assert "barbell_curl" not in for_muscle
     assert detail.status_code == 404
+    hidden = {"barbell_curl", "hammer_curl"}
+    assert hidden.isdisjoint(row["id"] for row in snapshot["exercises"])
+    assert hidden.isdisjoint(row["exercise_id"] for row in snapshot["exercise_muscles"])
+    assert "flat_bench_press" in {row["id"] for row in snapshot["exercises"]}
+
+
+async def test_the_snapshot_language_is_lang_else_accept_language(catalog_api: Api) -> None:
+    by_query = await catalog_api.client.get("/api/v1/catalog", params={"lang": "hi"})
+    by_header = await catalog_api.client.get("/api/v1/catalog", headers=HINDI)
+    query_wins = await catalog_api.client.get("/api/v1/catalog", params={"lang": "en"}, headers=HINDI)
+    unknown = await catalog_api.client.get("/api/v1/catalog", params={"lang": "fr"})
+
+    assert by_query.headers["ETag"] == by_header.headers["ETag"]
+    assert by_query.json()["lang"] == "hi"
+    assert query_wins.json()["lang"] == "en"
+    assert (unknown.status_code, error_code(unknown)) == (422, "validation_failed")
 
 
 # --- Hindi ---

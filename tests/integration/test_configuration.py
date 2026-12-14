@@ -68,6 +68,29 @@ def test_the_migration_keeps_saved_rows_down_and_up(migrated_db: None, settings:
         run_sql(settings, "DELETE FROM configuration WHERE key = 'coach_enabled'")
 
 
+def test_0021_strips_the_glb_limit_and_keeps_the_other_upload_limits(
+    migrated_db: None, settings: Settings
+) -> None:
+    """The 3D model left the server (DECISIONS D-22); a saved `uploads` value must still load after it."""
+    config = Config(str(ALEMBIC_INI))
+    config.attributes["database_url"] = settings.database_url
+    try:
+        command.downgrade(config, "0020")
+        run_sql(settings, "DELETE FROM configuration WHERE key = 'uploads'")
+        run_sql(
+            settings,
+            "INSERT INTO configuration (key, value)"
+            """ VALUES ('uploads', '{"glb_max_mb": 20, "video_max_s": 45}')""",
+        )
+        command.upgrade(config, "head")
+        assert run_sql(settings, "SELECT value FROM configuration WHERE key = 'uploads'") == [
+            ({"video_max_s": 45},)
+        ]
+    finally:
+        command.upgrade(config, "head")
+        run_sql(settings, "DELETE FROM configuration WHERE key = 'uploads'")  # startup puts the defaults back
+
+
 async def test_a_saved_change_shows_once_the_cache_expires(api: Api) -> None:
     now = [0.0]
     cache = ConfigCache(ttl_s=60, clock=lambda: now[0])

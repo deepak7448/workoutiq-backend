@@ -21,14 +21,15 @@ async def catalog_response(
     build: Callable[[Language], Awaitable[Body]],
     params: tuple[object, ...] = (),
     *,
+    lang: Language | None = None,
     private: bool = False,
     cache: bool = True,
 ) -> Response:
     """The JSON for this path, its validated `params` and the language, or 304 when the caller already has
     it. The ETag and cache key come only from those (never the raw query), so unknown query parameters
-    can't make new cache entries. `private` keeps a Premium body out of shared caches; `cache=False` skips
-    Redis for free-text searches, which rarely repeat."""
-    lang = language(request.headers.get("Accept-Language"))
+    can't make new cache entries. `lang` overrides Accept-Language; `private` keeps a Premium body out of
+    shared caches; `cache=False` skips Redis for free-text searches, which rarely repeat."""
+    lang = lang or language(request.headers.get("Accept-Language"))
     etag = await catalogue.etag(lang, request.url.path, params)
     headers = {
         "ETag": etag,

@@ -1,5 +1,5 @@
-"""Muscles, equipment, exercises and their media, the 3D model manifests, and featured items (DATA_MODEL §2,
-§14). Loaded from fitzone-design/data by app/seed; read by the public catalogue endpoints."""
+"""Muscles, equipment, exercises and their media, and featured items (DATA_MODEL §2, §14). Loaded from
+fitzone-design/data by app/seed; read by the public catalogue endpoints."""
 
 import uuid
 from datetime import date, datetime
@@ -18,7 +18,6 @@ from sqlalchemy import (
     Table,
     Text,
     UniqueConstraint,
-    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, ExcludeConstraint
@@ -69,7 +68,7 @@ muscle_related = Table(
 
 
 class AnatomicalMuscle(UuidPk, Timestamps, CatalogueKey, Translated, Base):
-    """Never deleted. `key` is the spec §6 id and the 3D mesh base name."""
+    """Never deleted. `key` is the spec §6 id and the base name of the apps' 3D meshes."""
 
     __tablename__ = "anatomical_muscles"
     __table_args__ = (
@@ -236,21 +235,15 @@ class ExerciseMedia(UuidPk, Timestamps, Base):
 
 
 class MediaFile(UuidPk, Timestamps, Base):
-    """Every uploaded version of an exercise media slot or a 3D model (phase 9)."""
+    """Every uploaded version of an exercise media slot (phase 9)."""
 
     __tablename__ = "media_files"
     __table_args__ = (
         UniqueConstraint("exercise_media_id", "version"),
-        CheckConstraint("num_nonnulls(exercise_media_id, anatomy_model_id) = 1", name="one_owner"),
         max_length("file_name", 200),
     )
 
-    exercise_media_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("exercise_media.id", ondelete="CASCADE")
-    )
-    anatomy_model_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("anatomy_models.id", ondelete="CASCADE"), index=True
-    )
+    exercise_media_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("exercise_media.id", ondelete="CASCADE"))
     version: Mapped[int]
     bucket: Mapped[str] = mapped_column(Text)
     object_key: Mapped[str] = mapped_column(Text)
@@ -269,9 +262,7 @@ class MediaUpload(UuidPk, Timestamps, Base):
 
     __tablename__ = "media_uploads"
     __table_args__ = (
-        one_of(
-            "purpose", "exercise_image", "exercise_video", "anatomy_glb", "progress_photo", "profile_photo"
-        ),
+        one_of("purpose", "exercise_image", "exercise_video", "progress_photo", "profile_photo"),
         one_of("status", "awaiting_upload", "pending", "ready", "rejected", "expired"),
         Index("ix_media_uploads_expires_at", "expires_at"),  # the retention sweep (any status)
     )
@@ -287,100 +278,6 @@ class MediaUpload(UuidPk, Timestamps, Base):
     reason: Mapped[str | None] = mapped_column(Text)
     result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     expires_at: Mapped[datetime]
-
-
-class AnatomyBody(Base):
-    """Version counter per body, so a version number is never reused."""
-
-    __tablename__ = "anatomy_bodies"
-    __table_args__ = (one_of("body", "male", "female"),)
-
-    body: Mapped[str] = mapped_column(Text, primary_key=True)
-    last_version: Mapped[int]
-
-
-class AnatomyModel(UuidPk, Timestamps, CatalogueKey, Base):
-    __tablename__ = "anatomy_models"
-    __table_args__ = (
-        key_check(),
-        UniqueConstraint("body", "version"),
-        one_of("status", "current", "draft", "previous", "rolled_back"),
-        max_length("display_name", 120),
-        # At most one current and one draft version per body.
-        Index(
-            "uq_anatomy_models_body_current", "body", unique=True, postgresql_where=text("status = 'current'")
-        ),
-        Index("uq_anatomy_models_body_draft", "body", unique=True, postgresql_where=text("status = 'draft'")),
-    )
-
-    body: Mapped[str] = mapped_column(ForeignKey("anatomy_bodies.body"))
-    version: Mapped[int]
-    status: Mapped[str] = mapped_column(Text)
-    # The seed mannequin is a placeholder, labelled as one everywhere.
-    placeholder: Mapped[bool]
-    display_name: Mapped[str] = mapped_column(Text)
-    format: Mapped[str] = mapped_column(Text)
-    format_note: Mapped[str | None] = mapped_column(Text)
-    # NULL for the procedural placeholder (no file).
-    glb_file_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("media_files.id", use_alter=True))
-    generated_at: Mapped[datetime | None]
-    generator: Mapped[str | None] = mapped_column(Text)
-    published_at: Mapped[datetime | None]
-    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    # The staff member who last edited it (NULL once that account is purged).
-    updated_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    # Set by every admin edit; NULL = an untouched seed row, which the seed may update (DATA_MODEL §17).
-    admin_edited_at: Mapped[datetime | None]
-
-
-class AnatomyMesh(UuidPk, Timestamps, Base):
-    __tablename__ = "anatomy_meshes"
-    __table_args__ = (
-        UniqueConstraint("model_id", "mesh_name"),
-        max_length("mesh_name", 120),
-        one_of("side", "left", "right"),
-    )
-
-    model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("anatomy_models.id", ondelete="CASCADE"))
-    mesh_name: Mapped[str] = mapped_column(Text)
-    # Where the name comes in the file (the manifest keeps the file's order).
-    position: Mapped[int]
-    side: Mapped[str | None] = mapped_column(Text)
-    layer: Mapped[str | None] = mapped_column(Text)
-    category: Mapped[str | None] = mapped_column(Text)
-
-
-class AnatomyModelStructure(UuidPk, Timestamps, Base):
-    """Mesh → muscle, per model version. Each mesh is used once."""
-
-    __tablename__ = "anatomy_model_structures"
-    __table_args__ = (Index("ix_anatomy_model_structures_model_id_muscle_id", "model_id", "muscle_id"),)
-
-    model_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("anatomy_models.id", ondelete="CASCADE"))
-    mesh_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("anatomy_meshes.id", ondelete="CASCADE"), unique=True
-    )
-    muscle_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("anatomical_muscles.id", ondelete="RESTRICT"))
-
-    mesh: Mapped[AnatomyMesh] = relationship(lazy="joined")
-    muscle: Mapped[AnatomicalMuscle] = relationship(lazy="joined")
-
-
-class AnatomyNoMeshDecision(Base):
-    """The admin's "No mesh in this model" / "Publish without {mesh}" (phase 9)."""
-
-    __tablename__ = "anatomy_no_mesh_decisions"
-
-    model_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("anatomy_models.id", ondelete="CASCADE"), primary_key=True
-    )
-    muscle_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("anatomical_muscles.id", ondelete="RESTRICT"), primary_key=True
-    )
-    mesh_names: Mapped[list[str]] = mapped_column(ARRAY(Text))
-    partial: Mapped[bool]
-    decided_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
-    decided_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class FeaturedItem(UuidPk, Timestamps, Base):

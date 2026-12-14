@@ -265,7 +265,6 @@ async def test_muscle_edit_and_summary(edited_catalog: Api) -> None:
     assert self_related.status_code == 422
     assert saved.json()["location"] == "Upper chest wall"
     assert summary["pectoralis_major_sternal"]["exercises"] > 0
-    assert summary["pectoralis_major_sternal"]["meshes"]
 
 
 # --- programs ---

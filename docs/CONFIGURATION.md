@@ -36,7 +36,6 @@ daily caps, image sizes, client names) stay private.
 | `uploads.image_min_px` | 600 | 600–1200 (D-14 floor) | new (D-14) | admin exercise image: the shorter side at least this; only raised (stricter) |
 | `uploads.video_max_mb` | 100 | 10–100 (D-14 ceiling) | new (D-14) | admin exercise video size; only lowered |
 | `uploads.video_max_s` | 60 | 10–60 (D-14 ceiling) | new (D-14) | admin exercise video length (rounded seconds); only lowered |
-| `uploads.glb_max_mb` | 25 | 5–25 (D-14 ceiling) | new (D-14) | admin 3D model (GLB) size; only lowered |
 | `coach.daily_messages` | 30 | 1–100 | new (DECISIONS D-2, 2026-12-11) | model answers per Premium person per UTC day (429 `coach_daily_limit`); fixed safety replies don't count |
 | `coach.fixed_replies_per_day` | 50 | 10–200 | new (user decision D, 2026-12-11) | fixed replies (self_harm, red_flag, safety) stored per person per UTC day; past it they still stream but aren't saved. Fixed replies have no per-minute limit (never 429), so this is their only bound |
 | `coach.max_output_tokens` | 800 | 200–2000 | new (D-2) | the longest answer (the provider's `max_tokens`) |
@@ -61,7 +60,7 @@ The `coach` ranges are proposals (the ceilings bound what a misused admin sessio
 the phone reads its own count and cap from `GET /v1/ai-coach/usage`.
 
 The ranges marked here for `new_meals`, `plans.free_routines`, `uploads.photo_max_mb`'s floor and the floors of the
-five admin upload limits (`image_max_mb` 1, `image_min_px` top 1200, `video_max_mb` 10, `video_max_s` 10, `glb_max_mb` 5)
+four admin upload limits (`image_max_mb` 1, `image_min_px` top 1200, `video_max_mb` 10, `video_max_s` 10)
 are proposals (the
 user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "Ask the user" below.
 
@@ -99,7 +98,7 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `read_limit` | `app/api/v1/heart_rate.py` | code | rate limit protecting the server |
 | `read_limit` | `app/api/v1/imports.py` | code | rate limit protecting the server |
 | `read_limit` | `app/api/v1/workouts.py` | code | rate limit protecting the server |
-| `router` | `app/api/v1/anatomy.py` | code | the catalogue rate limit (300/min) on the router |
+| `router` | `app/api/v1/catalog.py` | code | the catalogue rate limit (300/min) on the router |
 | `router` | `app/api/v1/equipment.py` | code | the catalogue rate limit on the router |
 | `router` | `app/api/v1/exercises.py` | code | the catalogue rate limit on the router |
 | `router` | `app/api/v1/muscles.py` | code | the catalogue rate limit on the router |
@@ -165,18 +164,6 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `THREADS` | `app/services/video.py` | code | infrastructure: ffmpeg decode and encode threads (CPU cap) |
 | `ADDRESS_SPACE_BYTES` | `app/services/video.py` | code | security: ffmpeg memory cap via prlimit (1.5 GiB; measured: 4K needs ~580 MB RSS, 1 GiB of address space is too little) |
 | `EBML_TOP_LEVEL` | `app/services/video.py` | code | security: WebM top-level allow-list (EBML header, Segment; no Void) |
-| `VERSION` | `app/services/glb.py` | code | format constant (glTF binary version 2) |
-| `JSON_CHUNK` | `app/services/glb.py` | code | format constant (GLB chunk type) |
-| `BIN_CHUNK` | `app/services/glb.py` | code | format constant (GLB chunk type) |
-| `HEADER_BYTES` | `app/services/glb.py` | code | format constant (GLB header size) |
-| `CHUNK_HEADER_BYTES` | `app/services/glb.py` | code | format constant (GLB chunk header size) |
-| `MAX_JSON_BYTES` | `app/services/glb.py` | code | security: GLB JSON size bound (4 MB) |
-| `MAX_DEPTH` | `app/services/glb.py` | code | security: GLB JSON nesting bound (64) |
-| `MAX_VALUES` | `app/services/glb.py` | code | security: GLB JSON value count bound (1 million) |
-| `MESH_NAME_MAX` | `app/services/glb.py` | code | parsing bound (`anatomy_meshes.mesh_name` CHECK, 120) |
-| `MAX_MESHES` | `app/services/glb.py` | code | protocol bound: a draft's manifest is one INSERT of 6 values per mesh, under asyncpg's 32,767 parameters (5000; `file_too_large` above) |
-| `MAX_GAP_BYTES` | `app/services/glb.py` | code | format constant: alignment padding (3) allowed in BIN and between bufferViews; a longer gap is hidden content |
-| `VersionPath` | `app/api/v1/admin_anatomy.py` | code | parsing bound: a model version number fits the int4 column |
 | `LAST_ACTIVE_EVERY` | `app/services/users.py` | code | infrastructure: write throttle for `last_active_at` |
 | `PHOTO_LINK_TTL_S` | `app/services/users.py` | code | security: presigned GET lifetime (ARCHITECTURE §11); data export links too |
 | `EXPORTS_PER_DAY` | `app/services/export.py` | code | rate limit bounding the work of an export (every row and photo of the person read and zipped): 3 started in any 24 h per person (429); a 409 or a replay doesn't count |
@@ -209,7 +196,7 @@ distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks)
 | `DELETE_BATCH` | `app/clients/storage.py` | protocol: S3 takes at most 1000 keys per DeleteObjects call |
 | `EXPORT_MAX_TRIES`, `RETRY_STEP_S`, `EMAIL_EXPIRES` | `app/worker/jobs/export.py` | infrastructure: an export job is tried 3 times (30 s, 60 s apart), then `failed`; its "ready" email is dropped after 24 h (no export file lives longer) |
 | `MAX_PHOTO_BYTES`, `MB` | `app/schemas/uploads.py` | hard ceiling (D-14); `uploads.photo_max_mb` lowers it |
-| `ADMIN_IMAGE_MAX_MB`, `ADMIN_IMAGE_MIN_PX`, `VIDEO_MAX_MB`, `VIDEO_MAX_S`, `GLB_MAX_MB` | `app/schemas/uploads.py` | the D-14 admin upload bounds (user decision 2026-12-11); the `uploads` setting moves only inside them |
+| `ADMIN_IMAGE_MAX_MB`, `ADMIN_IMAGE_MIN_PX`, `VIDEO_MAX_MB`, `VIDEO_MAX_S` | `app/schemas/uploads.py` | the D-14 admin upload bounds (user decision 2026-12-11); the `uploads` setting moves only inside them |
 | `PASSWORD_MIN`, `PASSWORD_MAX` | `app/schemas/auth.py` | security; the minimum matches the app |
 | `ADULT_AGE` | `app/schemas/me.py` | legal (18+) |
 | `MAX_DEVICE_NAME`, `MAX_HEART_RATE_REF` | `app/schemas/imports.py` | protocol bounds (D-16: Bluetooth's 248) |

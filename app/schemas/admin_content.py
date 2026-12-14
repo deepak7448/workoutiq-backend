@@ -162,7 +162,6 @@ class GroupName(Input):
 
 class MuscleSummary(BaseModel):
     exercises: int
-    meshes: list[str]  # in the live male model
 
 
 # --- programs ---

@@ -30,7 +30,6 @@ from app.schemas.progress import ProgressRange
 from app.schemas.uploads import (
     ADMIN_IMAGE_MAX_MB,
     ADMIN_IMAGE_MIN_PX,
-    GLB_MAX_MB,
     MAX_PHOTO_BYTES,
     MB,
     VIDEO_MAX_MB,
@@ -238,12 +237,11 @@ class Uploads(BaseModel):
 
     photo_max_mb: UploadLimit
     max_photos_total: UploadLimit  # progress photos kept per person
-    # Admin exercise media and 3D models (DECISIONS D-14, 2026-12-11).
+    # Admin exercise media (DECISIONS D-14, 2026-12-11).
     image_max_mb: UploadLimit
     image_min_px: UploadLimit  # the image's shorter side
     video_max_mb: UploadLimit
     video_max_s: UploadLimit
-    glb_max_mb: UploadLimit
 
 
 CoachLimit = Annotated[int, AfterValidator(coach_limit)]
@@ -425,7 +423,6 @@ CONFIG_DEFAULTS: dict[ConfigKey, JsonValue] = {
         "image_min_px": ADMIN_IMAGE_MIN_PX,
         "video_max_mb": VIDEO_MAX_MB,
         "video_max_s": VIDEO_MAX_S,
-        "glb_max_mb": GLB_MAX_MB,
     },
     # D-2: 30 answers a day, 800 tokens each, ₹5,000 a month. The two prices are PLACEHOLDERS for the user to
     # set from the provider's price list for AI_MODEL (above Groq's larger models, so the budget errs safe).
@@ -488,7 +485,7 @@ CONFIG_RULES: Rules = {
             "free_routines": {"min": 1, "max": 20},
         },
         # The ceilings are the user's (DECISIONS D-14): 10 MB photos in; admin images 5 MB and at least
-        # 600 px (so that one may only go up); videos 100 MB and 60 s; 3D models 25 MB.
+        # 600 px (so that one may only go up); videos 100 MB and 60 s.
         "uploads": {
             "photo_max_mb": {"min": 1, "max": MAX_PHOTO_BYTES // MB},
             "max_photos_total": {"min": 100, "max": 2000},
@@ -496,7 +493,6 @@ CONFIG_RULES: Rules = {
             "image_min_px": {"min": ADMIN_IMAGE_MIN_PX, "max": 1200},
             "video_max_mb": {"min": 10, "max": VIDEO_MAX_MB},
             "video_max_s": {"min": 10, "max": VIDEO_MAX_S},
-            "glb_max_mb": {"min": 5, "max": GLB_MAX_MB},
         },
         # A bad or stolen admin session can raise the spend at most to these ceilings.
         "coach": {

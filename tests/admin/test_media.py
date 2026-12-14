@@ -207,9 +207,8 @@ async def test_an_upload_is_its_uploaders_and_its_screens_only(edited_catalog: A
     other = await staff(api, "admin", "other@example.com")
 
     assert (await api.client.get(f"{MEDIA}/uploads/{started['id']}", headers=other)).status_code == 404
-    assert (
-        await api.client.get(f"/api/v1/admin/anatomy/uploads/{started['id']}", headers=other)
-    ).status_code == 404
+    # A photo's poll route serves only photos, even to the uploader.
+    assert (await api.client.get(f"/api/v1/uploads/{started['id']}", headers=first)).status_code == 404
 
 
 async def started_upload(api: Api, headers: dict[str, str], data: bytes) -> str:

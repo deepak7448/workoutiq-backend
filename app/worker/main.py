@@ -1,6 +1,6 @@
 """arq workers (ARCHITECTURE §10), one process each:
-- `uv run arq app.worker.main.WorkerSettings`: the default queue (progress rebuilds, photo, image and 3D
-  model checks, data exports, account purges), the hourly `reconcile_subscriptions` and the nightly
+- `uv run arq app.worker.main.WorkerSettings`: the default queue (progress rebuilds, photo and image
+  checks, data exports, account purges), the hourly `reconcile_subscriptions` and the nightly
   `purge_expired`;
 - `uv run arq app.worker.main.EmailWorkerSettings`: emails on their own queue, so a code never waits behind a
   backlog of other jobs;

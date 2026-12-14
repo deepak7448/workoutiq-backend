@@ -150,17 +150,3 @@ async def test_meal_plans_are_the_seed(catalog_api: Api, lang: str) -> None:
         assert_same(body, row, skip={"meals"})
         # The API lists all four meals; the seed leaves out empty ones.
         assert {meal: items for meal, items in body["meals"].items() if items} == row["meals"], plan_id
-
-
-async def test_anatomy_is_the_manifest(catalog_api: Api) -> None:
-    for model in read("en", "anatomy_manifest.json")["models"]:
-        path = f"/api/v1/anatomy/models/{model['model_id']}"
-        body = await get(catalog_api, path)
-        structures = await get(catalog_api, f"{path}/structures")
-
-        assert body["id"] == model["model_id"]
-        assert_same(body, model)
-        # The manifest's `structure_id` is the API's `muscle_id` (API.md §6); the values are the same.
-        assert sorted((s["mesh_name"], s["muscle_id"], s["side"], s["layer"]) for s in structures) == sorted(
-            (s["mesh_name"], s["structure_id"], s["side"], s["layer"]) for s in model["structures"]
-        )

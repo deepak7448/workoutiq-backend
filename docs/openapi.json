@@ -2164,7 +2164,7 @@
           "admin"
         ],
         "summary": "Muscle Summary",
-        "description": "Per muscle: the exercises mapping it and its meshes in the live male model.",
+        "description": "Per muscle: how many exercises map it.",
         "operationId": "muscle_summary_api_v1_admin_muscles_summary_get",
         "responses": {
           "200": {
@@ -2899,610 +2899,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MediaRow"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/models": {
-      "get": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Models",
-        "description": "By body: `male`, `female`.",
-        "operationId": "models_api_v1_admin_anatomy_models_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "$ref": "#/components/schemas/ModelState"
-                  },
-                  "type": "object",
-                  "title": "Response Models Api V1 Admin Anatomy Models Get"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/{body}/versions/{version}/manifest": {
-      "get": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Manifest",
-        "operationId": "manifest_api_v1_admin_anatomy__body__versions__version__manifest_get",
-        "parameters": [
-          {
-            "name": "body",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "male",
-                "female"
-              ],
-              "type": "string",
-              "title": "Body"
-            }
-          },
-          {
-            "name": "version",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2147483647,
-              "minimum": 1,
-              "title": "Version"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ManifestView"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/{body}/versions/{version}/diff": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Diff",
-        "description": "Against the live version; `mapping` (an open form) stands in for the saved one.",
-        "operationId": "diff_api_v1_admin_anatomy__body__versions__version__diff_post",
-        "parameters": [
-          {
-            "name": "body",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "male",
-                "female"
-              ],
-              "type": "string",
-              "title": "Body"
-            }
-          },
-          {
-            "name": "version",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2147483647,
-              "minimum": 1,
-              "title": "Version"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DiffRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VersionDiff"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/{body}/uploads": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Start Upload",
-        "description": "PUT the file to `upload_url` with `upload_headers`, then\n`POST /v1/admin/anatomy/uploads/{id}/complete`. 409 `draft_exists` while the body has a draft; 422\n`size` over the `uploads` setting.",
-        "operationId": "start_upload_api_v1_admin_anatomy__body__uploads_post",
-        "parameters": [
-          {
-            "name": "body",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "male",
-                "female"
-              ],
-              "type": "string",
-              "title": "Body"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GlbUploadRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Upload"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/uploads/{upload_id}/complete": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Complete Upload",
-        "operationId": "complete_upload_api_v1_admin_anatomy_uploads__upload_id__complete_post",
-        "parameters": [
-          {
-            "name": "upload_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Upload Id"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Upload"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/uploads/{upload_id}": {
-      "get": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Get Upload",
-        "description": "`result` is the admin's GlbUploadResult when `ready` (a draft was made) or rejected with\n`duplicate_meshes`.",
-        "operationId": "get_upload_api_v1_admin_anatomy_uploads__upload_id__get",
-        "parameters": [
-          {
-            "name": "upload_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Upload Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Upload"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/{body}/versions/{version}/mesh-mapping": {
-      "put": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Save Mesh Mapping",
-        "description": "The version's whole mapping. A draft, or the live version while there is no draft (else 409\n`not_editable`); 422 `mapping.<muscle id>` for an unknown muscle or a mesh not in the manifest or used\ntwice.",
-        "operationId": "save_mesh_mapping_api_v1_admin_anatomy__body__versions__version__mesh_mapping_put",
-        "parameters": [
-          {
-            "name": "body",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "male",
-                "female"
-              ],
-              "type": "string",
-              "title": "Body"
-            }
-          },
-          {
-            "name": "version",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2147483647,
-              "minimum": 1,
-              "title": "Version"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MeshMapping"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ModelVersion"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/{body}/versions/{version}/accept-loss": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Accept Loss",
-        "description": "A draft only (409 `not_draft`); 404 when that muscle loses no mesh.",
-        "operationId": "accept_loss_api_v1_admin_anatomy__body__versions__version__accept_loss_post",
-        "parameters": [
-          {
-            "name": "body",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "male",
-                "female"
-              ],
-              "type": "string",
-              "title": "Body"
-            }
-          },
-          {
-            "name": "version",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2147483647,
-              "minimum": 1,
-              "title": "Version"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/LossDecision"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ModelVersion"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/{body}/versions/{version}/publish": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Publish",
-        "description": "409 `not_draft`; 409 `needs_decision` (`details.needs`) while a muscle that loses meshes has no\ndecision.",
-        "operationId": "publish_api_v1_admin_anatomy__body__versions__version__publish_post",
-        "parameters": [
-          {
-            "name": "body",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "male",
-                "female"
-              ],
-              "type": "string",
-              "title": "Body"
-            }
-          },
-          {
-            "name": "version",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2147483647,
-              "minimum": 1,
-              "title": "Version"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ModelState"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/{body}/rollback": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Rollback",
-        "description": "Back to the last previous version; 409 `no_previous`.",
-        "operationId": "rollback_api_v1_admin_anatomy__body__rollback_post",
-        "parameters": [
-          {
-            "name": "body",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "male",
-                "female"
-              ],
-              "type": "string",
-              "title": "Body"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ModelState"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/admin/anatomy/{body}/versions/{version}": {
-      "delete": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Delete Draft",
-        "description": "A draft only (409 `not_draft`); its number is never given out again.",
-        "operationId": "delete_draft_api_v1_admin_anatomy__body__versions__version__delete",
-        "parameters": [
-          {
-            "name": "body",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "enum": [
-                "male",
-                "female"
-              ],
-              "type": "string",
-              "title": "Body"
-            }
-          },
-          {
-            "name": "version",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "maximum": 2147483647,
-              "minimum": 1,
-              "title": "Version"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ModelState"
                 }
               }
             }
@@ -4330,6 +3726,60 @@
         }
       }
     },
+    "/api/v1/catalog": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Snapshot",
+        "description": "The whole published catalogue in one language, shaped like the phone's bundled seed files. Without\n`lang`, Accept-Language decides.",
+        "operationId": "snapshot_api_v1_catalog_get",
+        "parameters": [
+          {
+            "name": "lang",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "en",
+                    "hi"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Lang"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogSnapshot"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/muscle-groups": {
       "get": {
         "tags": [
@@ -4512,7 +3962,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MuscleDetail"
+                  "$ref": "#/components/schemas/Muscle"
                 }
               }
             }
@@ -4606,135 +4056,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CataloguePage_MuscleExercise_"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/anatomy/models": {
-      "get": {
-        "tags": [
-          "catalogue"
-        ],
-        "summary": "Models",
-        "description": "The current version per body; the seed's are labelled `placeholder: true`.",
-        "operationId": "models_api_v1_anatomy_models_get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AnatomyModel"
-                  },
-                  "type": "array",
-                  "title": "Response Models Api V1 Anatomy Models Get"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/anatomy/models/{model_id}": {
-      "get": {
-        "tags": [
-          "catalogue"
-        ],
-        "summary": "Model",
-        "operationId": "model_api_v1_anatomy_models__model_id__get",
-        "parameters": [
-          {
-            "name": "model_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9_]+$",
-              "title": "Model Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AnatomyModel"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/anatomy/models/{model_id}/structures": {
-      "get": {
-        "tags": [
-          "catalogue"
-        ],
-        "summary": "Structures",
-        "description": "The manifest: which mesh is which muscle.",
-        "operationId": "structures_api_v1_anatomy_models__model_id__structures_get",
-        "parameters": [
-          {
-            "name": "model_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "maxLength": 64,
-              "pattern": "^[a-z0-9_]+$",
-              "title": "Model Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AnatomyStructure"
-                  },
-                  "title": "Response Structures Api V1 Anatomy Models  Model Id  Structures Get"
                 }
               }
             }
@@ -9770,110 +9091,6 @@
         "title": "AdminUser",
         "description": "No password, health detail or anything the person logged (PLAN.md v0.9)."
       },
-      "AnatomyModel": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "body": {
-            "type": "string",
-            "enum": [
-              "male",
-              "female"
-            ],
-            "title": "Body"
-          },
-          "version": {
-            "type": "integer",
-            "title": "Version"
-          },
-          "placeholder": {
-            "type": "boolean",
-            "title": "Placeholder"
-          },
-          "glb_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Glb Url"
-          },
-          "structure_count": {
-            "type": "integer",
-            "title": "Structure Count"
-          },
-          "published_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Published At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "body",
-          "version",
-          "placeholder",
-          "glb_url",
-          "structure_count",
-          "published_at"
-        ],
-        "title": "AnatomyModel"
-      },
-      "AnatomyStructure": {
-        "properties": {
-          "mesh_name": {
-            "type": "string",
-            "title": "Mesh Name"
-          },
-          "muscle_id": {
-            "type": "string",
-            "title": "Muscle Id"
-          },
-          "side": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Side"
-          },
-          "layer": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Layer"
-          }
-        },
-        "type": "object",
-        "required": [
-          "mesh_name",
-          "muscle_id",
-          "side",
-          "layer"
-        ],
-        "title": "AnatomyStructure"
-      },
       "AppConfig": {
         "properties": {
           "coach_enabled": {
@@ -10175,6 +9392,199 @@
         ],
         "title": "BodyMeasurement"
       },
+      "CatalogExercise": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "difficulty": {
+            "type": "string",
+            "enum": [
+              "beginner",
+              "intermediate",
+              "advanced"
+            ],
+            "title": "Difficulty"
+          },
+          "exercise_type": {
+            "type": "string",
+            "enum": [
+              "compound",
+              "isolation"
+            ],
+            "title": "Exercise Type"
+          },
+          "equipment_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Equipment Ids"
+          },
+          "equipment_match": {
+            "type": "string",
+            "enum": [
+              "all",
+              "any"
+            ],
+            "title": "Equipment Match"
+          },
+          "unlisted_equipment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unlisted Equipment"
+          },
+          "starting_position": {
+            "type": "string",
+            "title": "Starting Position"
+          },
+          "movement_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Movement Steps"
+          },
+          "breathing": {
+            "type": "string",
+            "title": "Breathing"
+          },
+          "common_mistakes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Common Mistakes"
+          },
+          "safety": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Safety"
+          },
+          "recommended_sets": {
+            "type": "string",
+            "title": "Recommended Sets"
+          },
+          "recommended_reps": {
+            "type": "string",
+            "title": "Recommended Reps"
+          },
+          "recommended_rest": {
+            "type": "string",
+            "title": "Recommended Rest"
+          },
+          "thumbnail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thumbnail"
+          },
+          "media": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Media"
+          },
+          "media_status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "ready",
+              "failed"
+            ],
+            "title": "Media Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "category",
+          "description",
+          "difficulty",
+          "exercise_type",
+          "equipment_ids",
+          "equipment_match",
+          "unlisted_equipment",
+          "starting_position",
+          "movement_steps",
+          "breathing",
+          "common_mistakes",
+          "safety",
+          "recommended_sets",
+          "recommended_reps",
+          "recommended_rest",
+          "thumbnail",
+          "media",
+          "media_status"
+        ],
+        "title": "CatalogExercise",
+        "description": "One row of exercises.json."
+      },
+      "CatalogMapping": {
+        "properties": {
+          "exercise_id": {
+            "type": "string",
+            "title": "Exercise Id"
+          },
+          "muscle_id": {
+            "type": "string",
+            "title": "Muscle Id"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary"
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "exercise_id",
+          "muscle_id",
+          "role"
+        ],
+        "title": "CatalogMapping",
+        "description": "One row of exercise_muscles.json."
+      },
       "CatalogMeta": {
         "properties": {
           "catalog_version": {
@@ -10205,6 +9615,77 @@
           "updated_at"
         ],
         "title": "CatalogMeta"
+      },
+      "CatalogSnapshot": {
+        "properties": {
+          "catalog_version": {
+            "type": "integer",
+            "title": "Catalog Version"
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "en",
+              "hi"
+            ],
+            "title": "Lang"
+          },
+          "muscles": {
+            "items": {
+              "$ref": "#/components/schemas/Muscle"
+            },
+            "type": "array",
+            "title": "Muscles"
+          },
+          "muscle_groups": {
+            "items": {
+              "$ref": "#/components/schemas/MuscleGroup"
+            },
+            "type": "array",
+            "title": "Muscle Groups"
+          },
+          "exercises": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogExercise"
+            },
+            "type": "array",
+            "title": "Exercises"
+          },
+          "exercise_muscles": {
+            "items": {
+              "$ref": "#/components/schemas/CatalogMapping"
+            },
+            "type": "array",
+            "title": "Exercise Muscles"
+          },
+          "equipment": {
+            "items": {
+              "$ref": "#/components/schemas/Equipment"
+            },
+            "type": "array",
+            "title": "Equipment"
+          },
+          "workout_categories": {
+            "items": {
+              "$ref": "#/components/schemas/WorkoutCategory"
+            },
+            "type": "array",
+            "title": "Workout Categories"
+          }
+        },
+        "type": "object",
+        "required": [
+          "catalog_version",
+          "lang",
+          "muscles",
+          "muscle_groups",
+          "exercises",
+          "exercise_muscles",
+          "equipment",
+          "workout_categories"
+        ],
+        "title": "CatalogSnapshot",
+        "description": "The whole published catalogue in one language; each list is the seed file of the same name."
       },
       "CataloguePage_AdminExercise_": {
         "properties": {
@@ -11561,40 +11042,6 @@
         "title": "DayTotals",
         "description": "Sums of the day's entries, unrounded (the apps round once for display, foods.json display_rounding)."
       },
-      "DiffRequest": {
-        "properties": {
-          "mapping": {
-            "anyOf": [
-              {
-                "patternProperties": {
-                  "^[a-z0-9_]+$": {
-                    "items": {
-                      "type": "string",
-                      "maxLength": 120,
-                      "minLength": 1
-                    },
-                    "type": "array",
-                    "maxItems": 200
-                  }
-                },
-                "propertyNames": {
-                  "maxLength": 64
-                },
-                "type": "object",
-                "maxProperties": 500
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mapping"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "DiffRequest",
-        "description": "An open form's mapping instead of the saved one."
-      },
       "E1rmPoint": {
         "properties": {
           "day": {
@@ -12689,56 +12136,6 @@
         ],
         "title": "FoodInput"
       },
-      "GlbLimit": {
-        "properties": {
-          "types": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Types"
-          },
-          "extensions": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Extensions"
-          },
-          "max_mb": {
-            "type": "integer",
-            "title": "Max Mb"
-          }
-        },
-        "type": "object",
-        "required": [
-          "types",
-          "extensions",
-          "max_mb"
-        ],
-        "title": "GlbLimit"
-      },
-      "GlbUploadRequest": {
-        "properties": {
-          "content_type": {
-            "type": "string",
-            "const": "model/gltf-binary",
-            "title": "Content Type"
-          },
-          "size": {
-            "type": "integer",
-            "minimum": 1.0,
-            "title": "Size"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "content_type",
-          "size"
-        ],
-        "title": "GlbUploadRequest"
-      },
       "GoalCreate": {
         "properties": {
           "metric": {
@@ -13811,172 +13208,6 @@
         ],
         "title": "Lookups"
       },
-      "LossDecision": {
-        "properties": {
-          "muscle_id": {
-            "type": "string",
-            "maxLength": 64,
-            "pattern": "^[a-z0-9_]+$",
-            "title": "Muscle Id"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "muscle_id"
-        ],
-        "title": "LossDecision"
-      },
-      "LostMuscle": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "names": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Names"
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "needs",
-              "remapped",
-              "no_mesh"
-            ],
-            "title": "State"
-          },
-          "kept": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Kept"
-          },
-          "partial": {
-            "type": "boolean",
-            "title": "Partial"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "names",
-          "state",
-          "kept",
-          "partial"
-        ],
-        "title": "LostMuscle"
-      },
-      "ManifestRow": {
-        "properties": {
-          "mesh_name": {
-            "type": "string",
-            "title": "Mesh Name"
-          },
-          "structure_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Structure Id"
-          },
-          "side": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "left",
-                  "right"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Side"
-          },
-          "mapped_to": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mapped To"
-          },
-          "layer": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Layer"
-          }
-        },
-        "type": "object",
-        "required": [
-          "mesh_name",
-          "structure_id",
-          "side",
-          "mapped_to",
-          "layer"
-        ],
-        "title": "ManifestRow"
-      },
-      "ManifestView": {
-        "properties": {
-          "model": {
-            "type": "string",
-            "enum": [
-              "male",
-              "female"
-            ],
-            "title": "Model"
-          },
-          "version": {
-            "type": "integer",
-            "title": "Version"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "current",
-              "draft",
-              "previous",
-              "rolled_back"
-            ],
-            "title": "Status"
-          },
-          "rows": {
-            "items": {
-              "$ref": "#/components/schemas/ManifestRow"
-            },
-            "type": "array",
-            "title": "Rows"
-          }
-        },
-        "type": "object",
-        "required": [
-          "model",
-          "version",
-          "status",
-          "rows"
-        ],
-        "title": "ManifestView"
-      },
       "Mapping": {
         "properties": {
           "primary": {
@@ -14530,172 +13761,6 @@
         "title": "MediaUploadRequest",
         "description": "No file name: only the bytes decide what it is. The size limit in force is checked per kind."
       },
-      "MeshMapping": {
-        "properties": {
-          "mapping": {
-            "patternProperties": {
-              "^[a-z0-9_]+$": {
-                "items": {
-                  "type": "string",
-                  "maxLength": 120,
-                  "minLength": 1
-                },
-                "type": "array",
-                "maxItems": 200
-              }
-            },
-            "propertyNames": {
-              "maxLength": 64
-            },
-            "type": "object",
-            "maxProperties": 500,
-            "title": "Mapping"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "mapping"
-        ],
-        "title": "MeshMapping"
-      },
-      "ModelState": {
-        "properties": {
-          "body": {
-            "type": "string",
-            "enum": [
-              "male",
-              "female"
-            ],
-            "title": "Body"
-          },
-          "versions": {
-            "items": {
-              "$ref": "#/components/schemas/ModelVersion"
-            },
-            "type": "array",
-            "title": "Versions"
-          },
-          "history": {
-            "items": {
-              "type": "integer"
-            },
-            "type": "array",
-            "title": "History"
-          },
-          "last_version": {
-            "type": "integer",
-            "title": "Last Version"
-          }
-        },
-        "type": "object",
-        "required": [
-          "body",
-          "versions",
-          "history",
-          "last_version"
-        ],
-        "title": "ModelState"
-      },
-      "ModelVersion": {
-        "properties": {
-          "version": {
-            "type": "integer",
-            "title": "Version"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "current",
-              "draft",
-              "previous",
-              "rolled_back"
-            ],
-            "title": "Status"
-          },
-          "placeholder": {
-            "type": "boolean",
-            "title": "Placeholder"
-          },
-          "uploaded": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Uploaded"
-          },
-          "by": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "uuid"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "By"
-          },
-          "size_mb": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size Mb"
-          },
-          "file_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File Name"
-          },
-          "mesh_names": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Mesh Names"
-          },
-          "mapping": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "type": "object",
-            "title": "Mapping"
-          },
-          "noMesh": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/NoMeshDecision"
-            },
-            "type": "object",
-            "title": "Nomesh"
-          }
-        },
-        "type": "object",
-        "required": [
-          "version",
-          "status",
-          "placeholder",
-          "uploaded",
-          "by",
-          "size_mb",
-          "file_name",
-          "mesh_names",
-          "mapping",
-          "noMesh"
-        ],
-        "title": "ModelVersion"
-      },
       "Muscle": {
         "properties": {
           "id": {
@@ -14770,92 +13835,6 @@
           "views"
         ],
         "title": "Muscle"
-      },
-      "MuscleDetail": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "title": "Id"
-          },
-          "display_name": {
-            "type": "string",
-            "title": "Display Name"
-          },
-          "common_name": {
-            "type": "string",
-            "title": "Common Name"
-          },
-          "group": {
-            "type": "string",
-            "title": "Group"
-          },
-          "location": {
-            "type": "string",
-            "title": "Location"
-          },
-          "primary_function": {
-            "type": "string",
-            "title": "Primary Function"
-          },
-          "secondary_function": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Secondary Function"
-          },
-          "related": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Related"
-          },
-          "layer": {
-            "type": "string",
-            "enum": [
-              "superficial",
-              "deep"
-            ],
-            "title": "Layer"
-          },
-          "views": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Views"
-          },
-          "meshes": {
-            "additionalProperties": {
-              "items": {
-                "type": "string"
-              },
-              "type": "array"
-            },
-            "type": "object",
-            "title": "Meshes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "display_name",
-          "common_name",
-          "group",
-          "location",
-          "primary_function",
-          "secondary_function",
-          "related",
-          "layer",
-          "views",
-          "meshes"
-        ],
-        "title": "MuscleDetail"
       },
       "MuscleExercise": {
         "properties": {
@@ -15156,19 +14135,11 @@
           "exercises": {
             "type": "integer",
             "title": "Exercises"
-          },
-          "meshes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Meshes"
           }
         },
         "type": "object",
         "required": [
-          "exercises",
-          "meshes"
+          "exercises"
         ],
         "title": "MuscleSummary"
       },
@@ -15277,27 +14248,6 @@
           "app_version"
         ],
         "title": "NewReport"
-      },
-      "NoMeshDecision": {
-        "properties": {
-          "names": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Names"
-          },
-          "partial": {
-            "type": "boolean",
-            "title": "Partial"
-          }
-        },
-        "type": "object",
-        "required": [
-          "names",
-          "partial"
-        ],
-        "title": "NoMeshDecision"
       },
       "NotificationPrefs": {
         "properties": {
@@ -18257,16 +17207,12 @@
           },
           "video": {
             "$ref": "#/components/schemas/VideoLimit"
-          },
-          "glb": {
-            "$ref": "#/components/schemas/GlbLimit"
           }
         },
         "type": "object",
         "required": [
           "image",
-          "video",
-          "glb"
+          "video"
         ],
         "title": "UploadLimits"
       },
@@ -18321,10 +17267,6 @@
           "video_max_s": {
             "type": "integer",
             "title": "Video Max S"
-          },
-          "glb_max_mb": {
-            "type": "integer",
-            "title": "Glb Max Mb"
           }
         },
         "additionalProperties": false,
@@ -18335,8 +17277,7 @@
           "image_max_mb",
           "image_min_px",
           "video_max_mb",
-          "video_max_s",
-          "glb_max_mb"
+          "video_max_s"
         ],
         "title": "Uploads",
         "description": "`uploads`: checked when an upload starts and again by the worker. The D-14 ceilings in\napp/schemas/uploads.py stay the hard bounds (the ranges end there)."
@@ -18426,54 +17367,6 @@
           "code"
         ],
         "title": "VerifyEmailRequest"
-      },
-      "VersionDiff": {
-        "properties": {
-          "added": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Added"
-          },
-          "removed": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Removed"
-          },
-          "removedUnmapped": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Removedunmapped"
-          },
-          "lost": {
-            "items": {
-              "$ref": "#/components/schemas/LostMuscle"
-            },
-            "type": "array",
-            "title": "Lost"
-          },
-          "needs": {
-            "items": {
-              "$ref": "#/components/schemas/LostMuscle"
-            },
-            "type": "array",
-            "title": "Needs"
-          }
-        },
-        "type": "object",
-        "required": [
-          "added",
-          "removed",
-          "removedUnmapped",
-          "lost",
-          "needs"
-        ],
-        "title": "VersionDiff"
       },
       "VideoLimit": {
         "properties": {

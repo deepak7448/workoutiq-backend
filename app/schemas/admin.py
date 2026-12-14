@@ -58,16 +58,9 @@ class VideoLimit(BaseModel):
     max_seconds: int
 
 
-class GlbLimit(BaseModel):
-    types: list[str]
-    extensions: list[str]
-    max_mb: int
-
-
 class UploadLimits(BaseModel):
     image: ImageLimit
     video: VideoLimit
-    glb: GlbLimit
 
 
 class Person(BaseModel):

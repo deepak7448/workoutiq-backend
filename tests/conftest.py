@@ -42,7 +42,6 @@ CLEAN_PHASE_1 = (
             "anatomical_muscles",
             "workout_plans",
             "nutrition_foods",
-            "anatomy_models",
         )
     ),
     # The table refuses TRUNCATE (migration 0018); the owner can lift that for the test reset only.

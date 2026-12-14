@@ -416,6 +416,9 @@ ids) first.
 key, admin-edit protection, Hindi overlays, `--with-demo`, `--check` = validate only), `app/models/catalogue.py`,
 `app/schemas/catalogue.py`, `app/repositories/catalogue.py`, `app/services/catalogue.py` (filters, search,
 cache, ETag), `app/api/v1/{muscles,anatomy,exercises,equipment,programs,nutrition}.py` (read parts).
+**2026-12-12 (DECISIONS D-22):** `anatomy.py` and the 3D model tables are removed (migration `0021`); the body
+data snapshot `GET /v1/catalog` (`app/api/v1/catalog.py`) is added, checked against the seed files in both
+languages (`tests/contract/test_catalog_snapshot.py`).
 
 **Endpoints.** API.md §6; §7 `GET /v1/programs*`; §10 `GET /v1/nutrition/foods*`, `/meal-plans`; `/v1/meta/catalog`.
 
@@ -746,7 +749,9 @@ delete, never-reused numbers, `upload_fixtures` parity); migration `0014_anatomy
 `admin_edited_at`), global routine ids checked up front, `audit.view` + `user.view` (D-14), staff-only names in
 audit lines, per-person report limit, locks against the featured/slug/suspend races, column-sized text limits,
 one bracketed field-path style, 409 details (`featured`, `programs`, `usage`), `audit_logs` append-only trigger. Public links for the kept
-files wait for the CDN (phase 11). Left: the admin's suite in http mode (admin-web-engineer). Routers are split per screen
+files wait for the CDN (phase 11). **2026-12-12 (DECISIONS D-22):** the 3D model versions are removed again
+(routes, `services/glb.py`, `services/anatomy_versions.py`, the GLB upload purpose, `uploads.glb_max_mb`; migration
+`0021_remove_anatomy_models`): the phone and the admin ship the 3D body. Left: the admin's suite in http mode (admin-web-engineer). Routers are split per screen
 (`admin_dashboard`, `admin_users`, `admin_reports`, `admin_subscriptions`, `admin_catalogue`, `admin_mapping`,
 `admin_programs`, `admin_foods`, `admin_featured`); no `admin.py` aggregate and no `dashboard` worker job (the
 counts take 2–60 ms on 100k users / 100k workouts).

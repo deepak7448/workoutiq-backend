@@ -11,8 +11,8 @@ in the worker, after the presigned PUT and `complete`, before anything of it is 
 5. a re-encode from pixels only (no EXIF, GPS, XMP, ICC or comments): the main protection, since only
    pixels survive it.
 
-No antivirus engine (user decision 2026-12-10). Videos (services/video.py: re-encoded by ffmpeg) and 3D models
-(services/glb.py: a strict parse) reuse steps 1 and 3 (DECISIONS D-14, 2026-12-11).
+No antivirus engine (user decision 2026-12-10). Videos (services/video.py: re-encoded by ffmpeg) reuse steps 1
+and 3 (DECISIONS D-14, 2026-12-11).
 """
 
 import asyncio

@@ -2,8 +2,7 @@
 PUT, uploads the file straight to storage, then calls complete; the worker runs the shared pipeline
 (services/file_checks.py) and keeps only the clean re-encoded copy. This module has the shared staging steps
 and the photos: progress photos and the profile photo are private, read only through 5-minute links made
-for the owner. Admin media (services/admin/media.py) and 3D models (services/anatomy_versions.py) stage
-through the same steps.
+for the owner. Admin media (services/admin/media.py) stages through the same steps.
 """
 
 import uuid
@@ -120,7 +119,7 @@ class UploadsService:
     ) -> Upload:
         """Queues the check. A late call marks the upload expired. Calling it again while pending queues the
         check again if it isn't queued (after a worker failure). Only the person's own uploads of these
-        purposes (each route serves its own: photos, admin media, 3D models)."""
+        purposes (each route serves its own: photos, admin media)."""
         row = await self.find(user_id, upload_id, purposes, lock=True)
         if row.status == "awaiting_upload" and row.expires_at <= datetime.now(UTC):
             row.status = "expired"

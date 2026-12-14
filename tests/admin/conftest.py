@@ -8,7 +8,7 @@ from tests.conftest import Api
 # Every catalogue table the seed fills (the rest cascade from them).
 CATALOGUE_TABLES = (
     "muscle_groups, equipment, workout_categories, exercises, workout_plans, nutrition_foods, meal_plans, "
-    "anatomy_bodies, featured_items, subscription_products"
+    "featured_items, subscription_products"
 )
 
 

@@ -1,4 +1,4 @@
-"""The public catalogue: muscles, exercises, 3D models, programs and foods, in English or Hindi.
+"""The public catalogue: muscles, exercises, programs and foods, in English or Hindi.
 
 Responses are cached in Redis as JSON per (path, validated parameters, language, catalogue version), and the
 same make the ETag, so a new seed or admin publish (which bumps the version) changes both at once
@@ -18,7 +18,7 @@ from app.core.errors import AppError
 from app.core.i18n import Language, localized
 from app.core.messages import ErrorCode
 from app.core.pagination import CataloguePage, CatalogueParams
-from app.models.catalogue import AnatomicalMuscle, AnatomyModel, Exercise
+from app.models.catalogue import AnatomicalMuscle, Exercise
 from app.models.nutrition import MEALS, NutritionFood
 from app.models.programs import WEEKDAYS, WorkoutPlan
 from app.repositories import catalogue as repo
@@ -30,6 +30,18 @@ from app.services.users import require_premium
 # Versions change the key, so old entries are never read again; the TTL only frees the memory.
 CACHE_TTL_S = 3600
 Body = BaseModel | list[Any]
+# An exercise's translated texts (the rest are ids, enums and numbers).
+EXERCISE_TEXTS = (
+    "description",
+    "starting_position",
+    "movement_steps",
+    "breathing",
+    "common_mistakes",
+    "safety",
+    "recommended_reps",
+    "recommended_rest",
+    "unlisted_equipment",
+)
 
 
 class CatalogueService:
@@ -80,12 +92,8 @@ class CatalogueService:
             total=rows.total,
         )
 
-    async def muscle(self, key: str, lang: Language) -> out.MuscleDetail:
-        row = await self.find(repo.muscle(self.session, key))
-        meshes: dict[str, list[str]] = {}
-        for body, mesh_name in await repo.muscle_meshes(self.session, row.id):
-            meshes.setdefault(body, []).append(mesh_name)
-        return out.MuscleDetail(**muscle_body(row, lang).model_dump(), meshes=meshes)
+    async def muscle(self, key: str, lang: Language) -> out.Muscle:
+        return muscle_body(await self.find(repo.muscle(self.session, key)), lang)
 
     async def muscle_exercises(
         self, key: str, role: str | None, request: CatalogueParams, lang: Language
@@ -114,22 +122,9 @@ class CatalogueService:
         row = await self.find(repo.exercise(self.session, key))
         slots = {slot.kind: out.MediaSlot(status=slot.status, url=None) for slot in row.media}
         pending = out.MediaSlot(status="pending", url=None)
-        texts = localized(
-            row,
-            lang,
-            "description",
-            "starting_position",
-            "movement_steps",
-            "breathing",
-            "common_mistakes",
-            "safety",
-            "recommended_reps",
-            "recommended_rest",
-            "unlisted_equipment",
-        )
         return out.Exercise(
             **card(row, lang),
-            **texts,
+            **localized(row, lang, *EXERCISE_TEXTS),
             slug=row.slug,
             recommended_sets=row.recommended_sets,
             equipment_match=row.equipment_match,
@@ -158,28 +153,26 @@ class CatalogueService:
             for row in await repo.workout_categories(self.session)
         ]
 
-    # --- anatomy ---
+    # --- the snapshot ---
 
-    async def anatomy_models(self) -> list[out.AnatomyModel]:
-        return [
-            anatomy_body(model, count) for model, count in await repo.current_anatomy_models(self.session)
-        ]
-
-    async def anatomy_model(self, key: str) -> out.AnatomyModel:
-        model, count = await self.find(repo.anatomy_model(self.session, key))
-        return anatomy_body(model, count)
-
-    async def anatomy_structures(self, key: str) -> list[out.AnatomyStructure]:
-        model, _ = await self.find(repo.anatomy_model(self.session, key))
-        return [
-            out.AnatomyStructure(
-                mesh_name=row.mesh.mesh_name,
-                muscle_id=row.muscle.key,
-                side=row.mesh.side,
-                layer=row.mesh.layer,
-            )
-            for row in await repo.anatomy_structures(self.session, model.id)
-        ]
+    async def snapshot(self, lang: Language) -> out.CatalogSnapshot:
+        """Everything published, in the shape of the phone's seed files: a fixed number of queries."""
+        version, _ = await repo.catalog_version(self.session)
+        exercises = await repo.all_published_exercises(self.session)
+        return out.CatalogSnapshot(
+            catalog_version=version,
+            lang=lang,
+            muscles=[muscle_body(row, lang) for row in await repo.all_muscles(self.session)],
+            muscle_groups=await self.muscle_groups(lang),
+            exercises=[catalog_exercise(row, lang) for row in exercises],
+            exercise_muscles=[
+                out.CatalogMapping(exercise_id=row.key, muscle_id=link.muscle.key, role=link.role)
+                for row in exercises
+                for link in sorted(row.muscles, key=lambda link: (link.role, link.muscle.key))
+            ],
+            equipment=await self.equipment(lang),
+            workout_categories=await self.workout_categories(lang),
+        )
 
     # --- programs ---
 
@@ -313,16 +306,20 @@ def card(row: Exercise, lang: Language) -> dict[str, Any]:
     }
 
 
-def anatomy_body(model: AnatomyModel, structure_count: int) -> out.AnatomyModel:
-    return out.AnatomyModel(
-        id=model.key,
-        body=model.body,
-        version=model.version,
-        placeholder=model.placeholder,
-        # Real GLB files arrive with the admin's model uploads (phase 9); the placeholder has none.
-        glb_url=None,
-        structure_count=structure_count,
-        published_at=model.published_at,
+def catalog_exercise(row: Exercise, lang: Language) -> out.CatalogExercise:
+    return out.CatalogExercise(
+        id=row.key,
+        slug=row.slug,
+        category=row.category,
+        difficulty=row.difficulty,
+        exercise_type=row.exercise_type,
+        equipment_ids=[item.key for item in row.equipment],
+        equipment_match=row.equipment_match,
+        recommended_sets=row.recommended_sets,
+        thumbnail=None,
+        media=None,
+        media_status=media_status(row),
+        **localized(row, lang, "name", *EXERCISE_TEXTS),
     )
 
 

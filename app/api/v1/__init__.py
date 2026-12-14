@@ -2,7 +2,6 @@ from fastapi import APIRouter
 
 from app.api.v1 import (
     activity,
-    admin_anatomy,
     admin_catalogue,
     admin_config,
     admin_dashboard,
@@ -15,8 +14,8 @@ from app.api.v1 import (
     admin_subscriptions,
     admin_users,
     ai_coach,
-    anatomy,
     auth,
+    catalog,
     equipment,
     exercises,
     heart_rate,
@@ -56,12 +55,11 @@ api_router.include_router(reports.router)
 api_router.include_router(admin_catalogue.router)
 api_router.include_router(admin_mapping.router)
 api_router.include_router(admin_media.router)
-api_router.include_router(admin_anatomy.router)
 api_router.include_router(admin_programs.router)
 api_router.include_router(admin_foods.router)
 api_router.include_router(admin_featured.router)
+api_router.include_router(catalog.router)
 api_router.include_router(muscles.router)
-api_router.include_router(anatomy.router)
 api_router.include_router(exercises.router)
 api_router.include_router(equipment.router)
 api_router.include_router(programs.router)

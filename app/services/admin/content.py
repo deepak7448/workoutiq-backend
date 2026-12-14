@@ -53,7 +53,6 @@ PORTION_GRAMS = (1, 1000)
 # The routine estimate the admin shows (content.ts estMinutes): 40 s a set plus its rest, in 5-minute steps.
 SECONDS_PER_SET = 40
 KEY_MAX = 60
-LIVE_BODY = "male"  # muscles.summary shows the male model's meshes (the admin's choice)
 
 Fields = dict[str, dict[str, Any]]
 
@@ -323,7 +322,7 @@ class AdminContentService:
         return row
 
     async def update_muscle(self, caller: Caller, key: str, body: io.MuscleInput) -> Muscle:
-        """Muscles are never created or deleted here: their ids are shared with the 3D meshes and the app."""
+        """Muscles are never created or deleted here: their ids are shared with the apps' 3D meshes."""
         row = await self.find_muscle(key, lock=True)
         fields: Fields = {}
         for name in ("display_name", "location", "primary_function"):
@@ -402,11 +401,10 @@ class AdminContentService:
         return name
 
     async def summary(self) -> dict[str, io.MuscleSummary]:
-        """Two grouped queries for every muscle."""
+        """Two queries for every muscle."""
         counts = await repo.mapped_exercise_counts(self.session)
-        meshes = await repo.live_meshes(self.session, LIVE_BODY)
         return {
-            key: io.MuscleSummary(exercises=counts.get(key, 0), meshes=meshes.get(key, []))
+            key: io.MuscleSummary(exercises=counts.get(key, 0))
             for key in await repo.muscle_keys(self.session)
         }
 

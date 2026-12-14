@@ -36,11 +36,6 @@ class Muscle(BaseModel):
     views: list[str]
 
 
-class MuscleDetail(Muscle):
-    # Mesh names of this muscle in each body's current 3D model, e.g. {"male": ["biceps_long_head__l", …]}.
-    meshes: dict[str, list[str]]
-
-
 class Equipment(BaseModel):
     id: str
     display_name: str
@@ -123,23 +118,6 @@ class MuscleFilters(BaseModel):
     q: SearchText | None = None
     group: Key | None = None
     view: Literal["front", "back", "left", "right"] | None = None
-
-
-class AnatomyModel(BaseModel):
-    id: str
-    body: Literal["male", "female"]
-    version: int
-    placeholder: bool
-    glb_url: str | None
-    structure_count: int
-    published_at: datetime | None
-
-
-class AnatomyStructure(BaseModel):
-    mesh_name: str
-    muscle_id: str
-    side: str | None
-    layer: str | None
 
 
 class ProgramCard(BaseModel):
@@ -247,3 +225,54 @@ class CatalogMeta(BaseModel):
     # The Hindi overlays are machine-written and not yet reviewed (pending.md "Content & copy").
     i18n_reviewed: bool
     updated_at: datetime | None
+
+
+# --- the snapshot (GET /v1/catalog): the phone's bundled seed files, field for field ---
+
+
+class CatalogExercise(BaseModel):
+    """One row of exercises.json."""
+
+    id: str
+    name: str
+    slug: str
+    category: str
+    description: str
+    difficulty: Difficulty
+    exercise_type: ExerciseType
+    equipment_ids: list[str]
+    equipment_match: Literal["all", "any"]
+    unlisted_equipment: str | None
+    starting_position: str
+    movement_steps: list[str]
+    breathing: str
+    common_mistakes: list[str]
+    safety: list[str]
+    recommended_sets: str
+    recommended_reps: str
+    recommended_rest: str
+    # No invented media: null until the CDN serves real files (phase 11).
+    thumbnail: str | None
+    media: str | None
+    media_status: MediaStatus
+
+
+class CatalogMapping(BaseModel):
+    """One row of exercise_muscles.json."""
+
+    exercise_id: str
+    muscle_id: str
+    role: Role
+
+
+class CatalogSnapshot(BaseModel):
+    """The whole published catalogue in one language; each list is the seed file of the same name."""
+
+    catalog_version: int
+    lang: Literal["en", "hi"]
+    muscles: list[Muscle]
+    muscle_groups: list[MuscleGroup]
+    exercises: list[CatalogExercise]
+    exercise_muscles: list[CatalogMapping]
+    equipment: list[Equipment]
+    workout_categories: list[WorkoutCategory]

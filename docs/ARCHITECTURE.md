@@ -19,8 +19,10 @@ Today the phone app keeps everything on the phone and the admin app runs on samp
 is the one server both apps talk to. It:
 
 1. holds **accounts** (sign up, sign in, roles) and keeps them safe;
-2. serves the **catalogue** (muscles, exercises, mappings, programs, foods, 3D model versions) that today ships inside
-   the apps, seeded from `fitzone-design/data/*.json`;
+2. serves the **catalogue** (muscles, exercises, mappings, programs, foods) that today ships inside the apps,
+   seeded from `fitzone-design/data/*.json`; the phone takes the body data in one snapshot (`GET /v1/catalog`).
+   The **3D body never comes from the server**: the phone and the admin ship it themselves (user decision
+   2026-12-12, DECISIONS D-22);
 3. receives the **phone's saved workouts** when the phone is online (the phone stays the first place a workout is
    saved, PLAN.md milestone 6 "Offline first");
 4. stores the **personal records** the privacy page says are "Saved to your account" (profile, workouts and sets,
@@ -52,7 +54,7 @@ Things the backend never receives: camera frames, raw motion samples, location, 
                      │           │              │              │           │
               Postgres 16    Redis 7      Object storage   AI provider  Store APIs
               (all records)  (cache,      (S3-compatible;  (server-side (Google Play
-                             rate limits, media, GLB,      key only)    Developer API,
+                             rate limits, media,           key only)    Developer API,
                              idempotency, photos, exports)              App Store
                              job queue)                                 Server API)
                                                                          + Email sender
@@ -104,7 +106,7 @@ flowchart LR
 | `encoder` | The worker image, started as `uvicorn app.encoder:app`: ffprobe/ffmpeg for admin videos, no secrets, no network out (phase 11) | One at a time per task; more tasks |
 | `postgres` | One PostgreSQL 16 database, `workoutiq`. | Bigger instance; read replica later if needed |
 | `redis` | Redis 7. Cache, rate-limit counters, idempotency replay, arq queue. Nothing here is the only copy of anything. | Bigger instance |
-| object storage | S3 API. Buckets: `wiq-public` (published catalogue media, GLB, via CDN), `wiq-private` (progress photos, profile photos, data exports, upload staging). | Managed |
+| object storage | S3 API. Buckets: `wiq-public` (published exercise media, via CDN), `wiq-private` (progress photos, profile photos, data exports, upload staging). | Managed |
 
 **Decided:** one code base, two process types (api, worker). No microservices: one developer, one product.
 
@@ -123,8 +125,8 @@ workoutiq-backend/
       v1/
         auth.py            register, login, refresh, logout, verify email, reset password, Google/Apple
         users.py           /me, profile, goals, settings, consents
+        catalog.py         the catalogue snapshot for the phone (read)
         muscles.py         muscles + muscle groups (read)
-        anatomy.py         published 3D model versions + manifests (read)
         exercises.py       exercises, search, filters, favourites
         equipment.py       equipment + workout categories (read)
         workouts.py        Flutter sync contract: PUT/DELETE workouts, sets; history reads
@@ -142,7 +144,7 @@ workoutiq-backend/
         activity.py   (+)  activity spec §7 endpoints, health connections
         privacy.py    (+)  data export, deletions (DPDP), account deletion
         meta.py       (+)  app config for the phone, catalogue version
-        admin_*.py    (+)  admin areas split by file (users, catalogue, anatomy, media, content, ops)
+        admin_*.py    (+)  admin areas split by file (users, catalogue, media, content, ops)
       deps.py         (+)  shared dependencies: db session, current user, require_role, require_premium
     core/
       config.py            Settings (pydantic-settings, env vars only)
@@ -354,7 +356,7 @@ Roles come from the admin data, not the brief's shorter list: `user` (everyone),
   ordinary user there; a leaked phone token can't reach any admin route. An access token without `cli` (issued
   before this rule) is 401, so the phone refreshes.
 - Extra rules from PLAN.md v0.9 / admin types: staff accounts can't be deleted; you can't suspend yourself;
-  user delete needs the typed email; muscles are never deleted (their ids are the 3D contract).
+  user delete needs the typed email; muscles are never deleted (their ids are the apps' 3D mesh contract).
 
 ### 6.5 Owner-only access
 
@@ -507,7 +509,7 @@ Jobs:
 | Job | Trigger |
 |---|---|
 | `send_email` (verify code, reset, new sign-in, export ready, account deleted) | enqueue, on its **own queue** `arq:email` and worker (`EmailWorkerSettings`), so a code never waits behind other jobs |
-| `process_upload` (by purpose: photos and admin images re-encoded to WebP, admin videos checked with `ffprobe` and re-encoded by `ffmpeg` to MP4, GLB parsed and made a draft; §11a). Videos go to their **own queue** `arq:video` and worker (`VideoWorkerSettings`, `max_jobs = 1`, job timeout 390 s = probe 30 + encode 300 + 60 for storage), so an encode never crowds out photo, image, model or progress jobs (user decision 2026-12-11). The job reads the row and ends its transaction, runs the file check with **no transaction or lock open**, then locks the row again, re-checks it is still `pending` and writes the outcome in one commit (files it replaced are deleted after). A temporary failure retries twice, then `rejected` / `upload_failed`. The check runs under its **own time limit, 20 s under arq's job timeout** (default worker 300 → 280 s, video worker 390 → 370 s, `CHECK_MARGIN_S`): when it passes, the upload is `rejected` / `upload_failed` (an empty media slot `failed`) and the job ends normally. A job **cancelled** by a worker stopping (a deploy) is not marked: arq runs it again after the restart and the row is still `pending`. Either way ffmpeg's process group is killed | after upload "complete" |
+| `process_upload` (by purpose: photos and admin images re-encoded to WebP, admin videos checked with `ffprobe` and re-encoded by `ffmpeg` to MP4; §11a). Videos go to their **own queue** `arq:video` and worker (`VideoWorkerSettings`, `max_jobs = 1`, job timeout 390 s = probe 30 + encode 300 + 60 for storage), so an encode never crowds out photo, image or progress jobs (user decision 2026-12-11). The job reads the row and ends its transaction, runs the file check with **no transaction or lock open**, then locks the row again, re-checks it is still `pending` and writes the outcome in one commit (files it replaced are deleted after). A temporary failure retries twice, then `rejected` / `upload_failed`. The check runs under its **own time limit, 20 s under arq's job timeout** (default worker 300 → 280 s, video worker 390 → 370 s, `CHECK_MARGIN_S`): when it passes, the upload is `rejected` / `upload_failed` (an empty media slot `failed`) and the job ends normally. A job **cancelled** by a worker stopping (a deploy) is not marked: arq runs it again after the restart and the row is still `pending`. Either way ffmpeg's process group is killed | after upload "complete" |
 | `refresh_progress_records` (PRs) and `refresh_recovery_cache` for one user | after a workout PUT/DELETE. Each change bumps `progress_rev:{user_id}` and queues a job with that number; a job that finds a newer number returns at once, so a backlog collapses to one rebuild per person. Sync writes and the rebuild take the same per-user advisory lock, so a rebuild never records a set being deleted. A failure is logged and re-raised as its type only (no values or ids) |
 | `build_data_export` (built phase 10, `app/worker/jobs/export.py`): locks the row, marks it `building` and commits; reads everything with no lock held in one REPEATABLE READ transaction, writes the zip in a temporary folder (one photo in memory at a time; the JSON deflated, the WebPs stored) and uploads it to `exports/{user_id}/{id}.zip`; then locks the row again and, only if it is still `building` and the account still active, marks it `ready` with `expires_at` (`retention.export_file_hours`) and queues the `export_ready` email (no link: the file is fetched in the app with a 5-minute link). Otherwise (failed by a newer request or the account closing) the file is deleted and no email goes. A failure retries after 30 s and 60 s, then `failed` (logged as its type only). The build has its own limit (`EXPORT_JOB_TIMEOUT_S` 15 min minus 20 s): past it the export is `failed` at once. Failing also deletes a zip the build already uploaded (a missing one is fine; a storage error is logged, the bucket's 1-day rule on `exports/` is the backstop); a cancel (the worker stopping) is re-raised and arq re-runs the job. A rerun of a finished export does nothing | `POST /v1/me/export`; a queue failure there marks the new row `failed` (503) |
 | `purge_account` (built phase 10): deletes the `users` row (cascades to every owner row; staff references go NULL), erases the person's report descriptions and the staff's notes on them (the staging files go just before the rows, which are the only record of their keys), then deletes the objects under `users/{id}/` and `exports/{id}/`, the idempotency replays, and marks `deletion_log` purged with an audit row `account.purge` (actor `system`). Rows first, so a storage failure leaves the log unpurged for the sweep | account deletion (`DELETE /v1/me`, admin `users.delete`), job id `purge_account:{id}` |
@@ -552,9 +554,8 @@ Jobs:
 - **Local:** the native MinIO binary on localhost (`make minio`; DECISIONS D-12). **Prod:** AWS S3 in Mumbai
   (D-1). The app uses only the S3 API (`app/clients/storage.py`, `aioboto3`, behind the `Storage` interface; tests
   use `MemoryStorage`, one test runs against MinIO).
-- **Uploads never pass through the API.** The flow (phase 5: progress photos and the avatar; phase 9: admin media
-  and 3D models, with their own `…/uploads/{id}/complete` and `GET …/uploads/{id}` under `/v1/admin/media` and
-  `/v1/admin/anatomy`):
+- **Uploads never pass through the API.** The flow (phase 5: progress photos and the avatar; phase 9: admin media,
+  with its own `…/uploads/{id}/complete` and `GET …/uploads/{id}` under `/v1/admin/media`):
   1. the client asks to upload (`POST …/uploads` with `content_type` and `size`, **no file name**) → the server
      checks the size limit, creates a `media_uploads` row (`awaiting_upload`, 1 h) and returns a **presigned PUT
      URL** (5 min) to `staging/{upload_id}` in the private bucket. Content-Type and the exact Content-Length are
@@ -570,10 +571,10 @@ Jobs:
   checked by `tests/integration/test_storage_s3.py`), which removes any staging file the worker couldn't. Phase 11
   sets the same rule on the production bucket, with **S3 Block Public Access on and Object Ownership
   `BucketOwnerEnforced`** (no ACLs; D-5 security review note).
-- **Public** objects (published exercise images/videos, published GLB): served via CDN with long cache headers
-  (spec §28 "CDN delivery", "asset caching"). Phase 9 keeps the admin's kept files in the private bucket
-  (`exercises/{exercise uuid}/{kind}/{uuid}.webp|mp4`, `anatomy/{body}/{uuid}.glb`, sha256 in `media_files`); the
-  public bucket or CDN origin and the links in the catalogue come in phase 11.
+- **Public** objects (published exercise images/videos): served via CDN with long cache headers (spec §28 "CDN
+  delivery", "asset caching"). Phase 9 keeps the admin's kept files in the private bucket
+  (`exercises/{exercise uuid}/{kind}/{uuid}.webp|mp4`, sha256 in `media_files`); the public bucket or CDN origin
+  and the links in the catalogue come in phase 11. The 3D body is not served (D-22).
 - **Private** objects (progress photos, profile photos, exports): the private bucket, never public; read through
   **short presigned GET URLs** (5 min) issued only to the owner (spec §18 "private progress photos"); another
   person gets 404. Keys are `users/{user_id}/photos/{uuid}.webp` (random, never a user-supplied name).
@@ -585,9 +586,10 @@ Jobs:
 ### 11a. File uploads: the shared pipeline (user rules 2026-12-10)
 
 Every uploaded file goes through `app/services/file_checks.py` in the worker before anything of it is visible.
-Admin images reuse it whole; admin videos and 3D models (phase 9) reuse its size, sniffing and marker steps and
-add their own (7 to 10 below). The worker's `process_upload` picks the check by the upload's purpose
-(`app/worker/jobs/uploads.py`); each route answers only its own uploads (the uploader's, of that purpose).
+Admin images reuse it whole; admin videos (phase 9) reuse its size, sniffing and marker steps and add their own
+(7, 8 and 10 below; step 9, the 3D model check, went with the server's 3D model, D-22). The worker's
+`process_upload` picks the check by the upload's purpose (`app/worker/jobs/uploads.py`); each route answers only
+its own uploads (the uploader's, of that purpose).
 
 1. **Size**: the upload start refuses a `size` over the `uploads.photo_max_mb` setting (default 10 MB), the PUT is
    signed for that exact length, and the worker checks it again with a HEAD request against the 10 MB ceiling
@@ -624,8 +626,7 @@ add their own (7 to 10 below). The worker's `process_upload` picks the check by 
    (default ≤2048 px with a 400 px thumbnail, avatar 512 px, no thumbnail; images already stored keep their size), upright from the EXIF orientation, with no EXIF, GPS, XMP, ICC or comments; transparent images are laid on white. This is the main
    protection: only pixels survive. Only the re-encoded files are kept.
 6. **Refusals** log `upload_refused` with the reason and a sha256 prefix only (a security event; no content,
-   name or person). No antivirus engine (user decision 2026-12-10, D-14): images and videos are re-encoded,
-   3D models parsed strictly (D-14, 2026-12-11).
+   name or person). No antivirus engine (user decision 2026-12-10, D-14): images and videos are re-encoded.
 7. **Admin exercise images** (D-14, 2026-12-11): ≤ `uploads.image_max_mb` (5 MB), the shorter side ≥
    `uploads.image_min_px` (600 px, checked on the original before any resize; `image_too_small`), then steps 2–5
    with the `image_sizes` in force (WebP ≤ 2048 px, no thumbnail). A slot keeps every version.
@@ -662,37 +663,9 @@ add their own (7 to 10 below). The worker's `process_upload` picks the check by 
    `VIDEO_ENCODER_URL`, required in staging and prod; unset in dev and test, where ffmpeg runs in the worker).
    On AWS it sits in isolated subnets: inbound only from the workers, outbound only to the ECR/logs endpoints and
    S3, no task role, read-only root file system.
-9. **3D models (GLB)** (`app/services/glb.py`, D-14; no extra package): ≤ `uploads.glb_max_mb` (25 MB); the
-   12-byte header (magic `glTF`, version 2, a declared length equal to the file's size: bytes after it →
-   `file_has_hidden_content`, short → `file_unreadable`); exactly a JSON chunk then a BIN chunk (no BIN →
-   `file_unreadable`; another chunk or another order → `file_has_hidden_content`), lengths in bounds and 4-byte
-   aligned; the JSON ≤ 4 MB, ≤ 64 levels, ≤ 1 million values and keys (`file_too_large`), parsed with **no
-   repeated keys** (parsers disagree on which one wins) and **no NaN or Infinity** (`file_unreadable`), an object
-   with `asset.version` "2.0"; **no `uri` key anywhere** (no http, file or data URIs), **no `images` or
-   `textures`** (user decision 2026-12-11: the anatomy models are untextured) and extensions
-   (`extensionsUsed`, `extensionsRequired` and any `extensions` object) only from `KHR_draco_mesh_compression`,
-   `KHR_mesh_quantization`, `EXT_meshopt_compression`,
-   `KHR_materials_emissive_strength`, `KHR_materials_ior`, `KHR_materials_specular` (else
-   `file_type_not_allowed`); no marker from step 3 in **any key or string after JSON decoding** (so `\u003c`
-   escapes hide nothing; one search over all strings joined by newlines); the **first buffer is BIN**, with no
-   `uri`, its `byteLength` the BIN chunk's length less at most 3 bytes of padding; **any other buffer** only as
-   gltfpack's data-less meshopt fallback (`EXT_meshopt_compression: {fallback: true}`, no `uri`; else
-   `file_unreadable`); **every bufferView read by something**: an accessor's `bufferView`, its sparse
-   `indices` / `values`, or a primitive's `KHR_draco_mesh_compression.bufferView` (an unread view could hold a
-   zip or an executable → `file_has_hidden_content`); the views on buffer 0 and every view's meshopt data (which
-   must be in buffer 0) cover BIN but for gaps under 4 bytes (BIN bytes nothing reads →
-   `file_has_hidden_content`; a view outside its buffer → `file_unreadable`). No raw marker scan over BIN
-   (compressed data would give false positives); at most **5000 meshes**
-   (`MAX_MESHES`; the draft's manifest is one INSERT under asyncpg's 32,767 parameters; more →
-   `file_too_large`). The mesh names are read as three.js names scene objects (a node with a `mesh`: its name,
-   else its mesh's, else `node_<i>`; ≤ 120 printable characters). Then the anatomy check: names used twice →
-   `duplicate_meshes` (the list in `result`), else a draft is made. The file is kept only if every check passes.
-   Draco and meshopt stay allowed (user decision 2026-12-11): the server doesn't decode them, so the viewers
-   (admin three.js, the phone's renderer) must use a maintained decoder.
-10. **Staff who lost access** (user decision 2026-12-11, security M4): before an admin image, video or model is
+10. **Staff who lost access** (user decision 2026-12-11, security M4): before an admin image or video is
    kept, the worker checks, under the row lock, that the uploader's account is still `active` and their role
-   still has the matrix permission (`media.create`, `anatomy.create`; the same `admin_demo.json` matrix the API
-   reads). Otherwise the upload is `rejected` with `forbidden` and nothing is kept.
+   still has the matrix permission (`media.create`; the same `admin_demo.json` matrix the API reads). Otherwise the upload is `rejected` with `forbidden` and nothing is kept.
 
 ---
 
@@ -1012,7 +985,7 @@ deletes it. Heart rate is never part of it (D-16 governs heart rate).
 | Sync PUT < 150 ms for 40 sets | One transaction, bulk upsert of sets (`INSERT … ON CONFLICT`), PR/recovery refresh moved to the worker |
 | History page < 80 ms | Keyset pagination, index `(user_id, started_at DESC)` |
 | Admin lists < 200 ms | Indexed filters; dashboard KPIs precomputed by cron |
-| Media | Never through the API; CDN with content-hashed keys; images WebP + thumbnails; video served as uploaded (≤100 MB, ≤60 s per admin limits); GLB served compressed (Draco/Meshopt is the 3D pipeline's job, spec §7) |
+| Media | Never through the API; CDN with content-hashed keys; images WebP + thumbnails; video re-encoded to MP4 (≤100 MB, ≤60 s per admin limits); the 3D body ships inside the apps (D-22) |
 
 DB pool: 10 per API replica (asyncpg), `statement_timeout` 5 s for API, 60 s for worker. N+1 avoided with
 `selectinload`. A load test (k6 or Locust) in phase 11.

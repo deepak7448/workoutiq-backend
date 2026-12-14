@@ -14,9 +14,6 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.core.pagination import CataloguePage, CatalogueParams
 from app.models.catalogue import (
     AnatomicalMuscle,
-    AnatomyMesh,
-    AnatomyModel,
-    AnatomyModelStructure,
     Equipment,
     Exercise,
     ExerciseMuscle,
@@ -32,8 +29,6 @@ from app.schemas.catalogue import ExerciseFilters, FoodFilters, MuscleFilters, P
 # word_similarity above this still finds "bench press" from "bensh press" or "bech" (measured on the seed).
 SEARCH_MIN_SIMILARITY = 0.4
 SIMILAR_EXERCISES = 6
-# Published anatomy versions; a draft is never served.
-SERVED_MODEL_STATUSES = ("current", "previous")
 
 EXERCISE_CARD = (
     selectinload(Exercise.equipment),
@@ -106,20 +101,15 @@ async def muscles(
     return await page(session, query.order_by(*order), request)
 
 
+async def all_muscles(session: AsyncSession) -> Sequence[AnatomicalMuscle]:
+    query = (
+        muscles_query().join(AnatomicalMuscle.group).order_by(MuscleGroup.sort_order, AnatomicalMuscle.key)
+    )
+    return (await session.scalars(query)).all()
+
+
 async def muscle(session: AsyncSession, key: str) -> AnatomicalMuscle | None:
     return await session.scalar(muscles_query().where(AnatomicalMuscle.key == key))
-
-
-async def muscle_meshes(session: AsyncSession, muscle_id: uuid.UUID) -> Sequence[tuple[str, str]]:
-    """(body, mesh name) of the muscle in each body's current model."""
-    query = (
-        select(AnatomyModel.body, AnatomyMesh.mesh_name)
-        .join(AnatomyModelStructure, AnatomyModelStructure.mesh_id == AnatomyMesh.id)
-        .join(AnatomyModel, AnatomyModel.id == AnatomyModelStructure.model_id)
-        .where(AnatomyModelStructure.muscle_id == muscle_id, AnatomyModel.status == "current")
-        .order_by(AnatomyModel.body, AnatomyMesh.mesh_name)
-    )
-    return (await session.execute(query)).all()
 
 
 # --- exercises ---
@@ -195,6 +185,11 @@ async def muscle_exercises(
     return await page(session, query, request)
 
 
+async def all_published_exercises(session: AsyncSession) -> Sequence[Exercise]:
+    query = published_exercises().order_by(Exercise.name, Exercise.key)
+    return (await session.scalars(query)).all()
+
+
 async def exercise(session: AsyncSession, key: str) -> Exercise | None:
     return await session.scalar(published_exercises().where(Exercise.key == key))
 
@@ -228,39 +223,6 @@ async def equipment(session: AsyncSession) -> Sequence[Equipment]:
 
 async def workout_categories(session: AsyncSession) -> Sequence[WorkoutCategory]:
     return (await session.scalars(select(WorkoutCategory).order_by(WorkoutCategory.key))).all()
-
-
-# --- anatomy ---
-
-
-def anatomy_models_query() -> Select[AnatomyModel, int]:
-    count = (
-        select(func.count())
-        .where(AnatomyModelStructure.model_id == AnatomyModel.id)
-        .correlate(AnatomyModel)
-        .scalar_subquery()
-    )
-    return select(AnatomyModel, count).where(AnatomyModel.status.in_(SERVED_MODEL_STATUSES))
-
-
-async def current_anatomy_models(session: AsyncSession) -> Sequence[tuple[AnatomyModel, int]]:
-    query = anatomy_models_query().where(AnatomyModel.status == "current").order_by(AnatomyModel.body)
-    return (await session.execute(query)).all()
-
-
-async def anatomy_model(session: AsyncSession, key: str) -> tuple[AnatomyModel, int] | None:
-    query = anatomy_models_query().where(AnatomyModel.key == key)
-    return (await session.execute(query)).first()
-
-
-async def anatomy_structures(session: AsyncSession, model_id: uuid.UUID) -> Sequence[AnatomyModelStructure]:
-    query = (
-        select(AnatomyModelStructure)
-        .join(AnatomyModelStructure.mesh)
-        .where(AnatomyModelStructure.model_id == model_id)
-        .order_by(AnatomyMesh.mesh_name)
-    )
-    return (await session.scalars(query)).all()
 
 
 # --- programs ---

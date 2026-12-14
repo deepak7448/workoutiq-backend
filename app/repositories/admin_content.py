@@ -14,9 +14,6 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.core.pagination import CataloguePage, CatalogueParams
 from app.models.catalogue import (
     AnatomicalMuscle,
-    AnatomyMesh,
-    AnatomyModel,
-    AnatomyModelStructure,
     Equipment,
     Exercise,
     ExerciseMuscle,
@@ -298,22 +295,6 @@ async def mapped_exercise_counts(session: AsyncSession) -> dict[str, int]:
         .group_by(AnatomicalMuscle.key)
     )
     return {key: count for key, count in await session.execute(query)}
-
-
-async def live_meshes(session: AsyncSession, body: str) -> dict[str, list[str]]:
-    """Per muscle key: its mesh names in the body's current model."""
-    query = (
-        select(AnatomicalMuscle.key, AnatomyMesh.mesh_name)
-        .join(AnatomyModelStructure, AnatomyModelStructure.muscle_id == AnatomicalMuscle.id)
-        .join(AnatomyMesh, AnatomyMesh.id == AnatomyModelStructure.mesh_id)
-        .join(AnatomyModel, AnatomyModel.id == AnatomyModelStructure.model_id)
-        .where(AnatomyModel.body == body, AnatomyModel.status == "current")
-        .order_by(AnatomicalMuscle.key, AnatomyMesh.mesh_name)
-    )
-    meshes: dict[str, list[str]] = {}
-    for key, name in await session.execute(query):
-        meshes.setdefault(key, []).append(name)
-    return meshes
 
 
 # --- programs ---

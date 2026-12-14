@@ -31,10 +31,6 @@ from app.models.auth import Profile, User, UserSettings
 from app.models.billing import SubscriptionProduct
 from app.models.catalogue import (
     AnatomicalMuscle,
-    AnatomyBody,
-    AnatomyMesh,
-    AnatomyModel,
-    AnatomyModelStructure,
     Equipment,
     Exercise,
     ExerciseMedia,
@@ -86,7 +82,6 @@ class Loader:
         exercises = await self.load_exercises(muscles, equipment)
         await self.load_programs(categories, exercises)
         await self.load_foods()
-        await self.load_anatomy(muscles)
         await self.load_subscription_products()
         await self.load_featured_items()
         await self.report_rows_not_in_files()
@@ -103,15 +98,14 @@ class Loader:
         conflict: list[str],
         *,
         only_if: ColumnElement[bool] | None = None,
-        insert_only: tuple[str, ...] = (),
         conflict_where: ColumnElement[bool] | None = None,
     ) -> None:
         """INSERT … ON CONFLICT DO UPDATE, touching a row only when a value differs. `only_if` protects rows
-        (admin edits); `insert_only` columns are set once and never overwritten."""
+        (admin edits)."""
         if not rows:
             return
         statement = insert(table).values(list(rows))
-        columns = [name for name in rows[0] if name not in conflict and name not in insert_only]
+        columns = [name for name in rows[0] if name not in conflict]
         if not columns:
             statement = statement.on_conflict_do_nothing(index_elements=conflict, index_where=conflict_where)
         else:
@@ -147,15 +141,13 @@ class Loader:
         await self.upsert(table_of(model), rows, ["key"])
         return await self.ids(model)
 
-    async def load_admin_table(
-        self, model: Any, rows: list[Row], insert_only: tuple[str, ...] = ()
-    ) -> tuple[dict[str, uuid.UUID], set[str]]:
+    async def load_admin_table(self, model: Any, rows: list[Row]) -> tuple[dict[str, uuid.UUID], set[str]]:
         """Like load_simple_table, but a row an admin edited or deleted (`admin_edited_at` set) keeps its
         values and is reported. Returns every key's id and the seeded keys still following the files (their
         child rows follow too; an edited row keeps its own)."""
         table = table_of(model)
         edited_only = table.c.admin_edited_at.is_(None)
-        await self.upsert(table, rows, ["key"], only_if=edited_only, insert_only=insert_only)
+        await self.upsert(table, rows, ["key"], only_if=edited_only)
         keys = [row["key"] for row in rows]
         query = select(model.key).where(model.key.in_(keys), model.admin_edited_at.is_not(None))
         edited = set(await self.conn.scalars(query))
@@ -510,81 +502,6 @@ class Loader:
             [(row["food_id"], row["key"]) for row in portion_rows],
         )
 
-    # --- 3D model manifests ---
-
-    async def load_anatomy(self, muscles: dict[str, uuid.UUID]) -> None:
-        models = self.data.anatomy_models
-        bodies = insert(AnatomyBody).values([{"body": m.body, "last_version": m.version} for m in models])
-        # A version number is never reused: the counter only goes up.
-        bodies = bodies.on_conflict_do_update(
-            index_elements=["body"],
-            set_={"last_version": bodies.excluded.last_version},
-            where=AnatomyBody.last_version < bodies.excluded.last_version,
-        )
-        changed = await self.conn.execute(bodies.returning(literal_column("xmax = 0", Boolean)))
-        flags = list(changed.scalars())
-        self.report.count("anatomy_bodies", inserted=sum(flags), updated=len(flags) - sum(flags))
-
-        model_rows = [
-            {
-                "key": model.model_id,
-                "body": model.body,
-                "version": model.version,
-                "status": "current",
-                "placeholder": model.placeholder,
-                "display_name": model.display_name,
-                "format": model.format,
-                "format_note": model.format_note,
-                "generated_at": model.generated_at,
-                "generator": model.generator,
-            }
-            for model in models
-        ]
-        # The status is set once: after the admin publishes a newer version, the seed row stays "previous".
-        # A version whose meshes the admin mapped keeps its meshes and mapping.
-        model_ids, open_keys = await self.load_admin_table(AnatomyModel, model_rows, insert_only=("status",))
-        models = [model for model in models if model.model_id in open_keys]
-
-        mesh_rows = [
-            {
-                "model_id": model_ids[model.model_id],
-                "mesh_name": s.mesh_name,
-                "position": position,
-                "side": s.side,
-                "layer": s.layer,
-                "category": s.category,
-            }
-            for model in models
-            for position, s in enumerate(model.structures)
-        ]
-        mesh_table = table_of(AnatomyMesh)
-        await self.upsert(mesh_table, mesh_rows, ["model_id", "mesh_name"])
-        seeded = [model_ids[model.model_id] for model in models]
-        await self.remove_others(
-            mesh_table,
-            mesh_table.c.model_id.in_(seeded),
-            ["model_id", "mesh_name"],
-            [(row["model_id"], row["mesh_name"]) for row in mesh_rows],
-        )
-        mesh_ids = {
-            (model_id, name): mesh_id
-            for model_id, name, mesh_id in await self.conn.execute(
-                select(AnatomyMesh.model_id, AnatomyMesh.mesh_name, AnatomyMesh.id).where(
-                    AnatomyMesh.model_id.in_(seeded)
-                )
-            )
-        }
-        structure_rows = [
-            {
-                "mesh_id": mesh_ids[(model_ids[model.model_id], s.mesh_name)],
-                "model_id": model_ids[model.model_id],
-                "muscle_id": muscles[s.structure_id],
-            }
-            for model in models
-            for s in model.structures
-        ]
-        await self.upsert(table_of(AnatomyModelStructure), structure_rows, ["mesh_id"])
-
     # --- store products, featured ---
 
     async def load_subscription_products(self) -> None:
@@ -625,7 +542,6 @@ class Loader:
             WorkoutPlan: [row.id for row in self.data.programs],
             NutritionFood: [row.id for row in self.data.foods],
             MealPlan: [row.id for row in self.data.meal_plans],
-            AnatomyModel: [row.model_id for row in self.data.anatomy_models],
             SubscriptionProduct: [row.id for row in self.data.premium_prices],
         }
         for model, keys in in_files.items():

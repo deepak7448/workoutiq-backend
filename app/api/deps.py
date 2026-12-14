@@ -27,7 +27,6 @@ from app.services.admin.content import AdminContentService
 from app.services.admin.media import AdminMediaService
 from app.services.admin.overview import AdminOverviewService
 from app.services.admin.people import AdminPeopleService
-from app.services.anatomy_versions import AnatomyVersionsService
 from app.services.auth import AuthService, Caller
 from app.services.catalogue import CatalogueService
 from app.services.coach.service import CoachService
@@ -231,12 +230,7 @@ def get_admin_media_service(uploads: UploadsServiceDep) -> AdminMediaService:
     return AdminMediaService(uploads)
 
 
-def get_anatomy_versions_service(uploads: UploadsServiceDep) -> AnatomyVersionsService:
-    return AnatomyVersionsService(uploads)
-
-
 AdminMediaServiceDep = Annotated[AdminMediaService, Depends(get_admin_media_service)]
-AnatomyVersionsServiceDep = Annotated[AnatomyVersionsService, Depends(get_anatomy_versions_service)]
 
 
 def request_language(accept_language: Annotated[str | None, Header()] = None) -> Language:

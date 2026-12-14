@@ -9,9 +9,11 @@ are built (phase 4b, migration `0005`, D-8 option A); `favorite_exercises`, `use
 `water_logs`, §9 and the phase 5 `configuration` keys are built (phase 5, migrations `0006`–`0007`); §11 (phase 6,
 `0008`), §12 (phase 7, `0009`) and §13 `subscriptions` / `subscription_events` (phase 8, `0010`; fix round 1 `0011`; fix round 2 `0012`) are built; the
 phase 9 admin tables and columns (`user_reports`, `updated_by`, `anatomy_meshes.position`, `admin_edited_at`,
-the `audit_logs` trigger) are built (`0013`–`0015`); the rest is plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-11.
+the `audit_logs` trigger) are built (`0013`–`0015`); the 3D model tables are removed again (`0021`, DECISIONS
+D-22: the phone and the admin ship the 3D body themselves); the rest is plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-12.
 
-Spec §22 lists 31 tables; all 31 are here under the same names (marked **§22**). Tables the other sources need are
+Spec §22 lists 31 tables; 28 are here under the same names (marked **§22**). The other three (`anatomy_models`,
+`anatomy_meshes`, `anatomy_model_structures`) were removed in `0021` (user decision 2026-12-12, D-22). Tables the other sources need are
 marked with their source. Table and column names here are the ones used in [API.md](API.md) and
 [BUILD_PLAN.md](BUILD_PLAN.md).
 
@@ -25,7 +27,7 @@ marked with their source. Table and column names here are the ones used in [API.
 | Timestamps | `created_at timestamptz NOT NULL DEFAULT now()`, `updated_at timestamptz NOT NULL DEFAULT now()` (set on update by the ORM). Shown below only when a table differs. |
 | Foreign keys | Always declared. `ON DELETE CASCADE` from a user to their private rows; `RESTRICT` from personal data to catalogue rows (an exercise in someone's history can't be hard-deleted, see §15). |
 | Enums | `text` + `CHECK (col IN (…))`, not Postgres enum types: adding a value is a one-line migration. |
-| Catalogue ids | Catalogue rows have a UUID `id` **and** a `key text UNIQUE NOT NULL CHECK (key ~ '^[a-z0-9_]+$')` holding the id from `fitzone-design/data` (`flat_bench_press`, `pectoralis_major_clavicular`). The API shows `key` as the public `id`, because the phone, the admin and the 3D mesh names all use these ids today (AGENTS.md "Muscle IDs … One ID per structure, everywhere"). Foreign keys use the UUID. **D-17: default taken in phase 2.** |
+| Catalogue ids | Catalogue rows have a UUID `id` **and** a `key text UNIQUE NOT NULL CHECK (key ~ '^[a-z0-9_]+$')` holding the id from `fitzone-design/data` (`flat_bench_press`, `pectoralis_major_clavicular`). The API shows `key` as the public `id`, because the phone, the admin and the apps' 3D mesh names all use these ids today (AGENTS.md "Muscle IDs … One ID per structure, everywhere"). Foreign keys use the UUID. **D-17: default taken in phase 2.** |
 | Translations | Catalogue rows have `i18n jsonb NOT NULL DEFAULT '{}'` shaped `{"hi": {"name": "…", "description": "…"}}` from `data/i18n/hi_IN/*.json`. |
 | Owner | Private rows have `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE` and an index starting with `user_id`. |
 | Extensions | `pgcrypto` (gen_random_uuid), `citext` (emails), `pg_trgm` (search), `btree_gist` (no-overlap featured dates). |
@@ -139,7 +141,7 @@ Index (user_id, kind).
 
 ---
 
-## 2. Catalogue (muscles, groups, equipment, exercises, mappings, media, anatomy)
+## 2. Catalogue (muscles, groups, equipment, exercises, mappings, media)
 
 ### `muscle_groups` §22 — seed `muscle_groups.json`
 | key | text UNIQUE | `chest`, `back`, … |
@@ -153,7 +155,7 @@ Index (user_id, kind).
 | i18n | jsonb | |
 
 ### `anatomical_muscles` §22 — seed `muscles.json`
-| key | text UNIQUE | spec §6 id = 3D mesh base name |
+| key | text UNIQUE | spec §6 id = the base name of the apps' 3D meshes |
 |---|---|---|
 | display_name, common_name | text(120) | |
 | group_id | uuid FK muscle_groups RESTRICT | |
@@ -220,75 +222,34 @@ PK (exercise_id, muscle_id). Index (muscle_id, role) for "exercises for this mus
 | current_file_id | uuid NULL FK media_files SET NULL | |
 UNIQUE (exercise_id, kind).
 
-### `media_files` — every uploaded version of a slot or model (admin `MediaFileVersion`)
-| exercise_media_id | uuid NULL FK CASCADE | |
+### `media_files` — every uploaded version of a media slot (admin `MediaFileVersion`)
+| exercise_media_id | uuid FK CASCADE | NOT NULL since `0021` (the 3D model owner column went) |
 |---|---|---|
-| anatomy_model_id | uuid NULL FK CASCADE | |
 | version | int4 | per slot, never reused |
-| bucket, object_key | text | `private` (the private bucket) for now; keys `exercises/{exercise uuid}/{kind}/{uuid}.webp\|mp4`, `anatomy/{body}/{uuid}.glb` |
-| file_name | text(200) | made by the server (`flat_bench_press_video_v2.mp4`, `male_v3.glb`): no uploaded name is taken or kept (user rule 2026-12-10) |
-| content_type | text | of the kept (re-encoded) file: `image/webp`, `video/mp4`, `model/gltf-binary` |
+| bucket, object_key | text | `private` (the private bucket) for now; keys `exercises/{exercise uuid}/{kind}/{uuid}.webp\|mp4` |
+| file_name | text(200) | made by the server (`flat_bench_press_video_v2.mp4`): no uploaded name is taken or kept (user rule 2026-12-10) |
+| content_type | text | of the kept (re-encoded) file: `image/webp`, `video/mp4` |
 | size_bytes | int8 | |
 | width_px, height_px | int4 NULL | images |
 | duration_s | num(6,2) NULL | video |
 | sha256 | bytea | of the kept file |
 | uploaded_by | uuid NULL FK users SET NULL | |
-CHECK exactly one of (exercise_media_id, anatomy_model_id) is set. UNIQUE (exercise_media_id, version).
+UNIQUE (exercise_media_id, version).
 
-### `media_uploads` — staging for every upload (admin media, GLB, progress and profile photos)
+### `media_uploads` — staging for every upload (admin media, progress and profile photos)
 | user_id | uuid FK CASCADE | the uploader |
 |---|---|---|
-| purpose | text | CHECK in (`exercise_image`, `exercise_video`, `anatomy_glb`, `progress_photo`, `profile_photo`) |
-| target_ref | jsonb | e.g. `{"exercise": "face_pull", "kind": "video"}` / `{"body": "male"}` |
+| purpose | text | CHECK in (`exercise_image`, `exercise_video`, `progress_photo`, `profile_photo`) (`anatomy_glb` dropped in `0021`) |
+| target_ref | jsonb | e.g. `{"exercise": "face_pull", "kind": "video"}` |
 | declared_type | text | only signs the presigned PUT; the bytes decide (ARCHITECTURE §11a). No file name is stored (`declared_name` dropped in `0007`) |
 | declared_size | int8 | |
 | staging_key | text | `staging/{uuid}` in the private bucket |
 | status | text | CHECK in (`awaiting_upload`, `pending`, `ready`, `rejected`, `expired`) (`0007`) |
 | reason | text NULL | why it was rejected, an `ErrorCode` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `upload_failed`); was `failure_key`, whose `errors.` prefix `0007` strips |
-| result | jsonb NULL | checks done (type, size, pixels, length, mesh names, duplicates) |
+| result | jsonb NULL | checks done (type, size, pixels, length) |
 | expires_at | ts | 1 h for `awaiting_upload` |
 Index (expires_at): the nightly purge deletes rows of any status `retention.staging_upload_hours` after it, with
 their staging files (`0017`; replaced the unused (status, expires_at)).
-
-### `anatomy_bodies` — version counter per body (so a number is never reused, admin `ModelState.last_version`)
-`body text PRIMARY KEY CHECK (body IN ('male','female'))`, `last_version int4 NOT NULL`. No uuid (two rows).
-
-### `anatomy_models` §22 — one row per model version — seed `anatomy_manifest.json models`
-| Column | Type | Notes |
-|---|---|---|
-| key | text UNIQUE | `male_placeholder_v1`; an admin upload's draft is `{body}_v{version}` |
-| body | text FK anatomy_bodies | |
-| version | int4 | |
-| status | text | CHECK in (`current`, `draft`, `previous`, `rolled_back`) |
-| placeholder | bool | the seed mannequin is `true` (labelled everywhere) |
-| display_name | text(120) | |
-| format, format_note | text | |
-| glb_file_id | uuid NULL FK media_files | NULL for the procedural placeholder |
-| generated_at, generator | ts, text | manifest provenance |
-| published_at | ts NULL | |
-| uploaded_by | uuid NULL FK users SET NULL | |
-| updated_by, admin_edited_at | uuid NULL FK users SET NULL, ts NULL | set when the admin maps its meshes; see `exercises` (`0013`, `0015`) |
-UNIQUE (body, version). Partial UNIQUE (body) WHERE status='current'. Partial UNIQUE (body) WHERE status='draft'.
-
-### `anatomy_meshes` §22 — the manifest: mesh names in one model version
-| model_id | uuid FK anatomy_models CASCADE | |
-|---|---|---|
-| mesh_name | text(120) | from the file's objects, never typed (admin rule) |
-| position | int4 | the name's place in the file: the manifest keeps the file's order (`0014`; the seed writes the manifest's order) |
-| side | text NULL | CHECK in (`left`, `right`) |
-| layer | text NULL | |
-| category | text NULL | |
-UNIQUE (model_id, mesh_name).
-
-### `anatomy_model_structures` §22 — mesh → muscle mapping per version
-| model_id | uuid FK CASCADE | |
-|---|---|---|
-| mesh_id | uuid UNIQUE FK anatomy_meshes CASCADE | each mesh used once |
-| muscle_id | uuid FK anatomical_muscles RESTRICT | |
-Index (model_id, muscle_id).
-
-### `anatomy_no_mesh_decisions` — "No mesh in this model" / "Publish without {mesh}" (admin `NoMeshDecision`)
-PK (model_id, muscle_id); `mesh_names text[]`, `partial bool`, `decided_by uuid NULL`, `decided_at ts`.
 
 ---
 
@@ -712,10 +673,10 @@ Index (received_at) (`0017`): the nightly purge deletes rows older than `retenti
 | actor_user_id | uuid NULL | no FK, so purging a user doesn't erase history |
 |---|---|---|
 | actor_role | text | staff role, or `user` / `system` |
-| action | text(60) | `exercise.edit`, `user.suspend`, `anatomy.publish`, `config.set`, `account.delete` … |
+| action | text(60) | `exercise.edit`, `user.suspend`, `config.set`, `account.delete` … (rows from the removed 3D model screens, `anatomy.*`, stay) |
 | target_type | text(30) | |
 | target_id | text(120) | key or uuid |
-| target_version | int4 NULL | anatomy versions |
+| target_version | int4 NULL | media versions (and 3D model versions in rows written before `0021`) |
 | details | jsonb | before/after of changed fields for content; never personal data |
 | request_id | uuid NULL | |
 | created_at | ts | (no updated_at) |
@@ -856,18 +817,16 @@ Rules:
 - Validate every file first with Pydantic models; any error → nothing is written.
 - Upsert by `key`, touching only rows whose values differ, so a re-run reports "0 inserted, 0 updated, 0
   removed". A row that an admin has edited or deleted (`admin_edited_at IS NOT NULL`, migration 0015: `exercises`, `muscle_groups`,
-  `anatomical_muscles`, `workout_plans`, `nutrition_foods`, `anatomy_models`; the last five since migration
+  `anatomical_muscles`, `workout_plans`, `nutrition_foods`; the last four since migration
   0013) is **not** overwritten, nor are its child rows (equipment and muscles, related muscles, routines and
-  schedule, portions, meshes and mapping); the loader reports it as "kept admin edit".
+  schedule, portions); the loader reports it as "kept admin edit".
 - Catalogue rows are never deleted by the loader; ones missing from the files are reported. The child rows of a
   seeded parent (an exercise's equipment and muscles, a muscle's related list, a program's routines, routine
-  exercises and schedule, a food's portions, a meal plan's items, a model's meshes) follow the files exactly,
+  exercises and schedule, a food's portions, a meal plan's items) follow the files exactly,
   removals included. Exception: a program routine the files drop is archived, not deleted (its key stays
   taken), and a routine key another program owns (or an archived one) is left alone and reported.
 - One transaction for the whole load; bumps `configuration.catalog_version` (an integer) only when something
   changed.
-- `anatomy_models.status` is set once (`published` in the manifest → `current`); a re-run never moves it back
-  after the admin publishes a newer version. `anatomy_bodies.last_version` only goes up.
 - `featured_items` are loaded only into an empty table: once there, they belong to the admin.
 - Hindi overlays merge into `i18n.hi` by id.
 - `--with-demo` (dev and staging only, refused when `ENV=prod`) also loads the sample people and history.
@@ -882,7 +841,7 @@ Rules:
 | `exercise_muscles.json` | `exercise_muscles` | contribution NULL |
 | `programs.json` | `workout_plans` (kind `program`, status `published`), `workout_plan_routines`, `workout_plan_exercises`, `workout_plan_schedule` | |
 | `foods.json` | `nutrition_foods`, `food_portions`, `meal_plans`, `meal_plan_items` | estimates flag kept |
-| `anatomy_manifest.json` | `anatomy_bodies`, `anatomy_models` (placeholder v1, `current`), `anatomy_meshes`, `anatomy_model_structures` | `placeholder=true`, no GLB file |
+| `anatomy_manifest.json` | — (not read: the phone and the admin bundle the 3D body and its manifest, D-22) | |
 | `subscription.json` | `subscription_products` | example prices flagged; store product ids come from env (D-4) |
 | `admin_demo.json` | `featured_items` (real ids); `app_config` only repeats the code's configuration defaults and rules (a test keeps them equal) | `users`, `admin_staff`, `reports`, `subscribers`, `audit_log`, `analytics` are **sample** → only with `--with-demo`. `roles.matrix` → read by `core/permissions.py` at startup; `upload_limits` → config defaults (D-14) |
 | `i18n/hi_IN/*.json` | `i18n` columns of the tables above | |
@@ -919,11 +878,6 @@ erDiagram
   equipment ||--o{ exercise_equipment : used_in
   exercises ||--o{ exercise_media : slots
   exercise_media ||--o{ media_files : versions
-  anatomy_bodies ||--o{ anatomy_models : versions
-  anatomy_models ||--o{ anatomy_meshes : manifest
-  anatomy_models ||--o{ anatomy_model_structures : maps
-  anatomy_meshes ||--o| anatomy_model_structures : mapped
-  anatomical_muscles ||--o{ anatomy_model_structures : shown_by
 
   workout_categories ||--o{ workout_plans : categorises
   workout_plans ||--o{ workout_plan_routines : contains
@@ -971,12 +925,13 @@ erDiagram
 
 ## 19. Table count
 
-**64 tables / views** (`idempotency_keys` optional): spec §22's 31 (with `workout_history` as a view) + 35 more
+**59 tables / views** (`idempotency_keys` optional): spec §22's 31 (with `workout_history` as a view) + 35 more
 (already without the three activity tables D-8 option A dropped) = 66, less `notifications` and `push_devices` (not
-built, D-3 = A). Created by about one Alembic migration per build phase (BUILD_PLAN.md). Spec §22 checklist:
+built, D-3 = A) and the five 3D model tables (`anatomy_bodies`, `anatomy_models`, `anatomy_meshes`,
+`anatomy_model_structures`, `anatomy_no_mesh_decisions`; removed in `0021`, D-22). Created by about one Alembic migration per build phase (BUILD_PLAN.md). Spec §22 checklist:
 
-users ✓ · profiles ✓ · user_goals ✓ · muscle_groups ✓ · anatomical_muscles ✓ · anatomy_models ✓ ·
-anatomy_meshes ✓ · anatomy_model_structures ✓ · exercises ✓ · exercise_muscles ✓ · exercise_equipment ✓ ·
+users ✓ · profiles ✓ · user_goals ✓ · muscle_groups ✓ · anatomical_muscles ✓ · anatomy_models, anatomy_meshes,
+anatomy_model_structures (removed in `0021`: the 3D body ships in the apps, D-22) · exercises ✓ · exercise_muscles ✓ · exercise_equipment ✓ ·
 exercise_media ✓ · equipment ✓ · workout_plans ✓ · workout_plan_exercises ✓ · user_workouts ✓ ·
 workout_exercises ✓ · workout_sets ✓ · workout_history ✓ (view) · favorite_exercises ✓ · nutrition_foods ✓ ·
 meal_plans ✓ · meal_plan_items ✓ · user_meals ✓ · body_measurements ✓ · progress_records ✓ · recovery_logs (dropped, computed on read) ·

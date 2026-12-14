@@ -5,7 +5,8 @@ Status: **§3 (except Google/Apple, phase 1b), §5 `/v1/me`, `/profile`, `/setti
 `/meal-plans`, and `/v1/meta/catalog` are built (phase 2); §4 C1–C4 and the first two §4.5 reads are built
 (phase 3); §4 C5–C9, the third §4.5 read and §8 are built (phase 4a); §9 is built (phase 4b, security fix round 1 done);
 §5 goals, active program and avatar, §7 routines and favourites, §10 the food log and water, §11 and §12 are built
-(phase 5, fix round 1 done); §13 (phase 6), §14 (phase 7) and §15 (phase 8) are built; the rest is plan.** Date: 2026-12-11. Tables are in [DATA_MODEL.md](DATA_MODEL.md); design reasons in
+(phase 5, fix round 1 done); §13 (phase 6), §14 (phase 7) and §15 (phase 8) are built; `GET /v1/catalog` is built and
+the 3D model routes are removed (2026-12-12, DECISIONS D-22); the rest is plan.** Date: 2026-12-12. Tables are in [DATA_MODEL.md](DATA_MODEL.md); design reasons in
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ---
@@ -99,7 +100,6 @@ table and the enum differ.
 | 422 | `file_has_hidden_content` | **never a response status**: an `Upload`'s `reason`: data after the image's end (a second file appended) or script / executable markers in its metadata (ARCHITECTURE §11a); the file is deleted | — (re-save the photo on the phone and try again) |
 | 422 | `image_too_small` | **never a response status**: an admin exercise image's `reason`: its shorter side is under `uploads.image_min_px` (D-14) | — (admin: pick a larger image) |
 | 422 | `video_too_long` | **never a response status**: an admin exercise video's `reason`: longer than `uploads.video_max_s` (D-14) | — (admin: trim it) |
-| 422 | `duplicate_meshes` | **never a response status**: a 3D model upload's `reason`: a mesh name is used more than once in the file; `result.duplicates` lists them (no draft is made) | — (admin: rename them in the file) |
 | 429 | `rate_limited` | too many requests; `params.retry_after_s` and `Retry-After` | server (retry) |
 | 429 | `coach_daily_limit` | `POST /v1/ai-coach/chat` after the day's `coach.daily_messages` model answers (UTC day); `params {daily_limit, retry_after_s}` and `Retry-After` (seconds to the next UTC day). Red-flag and safety messages are still answered | — (the coach screen shows the copy; `/v1/ai-coach/usage` has the numbers) |
 | 500 | `server_error` | bug | server (retry) |
@@ -129,8 +129,6 @@ Field keys (`fields[path].key` = `errors.<key>`, `FieldError` in `app/core/messa
 | `errors.password_wrong` | |
 | `errors.age_under_18` | `{min}` |
 | `errors.already_used` | |
-| `errors.mesh_not_in_manifest` | `{mesh}` |
-| `errors.mesh_already_used` | `{mesh, muscle}` (the muscle id that has it) |
 
 Field paths use the admin's form: `exercises[0].sets[2].reps`; an error about the whole body has the path
 `body`. Limit params are always `{min}` / `{max}`.
@@ -337,7 +335,7 @@ status semantics.
 
 ---
 
-## 6. Catalogue, read only (`muscles.py`, `anatomy.py`, `exercises.py`, `equipment.py`)
+## 6. Catalogue, read only (`catalog.py`, `muscles.py`, `exercises.py`, `equipment.py`)
 
 All: auth P (catalogue is public content; premium content is marked, not hidden), `Accept-Language`, `ETag`, cached.
 Drafts and archived rows are never returned.
@@ -362,17 +360,33 @@ the cron job; phase 3 or later).
 |---|---|---|---|
 | GET | `/v1/muscle-groups` | → 200 `[MuscleGroup]` | |
 | GET | `/v1/muscles` | `?group=&q=&view=` → 200 Pg `[Muscle]` | spec §23 |
-| GET | `/v1/muscles/{muscle_id}` | → 200 `Muscle` (with related ids, mesh names in the current model) | spec §23 |
+| GET | `/v1/muscles/{muscle_id}` | → 200 `Muscle` (with related ids) | spec §23 |
 | GET | `/v1/muscles/{muscle_id}/exercises` | `?role=primary|secondary` → 200 Pg `[ExerciseCard + role]` | spec §23, §10 |
-| GET | `/v1/anatomy/models` | → 200 `[AnatomyModel]` (current version per body, GLB URL or `placeholder: true`) | spec §23 |
-| GET | `/v1/anatomy/models/{model_id}` | → 200 `AnatomyModel` | |
-| GET | `/v1/anatomy/models/{model_id}/structures` | → 200 `[{mesh_name, muscle_id, side, layer}]` | spec §23; the manifest |
 | GET | `/v1/exercises` | `?q=&muscle=&group=&equipment=&difficulty=&category=&type=&popular=` → 200 Pg `[ExerciseCard]` | spec §23, §10 filters |
 | GET | `/v1/exercises/search` | `?q=` → 200 Pg `[ExerciseCard]` | spec §23 (same engine as `?q=`) |
 | GET | `/v1/exercises/{exercise_id}` | → 200 `Exercise` (instructions, muscles by role, equipment, media slots, similar ids) | spec §11 |
 | GET | `/v1/equipment` | → 200 `[Equipment]` | |
 | GET | `/v1/workout-categories` | → 200 `[WorkoutCategory]` | spec §12 |
+| GET | `/v1/catalog` | `?lang=en|hi` → 200 `CatalogSnapshot` | the whole published catalogue in one language, shaped like the phone's bundled seed files (below); built 2026-12-12 |
 | GET | `/v1/meta/catalog` | → 200 `{catalog_version, i18n_reviewed, updated_at}` | phone checks this before refreshing its bundled copy; `i18n_reviewed` is false until a native speaker reviews the Hindi; `Cache-Control: public, max-age=60` |
+
+**The snapshot, `GET /v1/catalog`** (user decision 2026-12-12, DECISIONS D-22): the phone fetches the body data
+in one request instead of reading its bundled JSON. Each list is the seed file of the same name, field for
+field (`muscles.json`, `muscle_groups.json`, `exercises.json`, `exercise_muscles.json`, `equipment.json`,
+`workout_categories.json`); in Hindi each row is the phone's merged `assets/data/hi_IN` document (English where
+there is no translation), and the mapping is the same in both languages. A contract test builds it from a fresh
+seed and compares it with those files in both languages (`tests/contract/test_catalog_snapshot.py`). `lang`
+picks the language; without it Accept-Language decides, like every read here (both give the same ETag). Only
+published, unarchived exercises and their mapping rows are in it; muscle groups an admin deleted are not.
+Intended differences from the files:
+- **Order.** The rows carry no file position, so the server sends its own fixed order: muscles by group order,
+  then id; muscle groups by `order`; exercises by English name, then id; the mapping by exercise (in that
+  order), then role (primary first), then muscle id; equipment by English name; categories by id. A muscle's
+  `related` and an exercise's `equipment_ids` keep the file's order.
+- **Media.** `thumbnail` and `media` stay null until the CDN serves real files (phase 11); `media_status`
+  follows the admin's media slots (`ready`, `failed` or `pending`).
+- **Wrapper.** The lists sit in one object with `catalog_version` (the same number as `/v1/meta/catalog`) and
+  `lang`.
 
 `popular` = most-logged exercises across all users in the last 30 days (spec §10 "Popular exercises"), computed by
 cron; until there is enough data it returns the curated order.
@@ -818,19 +832,10 @@ and return `total`. 409 `conflict` carries `details` for locked deletes and over
 | `muscles.createGroup` | POST `/v1/admin/muscle-groups` | `muscles.create` |
 | `muscles.renameGroup` | PATCH `/v1/admin/muscle-groups/{group_id}` | `muscles.edit` |
 | `muscles.deleteGroup` | DELETE `/v1/admin/muscle-groups/{group_id}` (custom and empty only; archived) | `muscles.delete` |
-| `muscles.summary` | GET `/v1/admin/muscles/summary` | `muscles.view` |
+| `muscles.summary` | GET `/v1/admin/muscles/summary` → `{muscle_id: {exercises}}` (how many exercises map each muscle; the admin takes mesh names from its own bundled 3D model, D-22) | `muscles.view` |
 | `mapping.get` | GET `/v1/admin/mapping/{exercise_id}` | `mapping.view` |
 | `mapping.save` | PUT `/v1/admin/mapping/{exercise_id}` `{primary: [], secondary: []}` | `mapping.edit` |
 | `mapping.exercisesFor` | GET `/v1/admin/muscles/{muscle_id}/exercises` | `mapping.view` |
-| `anatomy.models` | GET `/v1/admin/anatomy/models` → `{male: ModelState, female: ModelState}` | `anatomy.view` |
-| `anatomy.manifest` | GET `/v1/admin/anatomy/{body}/versions/{version}/manifest` → `ManifestView` (rows in the file's order) | `anatomy.view` |
-| `anatomy.diff` | POST `/v1/admin/anatomy/{body}/versions/{version}/diff` `{mapping?}` → 200 `VersionDiff` (against the live version; `mapping` = an open form) | `anatomy.view` |
-| `anatomy.uploadGlb` | POST `/v1/admin/anatomy/{body}/uploads` `{content_type: model/gltf-binary, size}` → 201 `Upload` (presigned; 409 `draft_exists` while the body has a draft; 422 `size` over `uploads.glb_max_mb`); PUT the file; POST `/v1/admin/anatomy/uploads/{upload_id}/complete` → 202; poll GET `/v1/admin/anatomy/uploads/{upload_id}`: `ready` with `result` = `GlbUploadResult` (a draft was made), or `rejected` with `reason` (`file_type_not_allowed` not a GLB, a `uri`, an image or texture, or an extension off the list; `file_too_large` over the size, the JSON bounds or 5000 meshes; `file_unreadable` broken layout or JSON, a repeated key, NaN, no BIN; `file_has_hidden_content` bytes after the end, an extra chunk, BIN bytes no bufferView reads, a script or executable marker in any string; `duplicate_meshes`, which also carries `result` with the names; `forbidden` when the uploader is no longer active staff with `anatomy.create`; `conflict` when a draft was made between start and check; `upload_failed` when the worker gave up) | `anatomy.create` |
-| `anatomy.saveMeshMapping` | PUT `/v1/admin/anatomy/{body}/versions/{version}/mesh-mapping` `{mapping: {muscle_id: [mesh_name]}}` → `ModelVersion` (the whole mapping; a draft, or the live version while there is no draft, else 409 `not_editable`; 422 `mapping.<muscle_id>`: `field_invalid` unknown muscle, `mesh_not_in_manifest {mesh}`, `mesh_already_used {mesh, muscle}`) | `anatomy.edit` |
-| `anatomy.acceptLoss` | POST `/v1/admin/anatomy/{body}/versions/{version}/accept-loss` `{muscle_id}` → `ModelVersion` (a draft only, 409 `not_draft`; 404 when that muscle loses no mesh) | `anatomy.edit` |
-| `anatomy.publish` | POST `/v1/admin/anatomy/{body}/versions/{version}/publish` → `ModelState` (409 `not_draft`; 409 `needs_decision` with `details.needs` while a muscle that loses meshes has no decision) | `anatomy.publish` |
-| `anatomy.rollback` | POST `/v1/admin/anatomy/{body}/rollback` → `ModelState` (to the last `previous` version; the live one becomes `rolled_back`; 409 `no_previous`) | `anatomy.publish` |
-| `anatomy.deleteDraft` | DELETE `/v1/admin/anatomy/{body}/versions/{version}` → `ModelState` (draft only, 409 `not_draft`; its number is never given out again) | `anatomy.delete` |
 | `media.list` / `get` | GET `/v1/admin/media` (page of `MediaRow`, live exercises by name), GET `/v1/admin/media/{exercise_id}` → `MediaRow` | `media.view` |
 | `media.upload` | POST `/v1/admin/media/{exercise_id}/{kind}/uploads` `{content_type, size}` → 201 `Upload` (image: JPEG/PNG/WebP, video: MP4/WebM; 422 `content_type` when it doesn't suit `kind`, `size` over `uploads.image_max_mb` / `video_max_mb`); PUT the file; POST `/v1/admin/media/uploads/{upload_id}/complete` → 202; poll GET `/v1/admin/media/uploads/{upload_id}`: `ready` with `result` `{exercise_id, kind, version}`, or `rejected` with `reason` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `image_too_small`, `video_too_long`, `upload_failed`, `forbidden` when the uploader is no longer active staff with `media.create`, `not_found` when the exercise was deleted; a video with a codec off the list, or without a duration (a WebM recorded live), is `file_type_not_allowed` / `file_unreadable`; a video with a subtitle track or cover art is `file_unreadable`, since ffprobe won't open a decoder off the list); a refused file marks an empty slot `failed` | `media.create` |
 | `media.remove` | DELETE `/v1/admin/media/{exercise_id}/{kind}` → `MediaRow` (slot back to pending, history kept) | `media.delete` |
@@ -860,15 +865,15 @@ and return `total`. 409 `conflict` carries `details` for locked deletes and over
 | `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`, `image_sizes`, `plans`, `uploads`, `coach`, `sandbox_purchase_accounts`, `retention`, `grievance_contact` (phase 10; null refused); `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `image_sizes.thumb_side` `too_large {max}` when not below `photo_max_side`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
 
 Phase 9 (built 2026-12-11: people, overview, catalogue, then parts 3–4: exercise media and 3D model
-versions):
+versions; the 3D model versions were removed on 2026-12-12, DECISIONS D-22: the admin and the phone ship the
+3D body themselves, so `anatomy.*` has no server route):
 - Lists answer pages: `users` and `audit` `{items, next_cursor, total}` (keyset, newest first, `limit` ≤ 500);
   the others `{items, next_cursor, total}` (offset cursor, ≤ 500). `muscles.summary` is a map, `muscle-groups` a list.
 - A refused write that needs the admin's own sentence is 409 `conflict` with `details.reason`: `self` (your own
   account), `staff` (staff are never deleted), `no_primary_muscle`, `featured` (a live or scheduled slot shows
   it), `published_programs`, `in_use` (a program or a person's routine; for a food's logged servings also
   `details.portions`), `draft_exercise`, `builtin_group`, `group_not_empty`, `overlap` / `undo_clash`
-  (`details.clash` = the other entry's id); for 3D models `draft_exists`, `not_editable`, `not_draft`,
-  `needs_decision` (`details.needs` = the muscles still needing a decision, `LostMuscle`), `no_previous`.
+  (`details.clash` = the other entry's id).
   `details` also carries what blocks, as the admin's dialogs show it: `featured` = the blocking entry
   (`FeaturedItem`: `id, slot, item_id, start, end`), `programs` = `[{id, name}]` of the published programs
   (`published_programs`), `usage` = `exercises.usage` (an exercise's `in_use`).
@@ -897,26 +902,23 @@ versions):
   list, its subscriptions leave `subscriptions.get` and its reports lose `reporter_name`); erasing its data is
   the deletion job (phase 10). Two admins suspending each other at once: one wins, the other gets 403.
 - `lookups` also carries `people` (staff names by id; `name: null` until they set one, never their email),
-  `today` (India date) and `uploadLimits` (the D-14 limits in force, `uploads` setting).
+  `today` (India date) and `uploadLimits` (`{image, video}`: the D-14 limits in force, `uploads` setting).
 - `dashboard`: `sample: false`. The two counts of people mean different things: `daily_active_users` (series)
   is the people who saved a workout that India day; the KPI `active_this_week` is the people who used the app
   (any signed-in request, `last_active_at`) since Monday, India time.
-- **Media and 3D uploads** (parts 3–4) use the shared upload steps (ARCHITECTURE §11, §11a) and take no file
-  name: `file_name` in `MediaFileVersion` / `ModelVersion` is made by the server (`flat_bench_press_image_v2.webp`,
-  `male_v3.glb`). Each route serves its own uploads only (the uploader's, of that screen). The worker writes the
-  audit row (`media.upload`, `anatomy.upload`) when it keeps a file; refused files change no content. Media files
-  and models stay in the private bucket; the public links (`Exercise.media.*.url`, `thumbnail_url`,
-  `AnatomyModel.glb_url`) stay null until the CDN (phase 11), while `media_status` already follows the slots
-  (`ready` once a slot has a file, `failed` when an upload was refused and none has, else `pending`).
-  Draft mapping edits and decisions don't bump `catalog_version` (phones never see drafts); live mapping
-  edits, publish and rollback do. An uploaded version's `AnatomyModel.key` is `{body}_upload_v{n}`, a form the
-  seed refuses, so `make seed` never touches it. Videos are checked by their own worker, one at a time, so a
+- **Media uploads** (part 3) use the shared upload steps (ARCHITECTURE §11, §11a) and take no file name:
+  `file_name` in `MediaFileVersion` is made by the server (`flat_bench_press_image_v2.webp`). Each route serves
+  its own uploads only (the uploader's, of that screen). The worker writes the audit row (`media.upload`) when it
+  keeps a file; refused files change no content. Media files stay in the private bucket; the public links
+  (`Exercise.media.*.url`, `thumbnail_url`, the snapshot's `thumbnail` / `media`) stay null until the CDN
+  (phase 11), while `media_status` already follows the slots (`ready` once a slot has a file, `failed` when an
+  upload was refused and none has, else `pending`). Videos are checked by their own worker, one at a time, so a
   video upload may wait behind another; a check that runs out of time (a little under the worker's job
   timeout) ends `rejected` with `upload_failed`; one cut short by a worker restart stays `pending` and is run
   again after it.
 
 Response shapes are the TypeScript types in `workoutiq-admin/src/shared/types/admin.ts` and `api/types.ts`
-(`AdminExercise`, `ModelState`, `MediaRow`, `ReportView`, `DashboardData`, …). A contract test compares the
+(`AdminExercise`, `MediaRow`, `ReportView`, `DashboardData`, …). A contract test compares the
 FastAPI OpenAPI schemas with JSON fixtures generated from those types (BUILD_PLAN phase 9).
 Note: `DashboardData.sample: true` and `SubscriptionsData.sample: true` are typed as literal `true` in the admin
 today; the real API returns `false`, so the admin type changes to `boolean` (admin change, phase 9).
@@ -953,10 +955,10 @@ ImageSizes    {photo_max_side, thumb_side, avatar_side, webp_quality}   (px, int
                60–95, the stored WebP's quality)
 Plans         {free_routines, free_progress_ranges: [week|month|year]}   (what the free plan gets, DECISIONS D-19;
                free_progress_ranges: at least one, no repeats)
-Uploads       {photo_max_mb, max_photos_total, image_max_mb, image_min_px, video_max_mb, video_max_s, glb_max_mb}   (integer MB: POST …/uploads with a larger `size` → 422 `size`
-               `too_large {max}` in bytes; max_photos_total: progress photos kept per person; the image_/video_/glb_
+Uploads       {photo_max_mb, max_photos_total, image_max_mb, image_min_px, video_max_mb, video_max_s}   (integer MB: POST …/uploads with a larger `size` → 422 `size`
+               `too_large {max}` in bytes; max_photos_total: progress photos kept per person; the image_/video_
                fields are the admin's upload limits, D-14: each can only be lowered below its ceiling, 5 MB / 600 px
-               shorter side / 100 MB / 60 s / 25 MB)
+               shorter side / 100 MB / 60 s)
 ClientNames   {mobile, admin}   (what the "new sign-in" email calls each client)
 AdminConfig   {values: ConfigValues, limits_ranges: {workout: {max_kg: Range, …}, daily: {workouts: Range, …},
                image_sizes: {photo_max_side: Range, thumb_side: Range, avatar_side: Range, webp_quality: Range},
@@ -1041,7 +1043,6 @@ ConnectedHealthSource {id, platform: health_connect|healthkit, status: connected
 ActivityGoal  {id, metric: steps|active_minutes, period: daily|weekly, target, active}
 Muscle        {id (key), display_name, common_name, group, location, primary_function, secondary_function|null,
                related: [id], layer: superficial|deep, views}
-MuscleDetail  Muscle + {meshes: {male: [mesh_name], female: [mesh_name]}} (the current model per body)
 MuscleGroup   {id, display_name, group_word, order}
 Equipment     {id, display_name}
 WorkoutCategory {id, name, description, level, days_per_week, equipment_note}
@@ -1053,8 +1054,15 @@ Exercise      ExerciseCard + {slug, description, starting_position, movement_ste
                recommended_sets, recommended_reps, recommended_rest, equipment_match, unlisted_equipment,
                muscles: [{id, role}], media: {image: {status, url}, video: {status, url}}, similar: [id]}
                (similar = up to 6 exercises sharing the most primary muscles)
-AnatomyModel  {id (key), body: male|female, version, placeholder, glb_url (null for the placeholder),
-               structure_count, published_at}
+CatalogSnapshot {catalog_version, lang: en|hi, muscles: [Muscle], muscle_groups: [MuscleGroup],
+               exercises: [CatalogExercise], exercise_muscles: [CatalogMapping], equipment: [Equipment],
+               workout_categories: [WorkoutCategory]}   (GET /v1/catalog: the seed files' shapes, §6)
+CatalogExercise {id, name, slug, category, description, difficulty: beginner|intermediate|advanced,
+               exercise_type: compound|isolation, equipment_ids, equipment_match: all|any, unlisted_equipment|null,
+               starting_position, movement_steps, breathing, common_mistakes, safety, recommended_sets,
+               recommended_reps, recommended_rest, thumbnail|null, media|null, media_status: pending|ready|failed}
+               (one row of exercises.json; thumbnail and media null until the CDN in phase 11)
+CatalogMapping {exercise_id, muscle_id, role: primary|secondary}   (one row of exercise_muscles.json)
 ProgramCard   {id, name, category_id, level, weeks|null, days_per_week, access: free|premium, description}
                (catalogue programs always have category_id, level, days_per_week and description)
 Program       {id, name, category_id, level, weeks, days_per_week, access: free|premium, description, schedule,
@@ -1082,21 +1090,12 @@ Upload        {id, status: awaiting_upload|pending|ready|rejected|expired, uploa
                (upload_url and upload_headers only in the 201: PUT the file there with exactly those headers —
                Content-Type and Content-Length are signed. reason: `file_type_not_allowed`, `file_too_large`,
                `file_unreadable`, `file_has_hidden_content` when rejected; admin uploads also `image_too_small`,
-               `video_too_long`, `duplicate_meshes`. result when ready: `{"photo_id": …}` for a progress photo,
-               `{exercise_id, kind, version}` for exercise media, `GlbUploadResult` for a 3D model)
+               `video_too_long`. result when ready: `{"photo_id": …}` for a progress photo,
+               `{exercise_id, kind, version}` for exercise media)
 MediaRow      {exercise_id, name, exercise_status: draft|published, media: {image: AdminMediaSlot, video: AdminMediaSlot}}
 AdminMediaSlot {status: pending|ready|failed, current: MediaFileVersion|null, history: [MediaFileVersion]}
                (the admin's `MediaSlot`; history newest first)
 MediaFileVersion {version, file_name, size_mb, uploaded, by|null}
-ModelState    {body: male|female, versions: [ModelVersion], history: [version], last_version}
-               (history: published before the live one, oldest first; last_version: never given out again)
-ModelVersion  {version, status: current|draft|previous|rolled_back, placeholder, uploaded, by|null, size_mb|null,
-               file_name|null, mesh_names, mapping: {muscle_id: [mesh_name]}, noMesh: {muscle_id: {names, partial}}}
-ManifestView  {model, version, status, rows: [{mesh_name, structure_id|null, side|null, mapped_to|null, layer|null}]}
-VersionDiff   {added, removed, removedUnmapped, lost: [LostMuscle], needs: [LostMuscle]}
-LostMuscle    {id, names, state: needs|remapped|no_mesh, kept, partial}
-GlbUploadResult {ok, model, liveVersion, version|null, checks: {type, size, unique, compare} (ok|bad|na|info),
-               duplicates|null, manifest: {missing, unknown, duplicates}, diff: VersionDiff|null}
 Progress      {range: week|month|year, first_day, last_day, estimate, weeks: [WeekStats], consistency: Consistency,
                weight_trend: WeightTrend, strength: [StrengthSeries]|null, prs: [PersonalRecord]}
                (strength only with ?strength=true; prs = current records set within the range)

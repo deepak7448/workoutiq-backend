@@ -2,7 +2,7 @@
 here with its file and id instead of halfway through the load. Fields the server doesn't store are ignored."""
 
 from copy import copy
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
@@ -158,29 +158,6 @@ class MealPlanIn(Row):
     diet_type: str
     modifiers: list[str]
     meals: dict[Meal, list[MealItemIn]]
-
-
-class StructureIn(Row):
-    structure_id: Key
-    mesh_name: str = Field(max_length=120)
-    category: str | None
-    side: Literal["left", "right"] | None
-    layer: str | None
-
-
-class AnatomyModelIn(Row):
-    model_id: Key
-    display_name: str = Field(max_length=120)
-    body: Literal["male", "female"]
-    format: str
-    format_note: str | None
-    version: int = Field(ge=1)
-    # The manifest says "published"; the database calls the live version "current".
-    status: Literal["published"]
-    placeholder: bool
-    generated_at: datetime | None
-    generator: str | None
-    structures: list[StructureIn]
 
 
 class PriceIn(Row):

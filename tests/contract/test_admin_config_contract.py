@@ -56,14 +56,16 @@ SHAPES = [
     (DATA_TS, "Range", ("limits_ranges", "workout", "max_kg")),
 ]
 PHASE_10_GAPS = {"ConfigValues", "LimitRanges"}
+NO_GLB = pytest.mark.xfail(
+    strict=True,
+    reason="DRIFT (admin): the admin's Uploads type still has glb_max_mb, which the server dropped (D-22)",
+)
+DRIFTS = {name: [PHASE_10_GAP] for name in PHASE_10_GAPS} | {"Uploads": [NO_GLB]}
 
 
 @pytest.mark.parametrize(
     ("file", "name", "path"),
-    [
-        pytest.param(*shape, id=shape[1], marks=[PHASE_10_GAP] if shape[1] in PHASE_10_GAPS else [])
-        for shape in SHAPES
-    ],
+    [pytest.param(*shape, id=shape[1], marks=DRIFTS.get(shape[1], [])) for shape in SHAPES],
 )
 async def test_admin_config_types_match_the_server(
     api: Api, file: Path, name: str, path: tuple[str, ...]

@@ -18,11 +18,9 @@ ADMIN_IMAGE_MAX_MB = 5
 ADMIN_IMAGE_MIN_PX = 600
 VIDEO_MAX_MB = 100
 VIDEO_MAX_S = 60
-GLB_MAX_MB = 25
 # The declared type; the worker checks the bytes against it (services/file_checks.py).
 ImageType = Literal["image/jpeg", "image/png", "image/webp"]
 VideoType = Literal["video/mp4", "video/webm"]
-GlbType = Literal["model/gltf-binary"]
 UploadStatus = Literal["awaiting_upload", "pending", "ready", "rejected", "expired"]
 
 

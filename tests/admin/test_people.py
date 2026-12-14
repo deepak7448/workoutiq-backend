@@ -309,7 +309,7 @@ async def test_lookups_carry_the_upload_limits_and_staff_names(catalog_api: Api)
         "min_px": 600,
     }
     assert data["uploadLimits"]["video"]["max_seconds"] == 60
-    assert data["uploadLimits"]["glb"]["max_mb"] == 25
+    assert set(data["uploadLimits"]) == {"image", "video"}
     assert [person["name"] for person in data["people"].values()] == ["Riya"]
     assert data["workoutCategories"]
     assert data["groups"]

@@ -50,7 +50,6 @@ NEW_VALUES: list[tuple[str, Any]] = [
             "image_min_px": 800,
             "video_max_mb": 50,
             "video_max_s": 30,
-            "glb_max_mb": 20,
         },
     ),
     ("sandbox_purchase_accounts", ["7f6c8a5e-2a0e-4d55-9f1e-2c9f8b1d3e4a"]),

@@ -15,7 +15,7 @@ from app.repositories import admin_content as content
 from app.repositories import catalogue
 from app.schemas import admin as out
 from app.schemas.catalogue import Equipment, WorkoutCategory
-from app.schemas.uploads import GlbType, ImageType, VideoType
+from app.schemas.uploads import ImageType, VideoType
 from app.services.meta import MetaService
 from app.services.subscriptions import store_plans
 
@@ -30,7 +30,7 @@ FEATURED_SLOTS = [
     out.FeaturedSlotRef(id="nutrition_food", source="foods"),
 ]
 # Audit targets the admin labels itself (or that are people): no name from the server.
-UNNAMED_TARGETS = frozenset({"user", "report", "configuration", "anatomy"})
+UNNAMED_TARGETS = frozenset({"user", "report", "configuration"})
 
 
 def admin_today() -> date:
@@ -132,9 +132,6 @@ class AdminOverviewService:
                     extensions=[".mp4", ".webm"],
                     max_mb=uploads.video_max_mb,
                     max_seconds=uploads.video_max_s,
-                ),
-                glb=out.GlbLimit(
-                    types=list(get_args(GlbType)), extensions=[".glb"], max_mb=uploads.glb_max_mb
                 ),
             ),
             people={

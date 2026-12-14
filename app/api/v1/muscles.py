@@ -33,7 +33,7 @@ async def muscles(
     )
 
 
-@router.get("/muscles/{muscle_id}", response_model=out.MuscleDetail)
+@router.get("/muscles/{muscle_id}", response_model=out.Muscle)
 async def muscle(muscle_id: PathKey, request: Request, catalogue: CatalogueServiceDep) -> Response:
     return await catalog_response(request, catalogue, lambda lang: catalogue.muscle(muscle_id, lang))
 

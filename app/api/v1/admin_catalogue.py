@@ -92,7 +92,7 @@ async def list_muscles(content: AdminContentServiceDep, page: Page) -> Catalogue
 
 @router.get("/muscles/summary", dependencies=admin_access("muscles", "view"))
 async def muscle_summary(content: AdminContentServiceDep) -> dict[str, MuscleSummary]:
-    """Per muscle: the exercises mapping it and its meshes in the live male model."""
+    """Per muscle: how many exercises map it."""
     return await content.summary()
 
 

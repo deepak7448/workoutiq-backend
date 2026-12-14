@@ -13,7 +13,6 @@ from app.core.config import Settings
 from app.models.auth import User
 from app.models.catalogue import (
     AnatomicalMuscle,
-    AnatomyMesh,
     Equipment,
     Exercise,
     ExerciseMedia,
@@ -66,7 +65,6 @@ async def test_counts_equal_the_files(catalog_api: Api, seed_data: SeedData) -> 
         ExerciseMuscle: len(seed_data.exercise_muscles),
         WorkoutPlan: len(seed_data.programs),
         NutritionFood: len(seed_data.foods),
-        AnatomyMesh: sum(len(model.structures) for model in seed_data.anatomy_models),
         # Two pending slots per exercise: no invented media.
         ExerciseMedia: 2 * len(seed_data.exercises),
     }

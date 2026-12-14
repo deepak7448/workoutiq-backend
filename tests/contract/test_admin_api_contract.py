@@ -10,14 +10,17 @@ import pytest
 
 from app.core.config import Settings
 from app.main import create_app
-from app.schemas.admin_assets import GlbUploadResult, ManifestCheck
 from tests.contract.test_admin_config_contract import DATA_TS, TYPES_TS, ts_fields
 from tests.contract.test_docs_drift import API_MD, METHODS, section
 
 pytestmark = pytest.mark.contract
 
+
+def drift(owner: str, why: str) -> pytest.MarkDecorator:
+    return pytest.mark.xfail(strict=True, reason=f"DRIFT ({owner}): {why}")
+
+
 ADMIN_TS = DATA_TS.parent / "admin.ts"
-ANATOMY_TS = TYPES_TS.parents[1] / "domain" / "anatomy.ts"
 
 # (admin file, admin type, server schema)
 PAIRS = [
@@ -40,17 +43,13 @@ PAIRS = [
     (TYPES_TS, "MediaRow", "MediaRow"),
     (ADMIN_TS, "MediaSlot", "AdminMediaSlot"),
     (ADMIN_TS, "MediaFileVersion", "MediaFileVersion"),
-    (ADMIN_TS, "ModelState", "ModelState"),
-    (ADMIN_TS, "ModelVersion", "ModelVersion"),
-    (ADMIN_TS, "NoMeshDecision", "NoMeshDecision"),
-    (TYPES_TS, "ManifestView", "ManifestView"),
-    (ANATOMY_TS, "VersionDiff", "VersionDiff"),
-    (ANATOMY_TS, "LostMuscle", "LostMuscle"),
 ]
 # Admin type → (fields the admin drops, fields it adds). The server has no country or demo flag for a
-# person, and reports the stores' truth for subscribers (no prices).
+# person, reports the stores' truth for subscribers (no prices), and has no 3D meshes (DECISIONS D-22: the
+# admin reads them from its own bundled model).
 ADMIN_CHANGES = {
     "AdminUser": ({"country", "demo_user"}, set()),
+    "MuscleSummary": ({"meshes"}, set()),
     "Subscriber": (
         {"amount_inr", "example_price", "price_id", "started_on"},
         {"display_name", "product_key", "sandbox", "started_at"},
@@ -89,6 +88,12 @@ def test_admin_types_match_the_server(settings: Settings, file: Path, name: str,
 CONTENT_TS = TYPES_TS.parent.parent / "domain" / "content.ts"
 # Client-side only: read from storage, or a listener.
 NO_ROUTE = {"auth.session", "auth.subscribe"}
+
+
+def server_methods() -> set[str]:
+    """AdminApi methods that need a route: not client-side, and not the 3D model, which the admin now
+    ships itself (DECISIONS D-22; test_the_admin_api_has_no_3d_model_methods)."""
+    return {name for name in admin_api_methods() if not name.startswith("anatomy.")} - NO_ROUTE
 
 
 def without_comments(source: str) -> str:
@@ -145,10 +150,19 @@ def any_params(path: str) -> str:
 
 
 def test_api_md_lists_every_admin_api_method() -> None:
-    assert set(admin_api_methods()) - NO_ROUTE == set(documented_admin_routes())
+    assert server_methods() == set(documented_admin_routes())
 
 
-@pytest.mark.parametrize("method_name", sorted(set(admin_api_methods()) - NO_ROUTE))
+@drift(
+    "admin",
+    "DECISIONS D-22: the server has no 3D model; AdminApi still has anatomy.* (versions, GLB uploads, mesh "
+    "mapping). Drop them, or serve the bundled model locally outside AdminApi",
+)
+def test_the_admin_api_has_no_3d_model_methods() -> None:
+    assert {name for name in admin_api_methods() if name.startswith("anatomy.")} == set()
+
+
+@pytest.mark.parametrize("method_name", sorted(server_methods()))
 def test_every_admin_api_method_has_its_route(openapi: dict[str, Any], method_name: str) -> None:
     method, documented = documented_admin_routes()[method_name]
     paths = openapi["paths"]
@@ -188,10 +202,6 @@ def server_schema(openapi: dict[str, Any], name: str) -> dict[str, Any]:
 
 def nullable(prop: dict[str, Any]) -> bool:
     return any(option.get("type") == "null" for option in prop.get("anyOf", []))
-
-
-def drift(owner: str, why: str) -> pytest.MarkDecorator:
-    return pytest.mark.xfail(strict=True, reason=f"DRIFT ({owner}): {why}")
 
 
 NULLABLE_MARKS = {
@@ -290,13 +300,3 @@ def test_admin_inputs_match_the_server_bodies(
     server = set((schemas.get(schema) or schemas[f"{schema}-Input"])["properties"])
 
     assert set(ts_types(file, name)) == server
-
-
-def test_the_glb_upload_result_matches_the_admins() -> None:
-    """Inside an Upload's `result`, so not an OpenAPI component: compared by its JSON names. `file`,
-    `message`, `wrongType` and `tooBig` stay the admin's (it knows the file it sent; a wrong type or size
-    is the upload's `reason`)."""
-    server = {field.alias or name for name, field in GlbUploadResult.model_fields.items()}
-
-    assert server == ts_fields(TYPES_TS, "GlbUploadResult") - {"file", "message", "wrongType", "tooBig"}
-    assert set(ManifestCheck.model_fields) == ts_fields(ANATOMY_TS, "ManifestCheck")

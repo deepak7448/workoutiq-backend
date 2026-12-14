@@ -12,7 +12,6 @@ from pydantic import BaseModel, ValidationError
 from app.core.seed_files import read_seed_json
 from app.seed.report import SeedError
 from app.seed.schemas import (
-    AnatomyModelIn,
     DemoFile,
     EquipmentHindi,
     EquipmentIn,
@@ -51,7 +50,6 @@ class SeedData:
     programs: list[ProgramIn]
     foods: list[FoodIn]
     meal_plans: list[MealPlanIn]
-    anatomy_models: list[AnatomyModelIn]
     premium_prices: list[PriceIn]
     featured: list[FeaturedItemIn]
     demo: DemoFile
@@ -99,7 +97,6 @@ def read_seed(seed_dir: Path) -> SeedData:
         programs=rows("programs.json", load("programs.json")["programs"], ProgramIn),
         foods=rows("foods.json", foods_file["foods"], FoodIn),
         meal_plans=rows("foods.json meal_plans", foods_file["meal_plans"]["plans"], MealPlanIn),
-        anatomy_models=rows("anatomy_manifest.json", load("anatomy_manifest.json")["models"], AnatomyModelIn),
         premium_prices=rows(
             "subscription.json",
             [price for plan in subscription_plans for price in plan.get("prices", [])],
@@ -166,7 +163,6 @@ def check_references(data: SeedData) -> list[str]:
         *duplicates("programs.json routines", (r.id for p in data.programs for r in p.routines)),
         *duplicates("foods.json", (row.id for row in data.foods)),
         *duplicates("foods.json meal_plans", (row.id for row in data.meal_plans)),
-        *duplicates("anatomy_manifest.json", (row.model_id for row in data.anatomy_models)),
         *duplicates("subscription.json prices", (row.id for row in data.premium_prices)),
         *duplicates(
             "exercise_muscles.json", (f"{m.exercise_id}/{m.muscle_id}" for m in data.exercise_muscles)
@@ -207,18 +203,6 @@ def check_references(data: SeedData) -> list[str]:
                     problems.append(
                         f"foods.json meal_plans[{plan.id}]: {item.food_id} has no portion {item.portion_id!r}"
                     )
-    problems += duplicates("anatomy_manifest.json bodies", (model.body for model in data.anatomy_models))
-    for model in data.anatomy_models:
-        # Reserved for the admin's uploaded versions (services/anatomy_versions.py keep_draft).
-        if "_upload_v" in model.model_id:
-            problems.append(f"anatomy_manifest.json[{model.model_id}]: ids with '_upload_v' are the admin's")
-        problems += duplicates(
-            f"anatomy_manifest.json[{model.model_id}] mesh_name", (s.mesh_name for s in model.structures)
-        )
-        for structure in model.structures:
-            problems += unknown(
-                "anatomy_manifest.json", structure.mesh_name, "structure_id", structure.structure_id, muscles
-            )
     sources = {"home_program": programs, "explore_exercise": exercises, "nutrition_food": foods}
     for featured in data.featured:
         problems += unknown(

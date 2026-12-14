@@ -2,7 +2,7 @@
 # - private: photos, avatars, data exports, upload staging (ARCHITECTURE §11). Versioned so a mistaken delete
 #   can be undone, and old versions expire after 30 days, so a deletion is complete within 30 days (the
 #   privacy notice says so). Staging uploads and export zips go after 1 day whatever the app does.
-# - media: published catalogue media and 3D models, served through CloudFront only.
+# - media: published exercise media, served through CloudFront only (the 3D body ships in the apps, D-22).
 # - backups: the weekly pg_dump, kept 30 days.
 # - logs: the 1-year archive copy of the logs (observability.tf).
 
@@ -134,7 +134,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "logs" {
   }
 }
 
-# The admin uploads exercise media and 3D models from the browser with presigned PUTs; phones need no CORS.
+# The admin uploads exercise media from the browser with presigned PUTs; phones need no CORS.
 resource "aws_s3_bucket_cors_configuration" "private" {
   bucket = aws_s3_bucket.bucket["private"].id
   cors_rule {

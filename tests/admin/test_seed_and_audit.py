@@ -46,7 +46,7 @@ async def reload_seed(api: Api, seed_data: SeedData) -> None:
 async def test_the_seed_keeps_admin_edits_even_after_the_editor_is_purged(
     edited_catalog: Api, seed_data: SeedData
 ) -> None:
-    """The five tables protected since 0013, through `admin_edited_at`: purging the staff account blanks
+    """The four tables protected since 0013, through `admin_edited_at`: purging the staff account blanks
     `updated_by` (ON DELETE SET NULL) and must not reopen the rows to the seed."""
     api = edited_catalog
     editor = await staff(api, "content_editor")
@@ -80,12 +80,6 @@ async def test_the_seed_keeps_admin_edits_even_after_the_editor_is_purged(
         ),
     ]
     async with api.db() as db:
-        await db.execute(
-            text(
-                "UPDATE anatomy_models SET display_name = 'Edited', admin_edited_at = now()"
-                " WHERE key = (SELECT key FROM anatomy_models ORDER BY key LIMIT 1)"
-            )
-        )
         await db.execute(text("DELETE FROM users WHERE id = :id"), {"id": editor_id})
         await db.commit()
 
@@ -100,12 +94,11 @@ async def test_the_seed_keeps_admin_edits_even_after_the_editor_is_purged(
                     " (SELECT location FROM anatomical_muscles WHERE key = 'teres_major'),"
                     " (SELECT description FROM workout_plans WHERE key = 'full_body_3day'),"
                     " (SELECT source FROM nutrition_foods WHERE key = 'roti'),"
-                    " (SELECT display_name FROM anatomy_models ORDER BY key LIMIT 1),"
                     " (SELECT count(*) FROM nutrition_foods WHERE key = 'roti' AND updated_by IS NULL)"
                 )
             )
         ).one()
-    assert tuple(kept) == ("Chest (edited)", "Edited", "Edited", "Edited", "Edited", 1)
+    assert tuple(kept) == ("Chest (edited)", "Edited", "Edited", "Edited", 1)
 
 
 ROUTINE_ROW = text(
@@ -302,20 +295,12 @@ async def audit_rows(api: Api) -> int:
         return (await db.execute(select(func.count()).select_from(AuditLog))).scalar_one()
 
 
-# Written by parts 3-4 (uploads, 3D versions), each checked by its own tests (tests/admin/test_media.py,
-# test_anatomy.py); a kept upload's audit row is written by the worker, not the route.
+# Written by part 3 (media uploads), checked by its own tests (tests/admin/test_media.py); a kept upload's
+# audit row is written by the worker, not the route.
 ASSET_ROUTES = {
     ("POST", "/api/v1/admin/media/{exercise_id}/{kind}/uploads"),
     ("POST", "/api/v1/admin/media/uploads/{upload_id}/complete"),
     ("DELETE", "/api/v1/admin/media/{exercise_id}/{kind}"),
-    ("POST", "/api/v1/admin/anatomy/{body}/uploads"),
-    ("POST", "/api/v1/admin/anatomy/uploads/{upload_id}/complete"),
-    ("PUT", "/api/v1/admin/anatomy/{body}/versions/{version}/mesh-mapping"),
-    ("POST", "/api/v1/admin/anatomy/{body}/versions/{version}/accept-loss"),
-    ("POST", "/api/v1/admin/anatomy/{body}/versions/{version}/publish"),
-    ("POST", "/api/v1/admin/anatomy/{body}/rollback"),
-    ("DELETE", "/api/v1/admin/anatomy/{body}/versions/{version}"),
-    ("POST", "/api/v1/admin/anatomy/{body}/versions/{version}/diff"),  # a read with a body: no row
 }
 
 

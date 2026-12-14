@@ -53,14 +53,11 @@ DOCUMENTED_OBJECTS = {
     "Range": "\nRange ",
     "ConfigUpdate": "\nConfigUpdate ",
     "Muscle": "\nMuscle ",
-    "MuscleDetail": "\nMuscleDetail ",
     "MuscleGroup": "\nMuscleGroup ",
     "Equipment": "\nEquipment ",
     "WorkoutCategory": "\nWorkoutCategory ",
     "ExerciseCard": "\nExerciseCard ",
     "Exercise": "\nExercise ",
-    "AnatomyModel": "\nAnatomyModel ",
-    "AnatomyStructure": "/structures` | → 200 `[",
     "ProgramCard": "\nProgramCard ",
     "Program": "\nProgram ",
     "ScheduleDay": "schedule = [",
@@ -71,6 +68,9 @@ DOCUMENTED_OBJECTS = {
     "MealPlan": "\nMealPlan ",
     "MealItem": "dinner: [",
     "CatalogMeta": "| `/v1/meta/catalog` | → 200 `",
+    "CatalogSnapshot": "\nCatalogSnapshot ",
+    "CatalogExercise": "\nCatalogExercise ",
+    "CatalogMapping": "\nCatalogMapping ",
     "Workout": "\nWorkout ",
     "WorkoutExercise": "duration_s, notes,\n               exercises: [",
     "Set": "\nSet ",
@@ -189,7 +189,7 @@ def documented_fields(marker: str) -> dict[str, str]:
     start = API_MD.index(marker) + len(marker)
     brace = API_MD.index("{", start)
     fields = {}
-    base = re.match(r"\s*(\w+) \+", API_MD[start:brace])  # `MuscleDetail  Muscle + {…}`
+    base = re.match(r"\s*(\w+) \+", API_MD[start:brace])  # `DailySummary  ActivityTotals + {…}`
     if base:
         fields = documented_fields(DOCUMENTED_OBJECTS[base.group(1)])
     for part in top_level(API_MD[brace:]).split(","):

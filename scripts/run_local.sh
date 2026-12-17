@@ -11,10 +11,8 @@ for port in 8010 9000; do
   fi
 done
 
-# The local placeholder settings; .env still gives the database and the rest.
-set -a
-eval "$(grep -E '^(S3_[A-Z_]+|CACHE_REDIS_URL)=' .env.example)"
-set +a
+# The app reads .env itself; MinIO needs its user and password from there.
+eval "$(grep -E '^S3_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)=' .env)"
 
 stop() {
   trap - EXIT INT TERM HUP

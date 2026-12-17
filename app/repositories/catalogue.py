@@ -339,7 +339,8 @@ async def foods(
     if filters.q:
         found, rank = text_search(filters.q, NutritionFood.display_name, NutritionFood.hindi_name)
         query = query.where(found)
-        order.insert(0, rank.desc())
+        # "paneer" is a whole word of "Palak paneer" too: the closest whole name goes first.
+        order[:0] = [rank.desc(), func.similarity(filters.q, NutritionFood.display_name).desc()]
     return await page(session, query.order_by(*order), request)
 
 

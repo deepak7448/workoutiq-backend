@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.clients.email import ConsoleEmail
-from app.core.config import Settings
+from app.core.config import BACKEND_DIR, Settings
 
 REAL_LOOKING_KEYS = '[{"kid":"k1","secret":"fake-test-secret-that-is-long-enough-0123456789"}]'
 REAL_LOOKING_SECRET = "fake-test-pepper-that-is-long-enough-0123456789"
@@ -516,3 +516,7 @@ def test_the_api_domain_is_fine_online(env: pytest.MonkeyPatch) -> None:
     smtp(env).setenv("ENV", "prod")
 
     assert load().allowed_hosts == ["api.example.com"]
+
+
+def test_the_env_file_is_found_from_any_folder() -> None:
+    assert Settings.model_config["env_file"] == BACKEND_DIR / ".env"

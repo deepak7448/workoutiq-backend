@@ -27,6 +27,7 @@ from tests.fakes import (
     MemoryStorage,
     RecordingAI,
 )
+from tests.settings import SuiteSettings
 
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 # Empties every table of phase 1 but leaves the catalogue: users are deleted row by row (their rows cascade,
@@ -62,19 +63,17 @@ ClientFactory = Callable[[Settings], AbstractAsyncContextManager[AsyncClient]]
 @pytest.fixture(scope="session")
 def settings() -> Settings:
     """App settings pointed at the test database and Redis DB, never the dev ones."""
-    base = get_settings()
-    if not base.test_database_url or not base.test_redis_url or not base.test_cache_redis_url:
-        pytest.fail("Set TEST_DATABASE_URL, TEST_REDIS_URL and TEST_CACHE_REDIS_URL (see .env.example)")
-    return base.model_copy(
+    suite = SuiteSettings()
+    return get_settings().model_copy(
         update={
             "env": "test",
-            "database_url": base.test_database_url,
-            "redis_url": base.test_redis_url,
-            "cache_redis_url": base.test_cache_redis_url,
+            "database_url": suite.database_url,
+            "redis_url": suite.redis_url,
+            "cache_redis_url": suite.cache_redis_url,
             # Tests use MemoryStorage, but the app still builds its S3 client at startup. Without keys,
             # botocore looks for credentials on the network (the cloud metadata service: about 2 s per app
             # start, and a network call); a local endpoint and test keys keep it offline.
-            "s3_endpoint_url": base.test_s3_endpoint_url or "http://127.0.0.1:9",
+            "s3_endpoint_url": suite.s3_endpoint_url or "http://127.0.0.1:9",
             "s3_access_key_id": "test-only-key",
             "s3_secret_access_key": SecretStr("test-only-secret"),
             # The coach uses FakeAI: a key in .env must never make a test call the provider.

@@ -27,10 +27,13 @@ def is_placeholder(value: str) -> bool:
 
 
 class Settings(BaseSettings):
-    """All configuration comes from env vars (or a local `.env`); there are no secrets in code."""
+    """All configuration comes from `workoutiq-backend/.env`, or from env vars, which win (staging and prod
+    have no `.env`). There are no secrets in code."""
 
     # hide_input_in_errors: a startup error would otherwise print every setting, keys included.
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore", hide_input_in_errors=True)
+    model_config = SettingsConfigDict(
+        env_file=BACKEND_DIR / ".env", env_file_encoding="utf-8", extra="ignore", hide_input_in_errors=True
+    )
 
     # No default: a server must say where it runs, so a forgotten ENV can't fall back to dev rules.
     env: Literal["dev", "test", "staging", "prod"]
@@ -110,13 +113,6 @@ class Settings(BaseSettings):
     # The video encoder's own container (no network, no secrets; ARCHITECTURE §11a step 8). Unset = ffmpeg
     # runs inside the video worker (dev, test); staging and prod refuse that.
     video_encoder_url: str | None = None
-
-    # Only the test suite reads these.
-    test_database_url: str | None = None
-    test_redis_url: str | None = None
-    test_cache_redis_url: str | None = None
-    # A local MinIO for the one test that runs the photo flow against real S3 (skipped when unset).
-    test_s3_endpoint_url: str | None = None
 
     @model_validator(mode="after")
     def check_jwt_kids_unique(self) -> Self:

@@ -25,6 +25,7 @@ Then:
 ```bash
 uv sync                 # .venv from uv.lock
 cp .env.example .env    # local placeholders only; .env is never shared
+                        # app/core/config.py reads this one file, from any folder; env vars win
 make migrate            # alembic upgrade head
 make check              # ruff + mypy + pytest (tests use workoutiq_test and Redis DB 2)
 make dev                # http://localhost:8000/readyz (API docs at /docs)

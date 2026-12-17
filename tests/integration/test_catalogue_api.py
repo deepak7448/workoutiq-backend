@@ -210,7 +210,7 @@ async def test_muscles_of_an_archived_group_are_hidden_like_the_group(
         listed = await get(catalog_api, "/api/v1/muscles", limit=500)
         detail = await catalog_api.client.get("/api/v1/muscles/biceps_long_head")
         exercises = await get(catalog_api, "/api/v1/exercises", limit=500)
-        curl = await get(catalog_api, "/api/v1/exercises/barbell_curl")
+        curl = await get(catalog_api, "/api/v1/exercises/concentration_curl")
         chest_work = await get(catalog_api, "/api/v1/muscles/pectoralis_major_sternal/exercises", limit=500)
         by_hidden_muscle = await ids(catalog_api, "/api/v1/exercises", muscle="biceps_long_head")
         by_hidden_group = await ids(catalog_api, "/api/v1/exercises", group="arms")
@@ -505,11 +505,13 @@ async def test_a_premium_body_is_never_shared_cached(
 
 async def test_food_search_and_filters(catalog_api: Api, seed_data: SeedData) -> None:
     vegan = await ids(catalog_api, "/api/v1/nutrition/foods", diet="vegan")
-    found = await ids(catalog_api, "/api/v1/nutrition/foods", q="panir")
+    found = await ids(catalog_api, "/api/v1/nutrition/foods", q="paneer")
+    misspelt = await ids(catalog_api, "/api/v1/nutrition/foods", q="panir")
     paneer = await get(catalog_api, "/api/v1/nutrition/foods/paneer")
 
     assert set(vegan) == {food.id for food in seed_data.foods if "vegan" in food.diet_tags}
-    assert found[0] == "paneer"
+    assert found[:2] == ["paneer", "palak_paneer"]
+    assert "paneer" in misspelt[:2]  # "nariyal pani" (coconut water) is as close to this misspelling
     assert paneer["estimate"] is True
     assert paneer["per_100g"]["kcal"] == 325
     assert [portion["id"] for portion in paneer["portions"]] == ["cube", "katori", "g"]

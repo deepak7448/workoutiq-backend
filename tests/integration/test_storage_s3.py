@@ -20,6 +20,7 @@ from scripts.create_bucket import prepare_bucket
 from tests.conftest import Api
 from tests.helpers import signed_in
 from tests.integration.test_uploads import photo_request, run_check
+from tests.settings import SuiteSettings
 
 pytestmark = pytest.mark.integration
 
@@ -30,9 +31,10 @@ GPS_IFD = 0x8825
 @pytest.fixture
 async def minio() -> AsyncIterator[S3Storage]:
     settings = get_settings()  # the MinIO keys from the environment, not the test fixture's offline ones
-    if not settings.test_s3_endpoint_url:
+    endpoint_url = SuiteSettings().s3_endpoint_url
+    if not endpoint_url:
         pytest.skip("TEST_S3_ENDPOINT_URL is unset (run `make minio`)")
-    async with s3_storage(settings, settings.test_s3_endpoint_url) as storage:
+    async with s3_storage(settings, endpoint_url) as storage:
         await prepare_bucket(storage)
         yield storage
 

@@ -15,7 +15,7 @@ from sqlalchemy.orm import InstrumentedAttribute
 
 from app.core.pagination import KeysetPage, KeysetParams
 from app.models.auth import Profile, UserGoals
-from app.models.catalogue import AnatomicalMuscle, ExerciseMuscle, MuscleGroup
+from app.models.catalogue import STRENGTH_TYPES, AnatomicalMuscle, Exercise, ExerciseMuscle, MuscleGroup
 from app.models.coach import CoachConversation, CoachMessage, CoachSpendMonthly, CoachUsageDaily
 from app.models.programs import WorkoutPlan
 from app.models.workouts import UserWorkout, WorkoutExercise, WorkoutSet
@@ -46,18 +46,20 @@ async def profile_facts(session: AsyncSession, user_id: uuid.UUID) -> dict[str, 
 async def workouts_per_group(
     session: AsyncSession, user_id: uuid.UUID, since: datetime
 ) -> Sequence[Row[str, int]]:
-    """(muscle group, workouts) for workouts started since `since` with a done set of an exercise whose main
-    muscle is in that group, in catalogue order."""
+    """(muscle group, workouts) for workouts started since `since` with a done set of a strength
+    exercise whose main muscle is in that group, in catalogue order."""
     trained = (
         select(UserWorkout.id.label("workout_id"), MuscleGroup.key.label("group"))
         .join(WorkoutExercise, WorkoutExercise.user_workout_id == UserWorkout.id)
-        .join(ExerciseMuscle, ExerciseMuscle.exercise_id == WorkoutExercise.exercise_id)
+        .join(Exercise, Exercise.id == WorkoutExercise.exercise_id)
+        .join(ExerciseMuscle, ExerciseMuscle.exercise_id == Exercise.id)
         .join(AnatomicalMuscle, AnatomicalMuscle.id == ExerciseMuscle.muscle_id)
         .join(MuscleGroup, MuscleGroup.id == AnatomicalMuscle.group_id)
         .where(
             UserWorkout.user_id == user_id,
             UserWorkout.started_at >= since,
             ExerciseMuscle.role == "primary",
+            Exercise.exercise_type.in_(STRENGTH_TYPES),
             select(WorkoutSet.id)
             .where(WorkoutSet.workout_exercise_id == WorkoutExercise.id, WorkoutSet.done)
             .exists(),

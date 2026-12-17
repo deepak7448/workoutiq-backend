@@ -2,6 +2,7 @@
 (person, platform, record id), the duplicate choice and overlap as the phone sent them, the C5 deletion scope,
 and never another person's."""
 
+import asyncio
 import uuid
 from typing import Any
 
@@ -9,6 +10,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.models.imports import HeartRateSummary, ImportedWorkout
+from app.repositories import imports
 from tests.conftest import Api
 from tests.helpers import (
     error_code,
@@ -19,6 +21,7 @@ from tests.helpers import (
     put_workout,
     save_heart_rate_to_account,
     signed_in,
+    wait_until_blocked_on,
     workout_body,
 )
 
@@ -174,6 +177,164 @@ async def test_c5_removes_the_imports_and_the_heart_rate_merged_from_them(catalo
     assert all(row["source"] == "app" for row in await history(catalog_api, headers))
 
 
+async def delete_import(
+    api: Api, headers: dict[str, str], record_id: str, platform: str = "health_connect"
+) -> int:
+    path = f"/api/v1/imported-workouts/{platform}/{record_id}"
+    return (await api.client.delete(path, headers=headers)).status_code
+
+
+async def test_c10_removes_one_import_and_the_heart_rate_that_came_from_it(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    await save_heart_rate_to_account(catalog_api.client, headers)
+    merged_into, untouched = workout_body(), workout_body(client_uuid=str(uuid.uuid4()))
+    for workout in (merged_into, untouched):
+        await put_workout(catalog_api.client, headers, workout)
+        await put_heart_rate(catalog_api.client, headers, "workout", workout["client_uuid"])
+    merges = {
+        "rec-1": import_body(
+            duplicate_choice="merge", overlaps_workout_client_uuid=merged_into["client_uuid"]
+        ),
+        # Kept apart from the workout it overlaps, so that workout's heart rate isn't from the import.
+        "rec-2": import_body(
+            duplicate_choice="keep_both", overlaps_workout_client_uuid=untouched["client_uuid"]
+        ),
+    }
+    for platform in ("health_connect", "healthkit"):
+        await put_import(catalog_api.client, headers, "rec-1", platform=platform)
+        await put_heart_rate(catalog_api.client, headers, "imported", f"{platform}:rec-1")
+    for record_id, body in merges.items():
+        await put_import(catalog_api.client, headers, record_id, body)
+
+    statuses = [await delete_import(catalog_api, headers, "rec-1") for _ in range(2)]
+
+    assert statuses == [204, 204]
+    left = {(row["source_platform"], row["source_record_id"]) for row in await listed(catalog_api, headers)}
+    assert left == {("healthkit", "rec-1"), ("health_connect", "rec-2")}
+    summaries = (await catalog_api.client.get("/api/v1/me/heart-rate", headers=headers)).json()["items"]
+    assert {row["ref"] for row in summaries} == {"healthkit:rec-1", untouched["client_uuid"]}
+    assert await delete_import(catalog_api, headers, "rec-2") == 204
+    summaries = (await catalog_api.client.get("/api/v1/me/heart-rate", headers=headers)).json()["items"]
+    assert {row["ref"] for row in summaries} == {"healthkit:rec-1", untouched["client_uuid"]}
+
+
+async def workout_with_heart_rate(api: Api, headers: dict[str, str]) -> str:
+    await save_heart_rate_to_account(api.client, headers)
+    workout = workout_body()
+    await put_workout(api.client, headers, workout)
+    await put_heart_rate(api.client, headers, "workout", workout["client_uuid"])
+    client_uuid: str = workout["client_uuid"]
+    return client_uuid
+
+
+async def test_c10_keeps_the_heart_rate_while_another_import_is_merged_into_the_workout(
+    catalog_api: Api,
+) -> None:
+    headers = await signed_in(catalog_api)
+    client_uuid = await workout_with_heart_rate(catalog_api, headers)
+    merged = import_body(duplicate_choice="merge", overlaps_workout_client_uuid=client_uuid)
+    for record_id in ("first", "second"):
+        await put_import(catalog_api.client, headers, record_id, merged)
+    # Says `merge` but names no workout: it holds nothing back.
+    await put_import(catalog_api.client, headers, "nowhere", import_body(duplicate_choice="merge"))
+
+    await delete_import(catalog_api, headers, "first")
+    after_first = await count(catalog_api, HeartRateSummary)
+    await delete_import(catalog_api, headers, "second")
+
+    assert after_first == 1
+    assert await count(catalog_api, HeartRateSummary) == 0
+
+
+async def test_c10_deletes_heart_rate_whose_import_never_arrived(api: Api) -> None:
+    headers = await signed_in(api)
+    await save_heart_rate_to_account(api.client, headers)
+    await put_heart_rate(api.client, headers, "imported", "health_connect:rec-1")
+
+    assert await delete_import(api, headers, "rec-1") == 204
+    assert await count(api, HeartRateSummary) == 0
+
+
+async def test_c9_and_c10_take_an_encoded_colon(api: Api) -> None:
+    headers = await signed_in(api)
+    sent = await put_import(api.client, headers, "a%3Ab")
+
+    assert sent.json()["source_record_id"] == "a:b"
+    assert await delete_import(api, headers, "a%3Ab") == 204
+    assert await listed(api, headers) == []
+
+
+@pytest.mark.parametrize("path", ["/imported-workouts/health_connect/rec-1", "/me/imported-workouts"])
+async def test_a_merge_saved_during_the_deletion_loses_its_heart_rate_too(
+    catalog_api: Api, path: str
+) -> None:
+    """C9's `merge` is written but not committed when the deletion (C10, C5) starts."""
+    headers = await signed_in(catalog_api)
+    client_uuid = await workout_with_heart_rate(catalog_api, headers)
+    await put_import(catalog_api.client, headers, "rec-1")
+    async with catalog_api.db() as session:
+        row = await session.scalar(select(ImportedWorkout))
+        assert row
+        row.duplicate_choice, row.overlaps_workout_client_uuid = "merge", uuid.UUID(client_uuid)
+        await session.flush()
+        deletion = asyncio.create_task(catalog_api.client.delete(f"/api/v1{path}", headers=headers))
+        await wait_until_blocked_on(catalog_api, "imported_workouts")
+        await session.commit()
+
+    assert (await deletion).status_code == 204
+    assert await count(catalog_api, ImportedWorkout) == 0
+    assert await count(catalog_api, HeartRateSummary) == 0
+
+
+async def test_two_deletions_at_once_leave_no_merged_heart_rate(catalog_api: Api) -> None:
+    """Each would otherwise still see the other's import as merged and leave the summary behind."""
+    headers = await signed_in(catalog_api)
+    client_uuid = await workout_with_heart_rate(catalog_api, headers)
+    merged = import_body(duplicate_choice="merge", overlaps_workout_client_uuid=client_uuid)
+    for record_id in ("first", "second"):
+        await put_import(catalog_api.client, headers, record_id, merged)
+    async with catalog_api.db() as session:
+        user_id = await session.scalar(select(ImportedWorkout.user_id).limit(1))
+        assert user_id
+        await imports.delete_one(session, user_id, "health_connect", "first", "health_connect:first")
+        second = asyncio.create_task(delete_import(catalog_api, headers, "second"))
+        await wait_until_blocked_on(catalog_api, "advisory")
+        await session.commit()
+
+    assert await second == 204
+    assert await count(catalog_api, HeartRateSummary) == 0
+
+
+async def test_an_import_deleted_by_c10_can_be_sent_again(api: Api) -> None:
+    headers = await signed_in(api)
+    await put_import(api.client, headers, "rec-1")
+    await delete_import(api, headers, "rec-1")
+
+    assert (await put_import(api.client, headers, "rec-1")).status_code == 201
+
+
+async def test_c10_never_touches_another_persons_rows(catalog_api: Api) -> None:
+    """Ravi has an import with the same record id, which he says was merged into Asha's workout."""
+    asha = await signed_in(catalog_api)
+    ravi = await signed_in(catalog_api, "ravi@example.com")
+    await save_heart_rate_to_account(catalog_api.client, asha)
+    workout = workout_body()
+    await put_workout(catalog_api.client, asha, workout)
+    await put_heart_rate(catalog_api.client, asha, "workout", workout["client_uuid"])
+    await put_import(catalog_api.client, asha, "rec-1")
+    await put_heart_rate(catalog_api.client, asha, "imported", "health_connect:rec-1")
+
+    before_his = await delete_import(catalog_api, ravi, "rec-1")
+    claim = import_body(duplicate_choice="merge", overlaps_workout_client_uuid=workout["client_uuid"])
+    await put_import(catalog_api.client, ravi, "rec-1", claim)
+    his = await delete_import(catalog_api, ravi, "rec-1")
+
+    assert (before_his, his) == (204, 204)
+    assert [row["source_record_id"] for row in await listed(catalog_api, asha)] == ["rec-1"]
+    assert await count(catalog_api, HeartRateSummary) == 2
+    assert await listed(catalog_api, ravi) == []
+
+
 async def test_another_persons_merge_never_reaches_your_workout(catalog_api: Api) -> None:
     """Ravi claims his import was merged into Asha's workout: his C5 must leave her heart rate alone."""
     asha = await signed_in(catalog_api, "asha@example.com")
@@ -323,10 +484,15 @@ async def test_a_bad_platform_or_record_id_is_422(
 ) -> None:
     headers = await signed_in(api)
 
-    response = await put_import(api.client, headers, record_id, platform=platform)
+    path = f"/api/v1/imported-workouts/{platform}/{record_id}"
+    responses = [
+        await put_import(api.client, headers, record_id, platform=platform),
+        await api.client.delete(path, headers=headers),
+    ]
 
-    assert response.status_code == 422
-    assert list(response.json()["error"]["fields"]) == [field]
+    for response in responses:
+        assert response.status_code == 422
+        assert list(response.json()["error"]["fields"]) == [field]
 
 
 async def test_a_body_over_1_mb_is_413(api: Api) -> None:

@@ -12,6 +12,7 @@ from sqlalchemy import (
     Column,
     ForeignKey,
     Index,
+    Integer,
     LargeBinary,
     Numeric,
     SmallInteger,
@@ -42,10 +43,20 @@ def trigram_index(name: str, column: str) -> Index:
 
 class MuscleGroup(UuidPk, Timestamps, CatalogueKey, Translated, Base):
     __tablename__ = "muscle_groups"
-    __table_args__ = (key_check(), max_length("display_name", 60), max_length("group_word", 40))
+    __table_args__ = (
+        key_check(),
+        max_length("display_name", 60),
+        max_length("group_word", 40),
+        max_length("icon", 300),
+        max_length("icon_label", 80),
+    )
 
     display_name: Mapped[str] = mapped_column(Text, unique=True)
     group_word: Mapped[str] = mapped_column(Text)
+    # What the group's glyph shows, described for whoever draws it, and its screen-reader label. NULL on a
+    # group made in the admin.
+    icon: Mapped[str | None] = mapped_column(Text)
+    icon_label: Mapped[str | None] = mapped_column(Text)
     sort_order: Mapped[int] = mapped_column(SmallInteger)
     # Made in the admin; only these can be deleted, and only when empty.
     custom: Mapped[bool] = mapped_column(server_default="false")
@@ -54,6 +65,13 @@ class MuscleGroup(UuidPk, Timestamps, CatalogueKey, Translated, Base):
     # Set by every admin edit; NULL = an untouched seed row, which the seed may update (DATA_MODEL §17).
     admin_edited_at: Mapped[datetime | None]
     archived_at: Mapped[datetime | None]
+
+
+class SeedPosition:
+    """The row's place in its seed file, which the apps show (DECISIONS D-22); rows made in the admin go last.
+    The seed and the admin always set it; the default is only a safety net."""
+
+    position: Mapped[int] = mapped_column(Integer, server_default="0")
 
 
 muscle_related = Table(
@@ -67,7 +85,7 @@ muscle_related = Table(
 )
 
 
-class AnatomicalMuscle(UuidPk, Timestamps, CatalogueKey, Translated, Base):
+class AnatomicalMuscle(UuidPk, Timestamps, CatalogueKey, Translated, SeedPosition, Base):
     """Never deleted. `key` is the spec §6 id and the base name of the apps' 3D meshes."""
 
     __tablename__ = "anatomical_muscles"
@@ -107,14 +125,14 @@ class AnatomicalMuscle(UuidPk, Timestamps, CatalogueKey, Translated, Base):
     )
 
 
-class Equipment(UuidPk, Timestamps, CatalogueKey, Translated, Base):
+class Equipment(UuidPk, Timestamps, CatalogueKey, Translated, SeedPosition, Base):
     __tablename__ = "equipment"
     __table_args__ = (key_check(), max_length("display_name", 60))
 
     display_name: Mapped[str] = mapped_column(Text)
 
 
-class WorkoutCategory(UuidPk, Timestamps, CatalogueKey, Translated, Base):
+class WorkoutCategory(UuidPk, Timestamps, CatalogueKey, Translated, SeedPosition, Base):
     __tablename__ = "workout_categories"
     __table_args__ = (
         key_check(),
@@ -140,7 +158,11 @@ exercise_equipment = Table(
 )
 
 
-class Exercise(UuidPk, Timestamps, CatalogueKey, Translated, Base):
+# The exercise types that count as strength training: volume, records, recovery and the coach's facts.
+STRENGTH_TYPES = ("compound", "isolation")
+
+
+class Exercise(UuidPk, Timestamps, CatalogueKey, Translated, SeedPosition, Base):
     __tablename__ = "exercises"
     __table_args__ = (
         key_check(),
@@ -153,7 +175,7 @@ class Exercise(UuidPk, Timestamps, CatalogueKey, Translated, Base):
         max_length("recommended_reps", 40),
         max_length("recommended_rest", 40),
         one_of("difficulty", "beginner", "intermediate", "advanced"),
-        one_of("exercise_type", "compound", "isolation"),
+        one_of("exercise_type", *STRENGTH_TYPES, "stretching", "cardio"),
         one_of("equipment_match", "all", "any"),
         one_of("status", "draft", "published"),
         Index("ix_exercises_status_category", "status", "category"),
@@ -186,11 +208,13 @@ class Exercise(UuidPk, Timestamps, CatalogueKey, Translated, Base):
     equipment: Mapped[list[Equipment]] = relationship(
         secondary=exercise_equipment, order_by=lambda: exercise_equipment.c.position, lazy="raise"
     )
-    muscles: Mapped[list["ExerciseMuscle"]] = relationship(lazy="raise")
+    muscles: Mapped[list["ExerciseMuscle"]] = relationship(
+        order_by=lambda: ExerciseMuscle.position, lazy="raise"
+    )
     media: Mapped[list["ExerciseMedia"]] = relationship(lazy="raise")
 
 
-class ExerciseMuscle(Base):
+class ExerciseMuscle(SeedPosition, Base):
     __tablename__ = "exercise_muscles"
     __table_args__ = (
         one_of("role", "primary", "secondary"),
@@ -264,10 +288,13 @@ class MediaUpload(UuidPk, Timestamps, Base):
     __table_args__ = (
         one_of("purpose", "exercise_image", "exercise_video", "progress_photo", "profile_photo"),
         one_of("status", "awaiting_upload", "pending", "ready", "rejected", "expired"),
+        UniqueConstraint("user_id", "client_uuid"),
         Index("ix_media_uploads_expires_at", "expires_at"),  # the retention sweep (any status)
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # The phone's id of a progress photo; null for the others.
+    client_uuid: Mapped[uuid.UUID | None]
     purpose: Mapped[str] = mapped_column(Text)
     target_ref: Mapped[dict[str, Any]] = mapped_column(JSONB)
     declared_type: Mapped[str] = mapped_column(Text)

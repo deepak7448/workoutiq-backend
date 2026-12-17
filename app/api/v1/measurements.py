@@ -14,7 +14,6 @@ from app.api.deps import (
     UploadsServiceDep,
     current_user,
     personal_reads,
-    photo_limit,
     sync_limit,
 )
 from app.api.idempotency import remember_key, stored_status
@@ -76,12 +75,20 @@ async def delete_measurement(
     await measurements.delete(caller.user.id, measured_on)
 
 
-@router.post("/progress-photos/uploads", status_code=201, dependencies=[photo_limit])
+@router.post(
+    "/progress-photos/uploads",
+    status_code=201,
+    responses={200: {"model": Upload, "description": "Started before: its status now, or a fresh link"}},
+    dependencies=[sync_limit],
+)
 async def start_photo_upload(
-    body: PhotoUploadRequest, caller: CurrentUser, uploads: UploadsServiceDep
+    body: PhotoUploadRequest, caller: CurrentUser, uploads: UploadsServiceDep, response: Response
 ) -> Upload:
-    """PUT the file to `upload_url` with `upload_headers`, then `POST /v1/uploads/{id}/complete`."""
-    return await uploads.start(caller.user.id, "progress_photo", body)
+    """PUT the file to `upload_url` with `upload_headers`, then `POST /v1/uploads/{id}/complete`. Safe to
+    repeat with the same `client_uuid`: `ready` when the photo is kept, `pending` while it is checked."""
+    upload, is_new = await uploads.start_photo(caller.user.id, body)
+    response.status_code = 201 if is_new else 200
+    return upload
 
 
 @router.get("/progress-photos", dependencies=[personal_reads])
@@ -92,10 +99,11 @@ async def list_photos(
     return await uploads.photos(caller.user.id, page)
 
 
-@router.delete("/progress-photos/{photo_id}", status_code=204, dependencies=[sync_limit])
-async def delete_photo(photo_id: uuid.UUID, caller: CurrentUser, uploads: UploadsServiceDep) -> None:
-    """Deletes the stored files too."""
-    await uploads.delete_photo(caller.user.id, photo_id)
+@router.delete("/progress-photos/{client_uuid}", status_code=204, dependencies=[sync_limit])
+async def delete_photo(client_uuid: uuid.UUID, caller: CurrentUser, uploads: UploadsServiceDep) -> None:
+    """By the phone's id. Deletes the stored files too, and stops an upload still running. 204 also when there
+    is nothing."""
+    await uploads.delete_photo(caller.user.id, client_uuid)
 
 
 @router.post("/uploads/{upload_id}/complete", status_code=202, dependencies=[sync_limit])

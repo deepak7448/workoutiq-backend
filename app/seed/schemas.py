@@ -8,6 +8,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
 
+from app.schemas.catalogue import ExerciseType
+
 Key = Annotated[str, Field(pattern=r"^[a-z0-9_]+$")]
 Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 Meal = Literal["breakfast", "lunch", "snack", "dinner"]
@@ -22,6 +24,8 @@ class MuscleGroupIn(Row):
     display_name: str = Field(max_length=60)
     group_word: str = Field(max_length=40)
     order: int
+    icon: str = Field(max_length=300)
+    icon_label: str = Field(max_length=80)
 
 
 class MuscleIn(Row):
@@ -58,7 +62,7 @@ class ExerciseIn(Row):
     category: str
     description: str = Field(max_length=600)
     difficulty: Literal["beginner", "intermediate", "advanced"]
-    exercise_type: Literal["compound", "isolation"]
+    exercise_type: ExerciseType
     equipment_ids: list[Key]
     equipment_match: Literal["all", "any"]
     unlisted_equipment: str | None = Field(max_length=120)

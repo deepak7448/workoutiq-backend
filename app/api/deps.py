@@ -335,8 +335,6 @@ def admin_access(area: str, action: str) -> list[Any]:
 
 # ARCHITECTURE §9: other reads, 300 / min per user.
 personal_reads = Depends(rate_limit("reads", 300, 60))
-# Photo uploads started (avatar and progress photos): 20 / hour per user, a bound on storage work.
-photo_limit = Depends(rate_limit("photos", 20, 3600))
 # Purchase checks: 30 / hour per user, a bound on calls to the stores' APIs. Verify counts one; restore counts
 # one per purchase it sends (count_purchase_checks).
 PURCHASE_CHECKS_PER_HOUR = 30

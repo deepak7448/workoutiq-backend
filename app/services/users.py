@@ -11,7 +11,7 @@ from app.core.messages import ErrorCode, FieldError
 from app.core.permissions import Role, StaffRole
 from app.core.security import hash_password
 from app.models.auth import User
-from app.repositories import activity, catalogue, heart_rate, subscriptions, users
+from app.repositories import activity, catalogue, heart_rate, subscriptions, uploads, users
 from app.schemas.me import (
     ACTIVITY_NOTICE_VERSION,
     HEART_RATE_NOTICE_VERSION,
@@ -90,6 +90,7 @@ class UsersService:
             profile=await self.profile_of(user),
             goals=Goals.model_validate(user.goals) if user.goals else None,
             settings=Settings.model_validate(user.settings),
+            restored_at=user.restored_at,
         )
 
     async def profile_of(self, user: User) -> Profile:
@@ -126,17 +127,22 @@ class UsersService:
             if found is None:
                 raise field_error("program_id", FieldError.FIELD_INVALID)
             plan_id, access = found
-            if access == "premium":
+            if access == "premium" and (await self.meta.plans()).limits_enabled:
                 await require_premium(self.meta, user.id)
         await users.set_active_plan(self.session, user.id, plan_id)
         await self.session.commit()
         return choice
 
     async def delete_avatar(self, user_id: uuid.UUID) -> None:
-        old = await users.set_avatar(self.session, user_id, None)
-        if old:
-            # The object first: if that fails, nothing changed and the person can try again.
-            await self.storage.delete(old)
+        """Also an upload still running: deleted first, which waits for a worker that is setting the photo, so
+        that none can set it afterwards. The lock keeps a new upload's file out of the folder until then."""
+        await uploads.lock_photo(self.session, user_id, "avatar")
+        staging_keys = await uploads.delete_avatar_uploads(self.session, user_id)
+        await users.set_avatar(self.session, user_id, None)
+        # The objects first: if that fails, nothing changed and the person can try again. The whole folder: a
+        # failed upload may have left a file.
+        await self.storage.delete(*staging_keys)
+        await self.storage.delete_prefix(f"users/{user_id}/avatar/")
         await self.session.commit()
 
     async def update_settings(self, user_id: uuid.UUID, changes: SettingsUpdate) -> Settings:

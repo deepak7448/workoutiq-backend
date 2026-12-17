@@ -12,6 +12,7 @@ from tests.helpers import error_code, signed_in
 pytestmark = pytest.mark.integration
 
 MEALS = "/api/v1/nutrition/meals"
+WATER = "/api/v1/nutrition/water"
 
 
 def display(value: float, step: str) -> Decimal:
@@ -137,18 +138,20 @@ async def test_edit_delete_and_unknown_food(catalog_api: Api) -> None:
 async def test_a_day_range_is_bounded(catalog_api: Api) -> None:
     headers = await signed_in(catalog_api)
 
-    neither = await catalog_api.client.get(MEALS, headers=headers)
+    half = await catalog_api.client.get(MEALS, params={"from": "2026-01-01"}, headers=headers)
+    half_water = await catalog_api.client.get(WATER, params={"to": "2026-01-01"}, headers=headers)
     too_long = await catalog_api.client.get(
         MEALS, params={"from": "2026-01-01", "to": "2026-03-01"}, headers=headers
     )
 
-    assert neither.status_code == 422
+    assert list(half.json()["error"]["fields"]) == ["date"]
+    assert list(half_water.json()["error"]["fields"]) == ["date"]
     assert too_long.status_code == 422
 
 
 async def test_water(catalog_api: Api) -> None:
     headers = await signed_in(catalog_api)
-    url = "/api/v1/nutrition/water"
+    url = WATER
 
     saved = await catalog_api.client.put(
         f"{url}/2026-12-03", json={"glass_ml": 250, "glasses": 6}, headers=headers
@@ -161,9 +164,86 @@ async def test_water(catalog_api: Api) -> None:
         "/api/v1/nutrition/summary", params={"date": "2026-12-03"}, headers=headers
     )
 
-    assert saved.json() == {"day": "2026-12-03", "glass_ml": 250, "glasses": 6, "water_ml": 1500}
+    day = saved.json()
+    assert day.pop("updated_at") < listed.json()[0]["updated_at"]
+    assert day == {"day": "2026-12-03", "glass_ml": 250, "glasses": 6, "water_ml": 1500}
     assert [day["glasses"] for day in listed.json()] == [7]
     assert summary.json()["water_ml"] == 1750
+
+
+async def pages(api: Api, headers: dict[str, str], url: str, limit: int) -> list[list[dict[str, Any]]]:
+    """The whole list without dates, page by page."""
+    found: list[list[dict[str, Any]]] = []
+    cursor: dict[str, str] = {}
+    while True:
+        response = await api.client.get(url, params={"limit": limit, **cursor}, headers=headers)
+        assert response.status_code == 200, response.text
+        page = response.json()
+        assert set(page) == {"items", "next_cursor"}
+        found.append(page["items"])
+        if page["next_cursor"] is None:
+            return found
+        cursor = {"cursor": page["next_cursor"]}
+
+
+async def test_the_food_log_without_dates_pages_the_whole_log(catalog_api: Api) -> None:
+    """Five entries of one day, so pages split inside it, and one from years before."""
+    headers = await signed_in(catalog_api)
+    await log(catalog_api, headers, entry(client_id="old", eaten_on="2021-02-03"))
+    for n in range(5):
+        await log(catalog_api, headers, entry(client_id=f"fl_{n}"))
+
+    found = await pages(catalog_api, headers, MEALS, 2)
+
+    assert [len(page) for page in found] == [2, 2, 2]
+    rows = [row for page in found for row in page]
+    assert {row["client_id"] for row in rows} == {"old", *(f"fl_{n}" for n in range(5))}
+    assert rows[-1]["client_id"] == "old"
+    by_day = await catalog_api.client.get(MEALS, params={"date": "2026-12-03"}, headers=headers)
+    assert set(by_day.json()) == {"items", "day_totals", "estimate"}
+    by_id = {row["client_id"]: row for row in by_day.json()["items"]}
+    assert {row["client_id"]: row for row in rows[:-1]} == by_id
+
+
+async def test_water_without_dates_pages_the_whole_log(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    days = ["2021-02-03", "2026-12-01", "2026-12-02"]
+    for day in days:
+        await catalog_api.client.put(f"{WATER}/{day}", json={"glass_ml": 250, "glasses": 6}, headers=headers)
+
+    found = await pages(catalog_api, headers, WATER, 2)
+
+    assert [[row["day"] for row in page] for page in found] == [["2026-12-02", "2026-12-01"], ["2021-02-03"]]
+    dated = await catalog_api.client.get(
+        WATER, params={"from": "2026-12-01", "to": "2026-12-02"}, headers=headers
+    )
+    assert dated.json() == found[0][::-1]  # with dates: a plain list, oldest first
+
+
+async def test_the_whole_logs_are_only_the_callers(catalog_api: Api) -> None:
+    asha = await signed_in(catalog_api)
+    ravi = await signed_in(catalog_api, "ravi@example.com")
+    await log(catalog_api, asha, entry())
+    await catalog_api.client.put(f"{WATER}/2026-12-01", json={"glass_ml": 250, "glasses": 6}, headers=asha)
+
+    for url in (MEALS, WATER):
+        assert await pages(catalog_api, ravi, url, 50) == [[]]
+        assert [len(page) for page in await pages(catalog_api, asha, url, 50)] == [1]
+
+
+async def test_updated_at_moves_with_every_meal_edit_and_not_with_a_repeated_post(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    edit = entry(quantity=50)
+    del edit["client_id"]
+
+    created = (await log(catalog_api, headers, entry())).json()
+    repeated = (await log(catalog_api, headers, entry(quantity=70), key="another-key")).json()
+    edited = (await catalog_api.client.put(f"{MEALS}/fl_1", json=edit, headers=headers)).json()
+    again = (await catalog_api.client.put(f"{MEALS}/fl_1", json=edit, headers=headers)).json()
+
+    assert repeated == created
+    assert created["updated_at"] < edited["updated_at"] < again["updated_at"]
+    assert (await pages(catalog_api, headers, MEALS, 50)) == [[again]]
 
 
 async def test_another_persons_log_is_never_seen_or_changed(catalog_api: Api) -> None:
@@ -200,6 +280,9 @@ async def test_a_measurement_day_merges_only_the_fields_sent(api: Api) -> None:
 
     assert (created.status_code, created.json()["weight_kg"]) == (201, 75.44)
     assert merged.status_code == 200
+    assert created.json()["updated_at"] < merged.json()["updated_at"] < cleared.json()["updated_at"]
+    listed = (await api.client.get(MEASUREMENTS, headers=headers)).json()["items"]
+    assert listed == [cleared.json()]
     assert (merged.json()["weight_kg"], merged.json()["waist_cm"]) == (75.44, 81.5)
     assert (cleared.json()["weight_kg"], cleared.json()["waist_cm"]) == (None, 81.5)
     assert empty.status_code == 422

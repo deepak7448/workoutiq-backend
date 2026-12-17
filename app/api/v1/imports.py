@@ -1,4 +1,4 @@
-"""Workouts imported from the health app (API.md §4.1 C5, C9; §4.5). Like every sync write, C5 and C9 answer
+"""Workouts imported from the health app (API.md §4.1 C5, C9, C10; §4.5). Like every sync write, these answer
 only 2xx, 401, 403, 413, 422, 429 and 5xx, which the phone's SyncApi maps to its outcomes."""
 
 from typing import Annotated
@@ -10,6 +10,7 @@ from app.core.pagination import KeysetPage, KeysetParams
 from app.schemas.imports import RECORD_ID_PATTERN, ImportedUpload, ImportedWorkout, Platform
 
 router = APIRouter(prefix="/api/v1", tags=["imports"], dependencies=[Depends(current_user)])
+RecordId = Annotated[str, Path(pattern=RECORD_ID_PATTERN)]
 # C9 also counts toward the daily health cap, in the service, once the body is valid.
 read_limit = Depends(rate_limit("imports", 300, 60))
 
@@ -22,7 +23,7 @@ read_limit = Depends(rate_limit("imports", 300, 60))
 )
 async def upload_import(
     platform: Platform,
-    source_record_id: Annotated[str, Path(pattern=RECORD_ID_PATTERN)],
+    source_record_id: RecordId,
     body: ImportedUpload,
     response: Response,
     caller: CurrentUser,
@@ -33,6 +34,16 @@ async def upload_import(
     if created:
         response.status_code = 201
     return imported
+
+
+@router.delete("/imported-workouts/{platform}/{source_record_id}", status_code=204, dependencies=[sync_limit])
+async def delete_import(
+    platform: Platform, source_record_id: RecordId, caller: CurrentUser, imports: ImportsServiceDep
+) -> Response:
+    """C10: one import, its note and merge choice, and the heart rate that came from it. 204 also when it is
+    already gone."""
+    await imports.delete_one(caller.user.id, platform, source_record_id)
+    return Response(status_code=204)
 
 
 @router.get("/imported-workouts", status_code=200, dependencies=[read_limit])

@@ -412,7 +412,7 @@ async def test_the_model_gets_the_context_but_no_name_email_notes_heart_rate_or_
     assert "Goal: muscle_building" in prompt
     assert "Equipment: barbell, dumbbells (preset: full_gym)" in prompt
     assert "Active program: Full body, 3 days" in prompt
-    assert "Workouts per muscle group in the last 4 weeks: chest 1, back 1" in prompt
+    assert "Strength workouts per muscle group in the last 4 weeks: chest 1, back 1" in prompt
     assert prompt.endswith(QUESTION)
 
 
@@ -647,14 +647,14 @@ async def chat_and_hang_up(
         "query_string": b"",
         "root_path": "",
         "headers": [
-            (b"host", b"test"),
+            (b"host", b"testserver"),
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode()),
             (b"authorization", headers["Authorization"].encode()),
             (b"idempotency-key", b"hang-up"),
         ],
         "client": ("127.0.0.1", 50000),
-        "server": ("test", 80),
+        "server": ("testserver", 80),
     }
     await asyncio.wait_for(api.app(scope, receive, send), timeout=10)
     return received

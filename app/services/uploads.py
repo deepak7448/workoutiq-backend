@@ -9,7 +9,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Any, Literal, cast, get_args
+from typing import Any, cast
 
 import httpx
 import structlog
@@ -32,8 +32,7 @@ from app.services.users import PHOTO_LINK_TTL_S
 
 log = structlog.get_logger()
 
-PhotoPurpose = Literal["progress_photo", "profile_photo"]
-PHOTO_PURPOSES = get_args(PhotoPurpose)
+PHOTO_PURPOSES = ("progress_photo", "profile_photo")
 PROCESS_UPLOAD_JOB = "process_upload"
 # Videos are checked by a worker of their own, one at a time (ARCHITECTURE §10): an encode takes minutes and a
 # CPU, and must not hold up photo checks or progress rebuilds.
@@ -42,6 +41,8 @@ VIDEO_QUEUE = "arq:video"
 PUT_LINK_TTL_S = 300
 UPLOAD_TTL = timedelta(hours=1)
 STORED_TYPE = "image/webp"
+# Photo uploads started (avatar and progress photos) per person: a bound on storage work.
+PHOTO_STARTS_PER_HOUR = 20
 
 
 def job_id(upload_id: uuid.UUID) -> str:
@@ -65,6 +66,13 @@ def upload_of(row: MediaUpload, upload_url: str | None = None) -> Upload:
     )
 
 
+def photo_keys(user_id: uuid.UUID, client_uuid: uuid.UUID) -> tuple[str, str]:
+    """Where a photo and its thumbnail go: fixed by the photo, so a new try writes over what a failed one left
+    and a delete always finds it."""
+    folder = f"users/{user_id}/photos"
+    return f"{folder}/{client_uuid}.webp", f"{folder}/{client_uuid}_thumb.webp"
+
+
 class UploadsService:
     def __init__(self, session: AsyncSession, storage: Storage, queue: ArqRedis, meta: MetaService) -> None:
         self.session = session
@@ -72,19 +80,66 @@ class UploadsService:
         self.queue = queue
         self.meta = meta
 
-    async def start(self, user_id: uuid.UUID, purpose: PhotoPurpose, request: UploadRequest) -> Upload:
-        uploads = await self.meta.uploads()
-        max_bytes = uploads.photo_max_mb * MB
+    async def start_avatar(self, user_id: uuid.UUID, request: UploadRequest) -> Upload:
+        """Cancels the person's earlier avatar uploads, so the photo chosen last wins. Deleting them waits for
+        a worker that is saving one; the new photo then replaces it."""
+        await self.check_size(request)
+        await self.count_start(user_id)
+        await repo.lock_photo(self.session, user_id, "avatar")
+        cancelled = await repo.delete_avatar_uploads(self.session, user_id)
+        upload = await self.stage(user_id, "profile_photo", request.content_type, request.size, {})
+        await remove_files(self.storage, *cancelled)
+        return upload
+
+    async def start_photo(self, user_id: uuid.UUID, request: PhotoUploadRequest) -> tuple[Upload, bool]:
+        """The upload, and whether it is a new one. The phone's `client_uuid` is the photo: starting it again
+        says it is kept, or gives the running upload with a fresh link, and only a new upload counts against
+        the limits."""
+        await repo.lock_photo(self.session, user_id, request.client_uuid)
+        # Before looking for the photo: this waits for a worker that is saving it right now.
+        row = await repo.photo_upload(self.session, user_id, request.client_uuid)
+        photo_id = await repo.photo_id(self.session, user_id, request.client_uuid)
+        if photo_id is not None:
+            result = {"photo_id": str(photo_id)}
+            return Upload(id=photo_id, status="ready", expires_at=None, result=result), False
+        if row is not None and row.status == "pending":
+            return upload_of(row), False
+
+        await self.check_size(request)
+        target_ref = {"taken_on": request.taken_on.isoformat()}
+        if row is not None and row.status == "awaiting_upload":
+            row.target_ref = target_ref
+            row.declared_type, row.declared_size = request.content_type, request.size
+            row.expires_at = datetime.now(UTC) + UPLOAD_TTL
+            return await self.with_link(row), False
+
+        await self.check_photo_caps(user_id)
+        if row is not None:
+            # Rejected or expired. A new row rather than this one again: the ended check may still be
+            # deleting its staging file.
+            await self.session.delete(row)
+            await self.session.flush()
+        upload = await self.stage(
+            user_id, "progress_photo", request.content_type, request.size, target_ref, request.client_uuid
+        )
+        return upload, True
+
+    async def check_size(self, request: UploadRequest) -> None:
+        max_bytes = (await self.meta.uploads()).photo_max_mb * MB
         if request.size > max_bytes:
             raise field_error("size", FieldError.TOO_LARGE, max=max_bytes)
-        if purpose == "progress_photo":
-            await self.check_photo_caps(user_id, uploads.max_photos_total)
-        taken_on = request.taken_on.isoformat() if isinstance(request, PhotoUploadRequest) else None
-        target_ref = {"taken_on": taken_on} if taken_on else {}
-        return await self.stage(user_id, purpose, request.content_type, request.size, target_ref)
+
+    async def count_start(self, user_id: uuid.UUID) -> None:
+        await rate_limit.enforce(self.queue, f"photos:{user_id}", PHOTO_STARTS_PER_HOUR, 3600)
 
     async def stage(
-        self, user_id: uuid.UUID, purpose: str, content_type: str, size: int, target_ref: dict[str, Any]
+        self,
+        user_id: uuid.UUID,
+        purpose: str,
+        content_type: str,
+        size: int,
+        target_ref: dict[str, Any],
+        client_uuid: uuid.UUID | None = None,
     ) -> Upload:
         """A staging row and a presigned PUT bound to the declared type and size (limits checked by the
         caller)."""
@@ -93,6 +148,7 @@ class UploadsService:
             self.session,
             id=upload_id,
             user_id=user_id,
+            client_uuid=client_uuid,
             purpose=purpose,
             target_ref=target_ref,
             declared_type=content_type,
@@ -101,16 +157,22 @@ class UploadsService:
             status="awaiting_upload",
             expires_at=datetime.now(UTC) + UPLOAD_TTL,
         )
-        url = await self.storage.presign_put(row.staging_key, content_type, size, PUT_LINK_TTL_S)
+        return await self.with_link(row)
+
+    async def with_link(self, row: MediaUpload) -> Upload:
+        url = await self.storage.presign_put(
+            row.staging_key, row.declared_type, row.declared_size, PUT_LINK_TTL_S
+        )
         await self.session.commit()
         return upload_of(row, url)
 
-    async def check_photo_caps(self, user_id: uuid.UUID, max_photos_total: int) -> None:
-        """User decision 2026-12-10: progress photos kept per person (`uploads.max_photos_total` → 422
-        `photo_limit_reached`) and new ones per 24 h (`limits.daily.new_photos` → 429). Avatars don't
-        count."""
-        if await repo.photo_count(self.session, user_id) >= max_photos_total:
+    async def check_photo_caps(self, user_id: uuid.UUID) -> None:
+        """For a new upload. User decision 2026-12-10: progress photos kept per person
+        (`uploads.max_photos_total` → 422 `photo_limit_reached`) and new ones per 24 h
+        (`limits.daily.new_photos` → 429). Avatars don't count."""
+        if await repo.photo_count(self.session, user_id) >= (await self.meta.uploads()).max_photos_total:
             raise AppError(ErrorCode.PHOTO_LIMIT_REACHED)
+        await self.count_start(user_id)
         new_photos = (await self.meta.limits()).daily.new_photos
         await rate_limit.enforce(self.queue, f"photo_day:{user_id}", new_photos, rate_limit.DAY_S)
 
@@ -150,6 +212,7 @@ class UploadsService:
         items = [
             ProgressPhoto(
                 id=row.id,
+                client_uuid=row.client_uuid,
                 taken_on=row.taken_on,
                 thumb_url=await self.storage.presign_get(row.thumb_object_key, STORED_TYPE, PHOTO_LINK_TTL_S),
                 url=await self.storage.presign_get(row.object_key, STORED_TYPE, PHOTO_LINK_TTL_S),
@@ -158,11 +221,18 @@ class UploadsService:
         ]
         return KeysetPage(items=items, next_cursor=rows.next_cursor)
 
-    async def delete_photo(self, user_id: uuid.UUID, photo_id: uuid.UUID) -> None:
-        keys = await repo.delete_photo(self.session, user_id, photo_id)
-        if keys is None:
-            return  # already gone, or not theirs: a sync delete is 204 either way (ARCHITECTURE §7.2)
-        # The objects before the commit: if storage fails, the row stays and a retry deletes both.
+    async def delete_photo(self, user_id: uuid.UUID, client_uuid: uuid.UUID) -> None:
+        """Also while its upload runs. The upload first: this waits for a worker that is saving the photo, so
+        the photo is then there to delete; and without its upload no later `complete` or check can keep one.
+        The lock keeps a new start of the photo, whose files have the same names, until this is done."""
+        await repo.lock_photo(self.session, user_id, client_uuid)
+        staging_key = await repo.delete_photo_upload(self.session, user_id, client_uuid)
+        row_keys = await repo.delete_photo(self.session, user_id, client_uuid)
+        # With no row too: a failed upload may have left a file. The objects before the commit: if storage
+        # fails, the rows stay and a retry deletes everything.
+        keys = {*photo_keys(user_id, client_uuid), *(row_keys or ())}
+        if staging_key is not None:
+            keys.add(staging_key)
         await self.storage.delete(*keys)
         await self.session.commit()
 
@@ -254,15 +324,15 @@ async def remove_files(storage: Storage, *keys: str) -> None:
 async def keep_photo(
     session: AsyncSession, storage: Storage, row: MediaUpload, image: CleanImage
 ) -> dict[str, str]:
-    photo_id = uuid.uuid4()
-    folder = f"users/{row.user_id}/photos"
-    object_key, thumb_key = f"{folder}/{photo_id}.webp", f"{folder}/{photo_id}_thumb.webp"
+    client_uuid = row.client_uuid or row.id  # an upload without the phone's id
+    object_key, thumb_key = photo_keys(row.user_id, client_uuid)
     await storage.write(object_key, image.data, STORED_TYPE)
     await storage.write(thumb_key, cast(bytes, image.thumb), STORED_TYPE)  # photos always get one
     await repo.add_photo(
         session,
-        id=photo_id,
+        id=row.id,
         user_id=row.user_id,
+        client_uuid=client_uuid,
         taken_on=date.fromisoformat(row.target_ref["taken_on"]),
         object_key=object_key,
         thumb_object_key=thumb_key,
@@ -270,7 +340,7 @@ async def keep_photo(
         height_px=image.height,
         size_bytes=len(image.data),
     )
-    return {"photo_id": str(photo_id)}
+    return {"photo_id": str(row.id)}
 
 
 async def keep_avatar(

@@ -31,6 +31,7 @@ from app.middleware.access_log import AccessLogMiddleware
 from app.middleware.body_limit import ContentLengthLimitMiddleware
 from app.middleware.request_id import RequestIdMiddleware
 from app.middleware.security_headers import SecurityHeadersMiddleware
+from app.middleware.trusted_host import HostCheckMiddleware
 from app.schemas.notifications import NotificationPrefs
 from app.services.coach.guard import CoachRules
 from app.services.meta import ConfigCache, ensure_config_defaults, require_grievance_contact
@@ -102,8 +103,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.ai = ai_client(settings)  # None: the coach answers 503 coach_disabled
     install_error_handlers(app)
-    # The last one added runs first. Outermost first: request id, security headers, CORS, access log, body
-    # limit (ARCHITECTURE §5).
+    # The last one added runs first. Outermost first: request id, security headers, trusted host, CORS, access
+    # log, body limit (ARCHITECTURE §5).
     app.add_middleware(
         ContentLengthLimitMiddleware,
         max_bytes=MAX_JSON_BODY_BYTES,
@@ -115,9 +116,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=[settings.admin_origin],
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
-        allow_headers=["Content-Type", "X-CSRF-Token", "Idempotency-Key", "X-Request-ID", "X-App-Version"],
-        expose_headers=["X-Request-ID", "Retry-After"],
+        allow_headers=[
+            "Content-Type",
+            "X-CSRF-Token",
+            "Idempotency-Key",
+            "X-Request-ID",
+            "X-App-Version",
+            "If-None-Match",
+        ],
+        expose_headers=["X-Request-ID", "Retry-After", "ETag"],
     )
+    app.add_middleware(HostCheckMiddleware, allowed_hosts=settings.allowed_hosts)
     app.add_middleware(SecurityHeadersMiddleware)
     app.add_middleware(RequestIdMiddleware)
     app.include_router(api_router)

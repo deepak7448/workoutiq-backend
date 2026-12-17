@@ -1,7 +1,7 @@
 """Body measurements (API.md §11): one row per person and day, weight and tape measurements."""
 
 import uuid
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field
@@ -35,3 +35,4 @@ class BodyMeasurement(BaseModel):
     arm_cm: float | None
     thigh_cm: float | None
     hip_cm: float | None
+    updated_at: datetime

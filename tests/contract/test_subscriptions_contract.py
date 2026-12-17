@@ -1,14 +1,13 @@
 """Subscriptions (API.md §15, §20) against what the phone and the seed hold: the product keys and periods in
-subscription.json (the phone's upgrade screen lists them), the exact Subscription and SubscriptionPlan shapes,
-the error bodies of the new codes and their copy in copy_states.json (English and hi_IN), and the status codes
-the stores expect from the webhooks. Also: the OpenAPI rules of §15, what in_app_purchase sends, verify
-replays, the statuses the phone maps (§4.6), the token without `plan`, and strict xfails for phone and admin
-gaps."""
+subscription.json, the exact Subscription and SubscriptionPlan shapes, the error bodies of the new codes and
+their copy in copy_states.json (English and hi_IN), and the status codes the stores expect from the webhooks.
+Also: the OpenAPI rules of §15, what in_app_purchase sends, verify replays, the statuses the phone maps,
+the token without `plan`, and strict xfails: the phone sells nothing yet, and an admin gap."""
 
-import json
 import re
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, get_args
 
 import jwt
@@ -20,7 +19,6 @@ from app.core.seed_files import read_seed_json
 from app.schemas.subscriptions import SubscriptionStatus
 from app.services import rate_limit
 from tests.conftest import Api
-from tests.contract.test_coach_contract import PHONE, PHONE_LOCALE
 from tests.contract.test_error_bodies import assert_error
 from tests.helpers import signed_in
 from tests.integration.test_auth import suspend
@@ -46,6 +44,7 @@ NEW_CODES = ["purchase_invalid", "purchase_linked_elsewhere", "store_unavailable
 PLAY_VERIFY = {"store": "google_play", "product_key": "monthly", "purchase_token": TOKEN}
 PLAY_RESTORE = {"store": "google_play", "purchase_tokens": [TOKEN]}
 APPLE_JWS = "eyJhbGciOiJFUzI1NiIsIng1YyI6WyJ" + "A" * 7_000 + "." + "B" * 1_200 + "." + "C" * 86
+PHONE = Path(__file__).resolve().parents[3] / "workoutiq-mobile"
 ADMIN_DATA_TS = PHONE.parent / "workoutiq-admin" / "src" / "shared" / "types" / "data.ts"
 
 
@@ -362,16 +361,14 @@ async def test_the_access_token_has_no_plan_and_me_follows_the_subscription(stor
     assert me["plan"] == (await store_api.client.get(MINE, headers=headers)).json()["plan"] == "premium"
 
 
-# --- phone gaps (flutter-engineer, content-curator) ---
+# --- the phone (it sells nothing yet) and the copy ---
 
 
 @pytest.mark.xfail(
     strict=True,
-    reason="DRIFT: the phone has no billing code: no in_app_purchase in pubspec.yaml and no call to "
-    "/v1/subscriptions/*; Premium is the local demo flag UserService.plan (user_service.dart:35, set from "
-    "demo.json or the sidebar). Add in_app_purchase, send serverVerificationData to verify/restore and read "
-    "`plan` from GET /v1/subscriptions/me or /v1/me (flutter-engineer; ask the user before adding the "
-    "package)",
+    reason="On purpose until real payments exist (DECISIONS D-24): the phone has no Premium screens and no "
+    "billing code. Then: add in_app_purchase (ask the user before adding the package), send "
+    "serverVerificationData to verify/restore and read `plan` from GET /v1/subscriptions/me or /v1/me",
 )
 def test_the_phone_buys_through_the_server() -> None:
     sources = "".join(file.read_text() for file in (PHONE / "lib").rglob("*.dart"))
@@ -379,30 +376,6 @@ def test_the_phone_buys_through_the_server() -> None:
     assert "in_app_purchase" in (PHONE / "pubspec.yaml").read_text()
     assert "/v1/subscriptions/verify" in sources
     assert "/v1/subscriptions/me" in sources
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: the phone's locales (assets/locales/en_US.json, 2026-12-10) have no states_errors_* keys, "
-    "so a refused purchase can only show the generic error. Re-sync from fitzone-design and map each code "
-    "(flutter-engineer)",
-)
-@pytest.mark.parametrize("code", NEW_CODES)
-def test_the_phone_has_copy_for_each_purchase_error(code: str) -> None:
-    assert f"states_errors_{code}" in PHONE_LOCALE
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: the phone's copy (assets/data/subscription.json and assets/locales/*.json, 2026-12-07/10) "
-    "has only the demo status rows (free, premium_demo*), not the 7 store statuses fitzone-design added "
-    "on 2026-12-11; re-sync with tool/sync_data.dart and regenerate the locales (flutter-engineer)",
-)
-@pytest.mark.parametrize("status", get_args(SubscriptionStatus))
-def test_the_phone_has_copy_for_each_store_status(status: str) -> None:
-    for locale in ("en_US", "hi_IN"):
-        copy = json.loads((PHONE / "assets" / "locales" / f"{locale}.json").read_text())
-        assert f"subscription_status_{status}" in copy, locale
 
 
 @pytest.mark.parametrize("status", get_args(SubscriptionStatus))

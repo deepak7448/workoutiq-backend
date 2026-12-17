@@ -21,6 +21,7 @@ def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     monkeypatch.setenv("SENTRY_DSN", "https://fake-test-key@o0.ingest.sentry.io/0")
     monkeypatch.setenv("VIDEO_ENCODER_URL", "http://encoder.workoutiq.internal:8080")
     monkeypatch.setenv("ADMIN_ORIGIN", "https://admin.example.com")
+    monkeypatch.setenv("ALLOWED_HOSTS", '["api.example.com"]')
     monkeypatch.setenv("ENV", "dev")
     return monkeypatch
 
@@ -483,3 +484,35 @@ def test_the_load_balancers_subnets_are_fine_online(env: pytest.MonkeyPatch) -> 
     env.setenv("FORWARDED_ALLOW_IPS", "10.20.0.0/24,10.20.1.0/24")
 
     assert load().forwarded_allow_ips == "10.20.0.0/24,10.20.1.0/24"
+
+
+@pytest.mark.parametrize(
+    "hosts", ['["*"]', '["*.example.com"]', '["api.example.com","localhost"]', '["127.0.0.1"]']
+)
+def test_a_wildcard_or_local_allowed_host_is_refused_online(env: pytest.MonkeyPatch, hosts: str) -> None:
+    smtp(env).setenv("ENV", "prod")
+    env.setenv("ALLOWED_HOSTS", hosts)
+
+    with pytest.raises(ValidationError, match="ALLOWED_HOSTS"):
+        load()
+
+
+def test_the_default_allowed_hosts_are_refused_online(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("ENV", "staging")
+    env.delenv("ALLOWED_HOSTS")
+
+    with pytest.raises(ValidationError, match="ALLOWED_HOSTS"):
+        load()
+
+
+def test_no_allowed_hosts_is_refused(env: pytest.MonkeyPatch) -> None:
+    env.setenv("ALLOWED_HOSTS", "[]")
+
+    with pytest.raises(ValidationError, match="allowed_hosts"):
+        load()
+
+
+def test_the_api_domain_is_fine_online(env: pytest.MonkeyPatch) -> None:
+    smtp(env).setenv("ENV", "prod")
+
+    assert load().allowed_hosts == ["api.example.com"]

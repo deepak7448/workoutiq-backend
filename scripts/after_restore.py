@@ -3,81 +3,111 @@
 1. every account deleted on the live database is closed again (DPDP: an erased person stays erased), then
    purged here and now;
 2. everyone is signed out (all refresh tokens go, committed on its own so it holds whatever fails later): a
-   session from the backup's time must not come back;
+   session from the backup's time must not come back. `users.restored_at` gets the time of this run: each
+   phone sees it after its next log-in and sends its data again (user decision 2026-12-16);
 3. every account takes its email, verification time, password hash and status from the live database, loses
    the Google/Apple sign-in links the live one no longer has, and every staff account takes its role (user
    decision 2026-12-12): a password changed, an account suspended, a link removed or a staff role removed
    after the backup stays so. Without a live database the staff accounts are printed, to check by hand
-   against the audit log.
+   against the audit log;
+4. the two "Save … to your account" switches (heart rate, activity), the health connections and all consents
+   follow the live database too, and what a switch or "Disconnect and remove" had deleted since the backup is
+   deleted again. Without a live database every switch goes off and the saved heart rate and activity go: the
+   copy can't know who turned one off since, and keeping what someone refused is worse than asking again;
+5. the answers Redis remembers for repeated requests are forgotten: they are about the state from before the
+   restore, and a phone sending an edit again would be told "already saved".
+
+The catalogue also gets a version never used before, so no cache or phone keeps content the restore lost.
 
     LIVE_DATABASE_URL=<live> DATABASE_URL=<restored copy> uv run python -m scripts.after_restore
 
 Both URLs in the app's form (postgresql+asyncpg://…). On AWS give LIVE_DATABASE_HOST instead (the live
-instance's endpoint; same login and database name), so no password goes into the task's overrides. Both are
-optional: after a point-in-time restore to the moment of failure the copy is already current. The purge uses
-the normal settings (REDIS_URL, S3_*), so it also removes the files of those accounts that came back with a
-storage restore. Safe to run again. It prints counts and staff user ids only (the incident record).
+instance's endpoint; same login and database name), so no password goes into the task's overrides. Only when
+no live database can be read: NO_LIVE_DATABASE=1. The copy must be at the code's migration (`alembic upgrade
+head` first). The purge uses the normal settings (REDIS_URL, S3_*), so it also removes the files of those
+accounts that came back with a storage restore. Safe to run again until people sign in to the copy; after that
+it refuses, because it would undo what they did since (NEW_RESTORE=1, only without a live database: this copy
+is from a newer restore). It prints counts and staff user ids only (the incident record).
 """
 
 import asyncio
 import os
+import sys
+import time
 import uuid
-from collections.abc import AsyncIterable, AsyncIterator, Sequence
-from datetime import datetime, timedelta
+from collections.abc import AsyncIterable, Sequence
+from datetime import timedelta
 
 from redis.asyncio import Redis
-from sqlalchemy import (
-    DateTime,
-    Text,
-    Uuid,
-    all_,
-    case,
-    cast,
-    column,
-    delete,
-    func,
-    literal,
-    make_url,
-    or_,
-    select,
-    update,
-    values,
-)
-from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy import Text, cast, delete, func, literal, make_url, select, text, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
 
 from app.clients.storage import s3_storage
 from app.core.config import get_settings
+from app.core.redis_keys import delete_matching
 from app.db.session import create_engine
-from app.models.auth import AuthIdentity, RefreshToken, User, UserRole
+from app.models.auth import RefreshToken, User, UserRole
+from app.models.configuration import ConfigKey, Configuration
 from app.models.privacy import DeletionLog
 from app.services.retention import retry_purges
+from scripts.restore_from_live import (
+    Deletion,
+    LiveAccount,
+    add_missing_profiles,
+    live_accounts,
+    match_live_accounts,
+    match_live_privacy,
+    match_live_roles,
+    read_live,
+    turn_switches_off,
+)
 
-Deletion = tuple[uuid.UUID, datetime]  # user id, when the account was closed
-# user id, email, email verified at, password hash, status, its sign-in links' ids
-LiveAccount = tuple[uuid.UUID, str, datetime | None, str | None, str, list[uuid.UUID]]
-LIVE_BATCH = 1000  # live accounts per UPDATE … FROM (VALUES …)
+
+def live_url(database_url: str) -> str | None:
+    """None only when the operator says there is no live database: forgetting its address would delete
+    everyone's saved heart rate and activity."""
+    url = os.environ.get("LIVE_DATABASE_URL")
+    if host := os.environ.get("LIVE_DATABASE_HOST"):
+        url = make_url(database_url).set(host=host).render_as_string(hide_password=False)
+    no_live = os.environ.get("NO_LIVE_DATABASE") == "1"
+    if bool(url) == no_live:
+        sys.exit(
+            "after_restore: give LIVE_DATABASE_HOST or LIVE_DATABASE_URL, or NO_LIVE_DATABASE=1 when no live "
+            "database can be read (that turns off everyone's heart-rate and activity switches and deletes "
+            "what they saved)"
+        )
+    if url and os.environ.get("NEW_RESTORE") == "1":
+        sys.exit("after_restore: NEW_RESTORE=1 is only for a restore without a live database")
+    return url
 
 
-async def read_live(live: AsyncConnection) -> tuple[list[Deletion], dict[uuid.UUID, str]]:
-    """The live database's deletion list and its staff roles (both short)."""
-    deletions = await live.execute(select(DeletionLog.user_id, DeletionLog.requested_at))
-    roles = await live.execute(select(UserRole.user_id, UserRole.role))
-    return [(user_id, at) for user_id, at in deletions], {user_id: role for user_id, role in roles}
-
-
-async def live_accounts(live: AsyncConnection) -> AsyncIterator[Sequence[LiveAccount]]:
-    """Every live account's id, email, verification time, password hash, status and sign-in link ids, a batch
-    at a time (streamed: it is every account)."""
-    links = (
-        select(func.coalesce(func.array_agg(AuthIdentity.id), literal([], ARRAY(Uuid))))
-        .where(AuthIdentity.user_id == User.id)
-        .scalar_subquery()
+async def refuse_same_database(session: AsyncSession, live: AsyncConnection) -> None:
+    """Compares the servers themselves: two addresses can lead to one database."""
+    identity = text(
+        "SELECT pg_postmaster_start_time(), oid FROM pg_database WHERE datname = current_database()"
     )
-    accounts = select(User.id, User.email, User.email_verified_at, User.password_hash, User.status, links)
-    result = await live.stream(accounts)
-    async for batch in result.partitions(LIVE_BATCH):
-        yield [tuple(row) for row in batch]
+    if (await session.execute(identity)).one() == (await live.execute(identity)).one():
+        sys.exit("after_restore: the live database and the restored copy are the same database")
+
+
+async def refuse_after_sign_ins(session: AsyncSession, live: AsyncConnection | None) -> None:
+    """Stops when this copy was already handled and people have signed in since. A copy that still has its
+    backup's sessions looks the same, but its `restored_at` is no newer than the live one; without a live
+    database only the operator knows."""
+    newest = select(func.max(User.restored_at))
+    handled_at = await session.scalar(newest)
+    if handled_at is None or (live is None and os.environ.get("NEW_RESTORE") == "1"):
+        return
+    live_handled_at = await live.scalar(newest) if live else None
+    if live_handled_at and handled_at <= live_handled_at:
+        return
+    if await session.scalar(select(RefreshToken.id).limit(1)):
+        hint = "" if live else " If this copy is from a newer restore, set NEW_RESTORE=1."
+        sys.exit(
+            f"after_restore: already run on {handled_at:%Y-%m-%d %H:%M} UTC and people have signed in since. "
+            f"Running it again would undo their changes.{hint}"
+        )
 
 
 async def close_again(session: AsyncSession, saved: list[Deletion]) -> int:
@@ -95,7 +125,12 @@ async def close_again(session: AsyncSession, saved: list[Deletion]) -> int:
     await session.execute(
         update(User)
         .where(User.id.in_(listed))
-        .values(status="deleted", deleted_at=func.coalesce(User.deleted_at, func.now()))
+        .values(
+            status="deleted",
+            deleted_at=func.coalesce(User.deleted_at, func.now()),
+            # Free before the purge: another account may have this address on the live database by now.
+            email=literal("deleted-") + cast(User.id, Text),
+        )
     )
     await session.execute(delete(RefreshToken).where(RefreshToken.user_id.in_(listed)))
     await session.commit()
@@ -104,97 +139,12 @@ async def close_again(session: AsyncSession, saved: list[Deletion]) -> int:
 
 
 async def sign_everyone_out(session: AsyncSession) -> int:
-    """Every phone and admin session of the restored copy ends, committed at once: whatever fails after, no
-    session from the backup's time is left. Returns how many."""
+    """Every phone and admin session of the restored copy ends and every account is marked restored, committed
+    at once: whatever fails after, no session from the backup's time is left. Returns how many sessions."""
     ended = len(list(await session.scalars(delete(RefreshToken).returning(RefreshToken.id))))
+    await session.execute(update(User).values(restored_at=func.now()))
     await session.commit()
     return ended
-
-
-async def match_live_accounts(
-    session: AsyncSession, live: AsyncIterable[Sequence[LiveAccount]]
-) -> tuple[int, int]:
-    """Each account of the copy takes its live email, verification time, password hash and status, and loses
-    the sign-in links the live database no longer has (not committed here). Accounts and links only on the
-    live database (made after the backup) aren't added. Returns how many accounts changed and how many links
-    went."""
-    changed = unlinked = 0
-    new_emails: list[tuple[uuid.UUID, str]] = []
-    async for batch in live:
-        rows = values(
-            column("id", Uuid),
-            column("email", Text),  # text, not citext: a change of case counts as a change
-            column("email_verified_at", DateTime(timezone=True)),
-            column("password_hash", Text),
-            column("status", Text),
-            column("link_ids", ARRAY(Uuid)),
-            name="live",
-        ).data(list(batch))
-        email_differs = User.email.is_distinct_from(rows.c.email)
-        # A NULL in VALUES is untyped: a batch where every one is NULL would compare text with a timestamp.
-        verified_at = cast(rows.c.email_verified_at, DateTime(timezone=True))
-        differs = or_(
-            email_differs,
-            User.email_verified_at.is_distinct_from(verified_at),
-            User.password_hash.is_distinct_from(rows.c.password_hash),
-            User.status.is_distinct_from(rows.c.status),
-        )
-        # A changed email waits under a placeholder until every changed one is cleared: two accounts that
-        # swapped emails would otherwise hit uq_users_email (checked row by row).
-        placeholder = literal("restore-") + cast(User.id, Text)
-        statement = (
-            update(User)
-            .where(User.id == rows.c.id, differs)
-            .values(
-                email=case((email_differs, placeholder), else_=User.email),
-                email_verified_at=verified_at,
-                password_hash=rows.c.password_hash,
-                status=rows.c.status,
-            )
-            .returning(User.id, User.email, rows.c.email)
-            .execution_options(synchronize_session=False)
-        )
-        for user_id, email, live_email in await session.execute(statement):
-            changed += 1
-            if email != live_email:
-                new_emails.append((user_id, live_email))
-        unlink = (
-            delete(AuthIdentity)
-            .where(AuthIdentity.user_id == rows.c.id, AuthIdentity.id != all_(rows.c.link_ids))
-            .returning(AuthIdentity.id)
-        )
-        unlinked += len((await session.scalars(unlink)).all())
-    for start in range(0, len(new_emails), LIVE_BATCH):
-        emails = values(column("id", Uuid), column("email", Text), name="live_email").data(
-            new_emails[start : start + LIVE_BATCH]
-        )
-        await session.execute(
-            update(User)
-            .where(User.id == emails.c.id)
-            .values(email=emails.c.email)
-            .execution_options(synchronize_session=False)
-        )
-    return changed, unlinked
-
-
-async def match_live_roles(session: AsyncSession, live: dict[uuid.UUID, str]) -> tuple[list[str], int]:
-    """Each staff account of the copy takes its live role (not committed here); one that isn't staff on the
-    live database (or is gone from it) loses its role. Returns the changes, and how many live staff accounts
-    aren't staff in the copy (made staff after the backup: grant them again in the admin if still wanted)."""
-    changes = []
-    restored = {
-        user_id: role for user_id, role in await session.execute(select(UserRole.user_id, UserRole.role))
-    }
-    for user_id, role in restored.items():
-        live_role = live.get(user_id)
-        if live_role == role:
-            continue
-        if live_role is None:
-            await session.execute(delete(UserRole).where(UserRole.user_id == user_id))
-        else:
-            await session.execute(update(UserRole).where(UserRole.user_id == user_id).values(role=live_role))
-        changes.append(f"{user_id} role {role} -> {live_role or 'none'}")
-    return changes, len(live.keys() - restored.keys())
 
 
 async def print_staff(session: AsyncSession) -> None:
@@ -229,18 +179,45 @@ async def lock_down(
     await session.commit()
 
 
-def live_url(database_url: str) -> str | None:
-    if host := os.environ.get("LIVE_DATABASE_HOST"):
-        return make_url(database_url).set(host=host).render_as_string(hide_password=False)
-    return os.environ.get("LIVE_DATABASE_URL")
+async def renew_catalog_version(session: AsyncSession) -> None:
+    """The copy's version is lower and would count through the live one's numbers again, so caches and phones
+    would take lost content for the new one (ETags follow the version). The time in seconds is above any count
+    of edits and any earlier restore, with or without a live database. Not committed here."""
+    await session.execute(
+        update(Configuration)
+        .where(Configuration.key == ConfigKey.CATALOG_VERSION)
+        .values(value=int(time.time()))
+    )
 
 
 async def restore_steps(session: AsyncSession, live: AsyncConnection | None) -> None:
-    """Steps 1 (closing again; the purge follows in `main`), 2 and 3."""
+    """Steps 1 (closing again; the purge follows in `main`) to 4, and the new catalogue version."""
+    await refuse_after_sign_ins(session, live)
     saved, live_roles = await read_live(live) if live else ([], {})
     print(f"after_restore: {len(saved)} deletions listed on the live database")
     print(f"after_restore: {await close_again(session, saved)} accounts closed again, to purge")
     await lock_down(session, live_accounts(live) if live else None, live_roles)
+    if live:
+        added = await add_missing_profiles(session, live)
+        switches, disconnected, missing = await match_live_privacy(session, live)
+        print(f"after_restore: {added} accounts verified since the backup got their profile and settings")
+        print(f"after_restore: {switches} heart-rate / activity switches took their live value")
+        print(f"after_restore: {disconnected} health connections removed (gone from the live database)")
+        print(
+            f"after_restore: {missing} accounts are missing on the live database and its deletion list: "
+            "their heart-rate and activity switches are off"
+        )
+    else:
+        switches = await turn_switches_off(session)
+        print(f"after_restore: no live database: {switches} heart-rate / activity switches turned off")
+    await renew_catalog_version(session)
+    await session.commit()
+
+
+async def forget_answers(redis: Redis) -> None:
+    """Step 5: the replay hashes of ARCHITECTURE §8."""
+    for pattern in ("idem:*", "ik:*"):
+        await delete_matching(redis, pattern)
 
 
 async def main() -> None:
@@ -258,8 +235,10 @@ async def main() -> None:
             await restore_steps(session, None)
         else:
             async with live_engine.connect() as live:
+                await refuse_same_database(session, live)
                 await restore_steps(session, live)
             await live_engine.dispose()
+        await forget_answers(redis)
         # Batches of 100, every listed account at once (no 1-hour wait), until a batch purges nothing.
         while True:
             purged, failed = await retry_purges(session, storage, redis, retry_after=timedelta(0))
@@ -268,7 +247,10 @@ async def main() -> None:
                 break
     await redis.aclose()
     await copy_engine.dispose()
-    print(f"after_restore: {total} purged, {failed} failed (run again; the nightly purge retries them too)")
+    if failed:
+        print(f"after_restore: {total} purged, {failed} failed: run again before starting the services")
+        sys.exit(1)
+    print(f"after_restore: {total} purged, 0 failed")
 
 
 if __name__ == "__main__":

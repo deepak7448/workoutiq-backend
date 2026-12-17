@@ -10,11 +10,16 @@ from typing import Any
 import httpx
 import pytest
 from PIL import Image
+from sqlalchemy import select
 
 from app.clients.storage import S3Storage, s3_storage
 from app.core.config import get_settings
+from app.models.body import ProgressPhoto
 from app.services.file_checks import checked_image
 from scripts.create_bucket import prepare_bucket
+from tests.conftest import Api
+from tests.helpers import signed_in
+from tests.integration.test_uploads import photo_request, run_check
 
 pytestmark = pytest.mark.integration
 
@@ -70,6 +75,36 @@ async def test_presigned_put_check_and_owner_link(minio: S3Storage) -> None:
     assert not kept.getexif()
     assert b"PhoneCam" not in served.content
     assert await minio.size_of(key) is None
+
+
+async def test_a_progress_photo_from_start_to_delete(api: Api, minio: S3Storage) -> None:
+    """The whole flow on real links: a start repeated after its answer was lost, the check, then the delete.
+    The first link still works for its 5 minutes, but nothing reads that file any more."""
+    api.app.state.storage = minio
+    headers = await signed_in(api)
+    data = photo_with_gps()
+    body = photo_request(size=len(data))
+    path = "/api/v1/progress-photos"
+
+    first = (await api.client.post(f"{path}/uploads", json=body, headers=headers)).json()
+    again = (await api.client.post(f"{path}/uploads", json=body, headers=headers)).json()
+    uploaded = await put(again["upload_url"], data, {"Content-Type": "image/jpeg"})
+    await api.client.post(f"/api/v1/uploads/{again['id']}/complete", headers=headers)
+    await run_check(api, again["id"], storage=minio)
+    async with api.db() as session:
+        photo = (await session.scalars(select(ProgressPhoto))).one()
+    files = [photo.object_key, photo.thumb_object_key]
+    sizes = [await minio.size_of(key) for key in files]
+    deleted = await api.client.delete(f"{path}/{body['client_uuid']}", headers=headers)
+    left = [await minio.size_of(key) for key in files]
+    late = await put(first["upload_url"], data, {"Content-Type": "image/jpeg"})
+    completed = await api.client.post(f"/api/v1/uploads/{first['id']}/complete", headers=headers)
+    await minio.delete(f"staging/{first['id']}")
+
+    assert first["id"] == again["id"]
+    assert (uploaded.status_code, all(sizes)) == (200, True)
+    assert (deleted.status_code, left) == (204, [None, None])
+    assert (late.status_code, completed.status_code) == (200, 404)
 
 
 async def test_staging_files_expire_after_a_day(minio: S3Storage) -> None:

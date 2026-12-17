@@ -1,4 +1,4 @@
-.PHONY: up down dev worker minio bucket migrate seed revision lint fmt type test check messages email-previews openapi
+.PHONY: up down dev local worker minio bucket migrate seed revision lint fmt type test check messages email-previews openapi
 
 # Postgres and Redis run natively on this machine for now (user decision 2026-12-10);
 # docker/docker-compose.yml is kept for later.
@@ -7,6 +7,10 @@ up down:
 
 dev:
 	uv run uvicorn app.main:create_app --factory --reload --port 8000 --no-access-log
+
+# Everything the phone app needs, in one terminal (port 8010). Ctrl+C stops it.
+local:
+	@scripts/run_local.sh
 
 # Sends queued email (dev: prints it, codes included, to this terminal).
 worker:
@@ -40,7 +44,7 @@ fmt:
 	uv run ruff format . && uv run ruff check --fix .
 
 type:
-	uv run mypy app tests
+	uv run mypy app tests scripts
 
 test:
 	uv run pytest --cov=app

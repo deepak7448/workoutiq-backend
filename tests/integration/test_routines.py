@@ -5,9 +5,8 @@ from typing import Any
 import pytest
 from sqlalchemy import text
 
-from app.models.configuration import ConfigKey
 from tests.conftest import Api
-from tests.helpers import error_code, premium_plan, save_config, signed_in
+from tests.helpers import error_code, plan_limits_on, premium_plan, signed_in
 
 pytestmark = pytest.mark.integration
 # The phone writes rep ranges with an en dash.
@@ -65,6 +64,7 @@ async def test_create_replace_list_and_delete(catalog_api: Api) -> None:
 
 
 async def test_the_free_plan_keeps_three_routines(catalog_api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
+    await plan_limits_on(catalog_api)
     headers = await signed_in(catalog_api)
     for n in range(3):
         assert (await put_routine(catalog_api, headers, f"r{n}")).status_code == 201
@@ -80,9 +80,7 @@ async def test_the_free_plan_keeps_three_routines(catalog_api: Api, monkeypatch:
 
 
 async def test_the_free_routine_count_is_an_admin_setting(catalog_api: Api) -> None:
-    await save_config(
-        catalog_api, ConfigKey.PLANS, {"free_routines": 1, "free_progress_ranges": ["week", "month"]}
-    )
+    await plan_limits_on(catalog_api, free_routines=1)
     headers = await signed_in(catalog_api)
 
     first = await put_routine(catalog_api, headers, "r0")
@@ -90,6 +88,50 @@ async def test_the_free_routine_count_is_an_admin_setting(catalog_api: Api) -> N
 
     assert first.status_code == 201
     assert (second.status_code, error_code(second)) == (403, "premium_required")
+
+
+async def test_without_plan_limits_only_the_cap_against_abuse_applies(
+    catalog_api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.services.routines.MAX_ROUTINES", 4)
+    headers = await signed_in(catalog_api)
+
+    created = [(await put_routine(catalog_api, headers, f"r{n}")).status_code for n in range(4)]
+    fifth = await put_routine(catalog_api, headers, "r4")
+    replace = await put_routine(catalog_api, headers, "r1", name="Still fine")
+    kept = (await catalog_api.client.get("/api/v1/me/routines", headers=headers)).json()
+
+    assert created == [201] * 4  # past `plans.free_routines`
+    assert (fifth.status_code, error_code(fifth)) == (422, "validation_failed")
+    assert fifth.json()["error"]["fields"] == {"routines": {"key": "errors.too_large", "params": {"max": 4}}}
+    assert replace.status_code == 200
+    assert len(kept) == 4
+
+
+async def test_routines_over_the_free_plan_stay_when_limits_go_on(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    for n in range(4):
+        assert (await put_routine(catalog_api, headers, f"r{n}")).status_code == 201
+
+    await plan_limits_on(catalog_api)
+    edited = await put_routine(catalog_api, headers, "r3", name="Still mine")
+    fifth = await put_routine(catalog_api, headers, "r4")
+    kept = (await catalog_api.client.get("/api/v1/me/routines", headers=headers)).json()
+
+    assert edited.status_code == 200
+    assert (fifth.status_code, error_code(fifth)) == (403, "premium_required")
+    assert len(kept) == 4
+
+
+async def test_updated_at_moves_when_only_the_exercises_change(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    exercises = [{"exercise_id": "preacher_curl", "sets": 5, "reps": "5", "rest_s": 90}]
+
+    created = (await put_routine(catalog_api, headers, "r1")).json()
+    edited = (await put_routine(catalog_api, headers, "r1", exercises=exercises)).json()
+
+    assert created["updated_at"] < edited["updated_at"]
+    assert (await catalog_api.client.get("/api/v1/me/routines", headers=headers)).json() == [edited]
 
 
 async def test_an_unknown_exercise_is_refused(catalog_api: Api) -> None:
@@ -176,7 +218,9 @@ async def test_active_program(catalog_api: Api) -> None:
     assert me["profile"]["active_program_id"] is None
 
 
-async def test_a_premium_program_needs_premium(catalog_api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_a_premium_program_needs_premium_while_plan_limits_are_on(
+    catalog_api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
     headers = await signed_in(catalog_api)
     async with catalog_api.db() as session:
         premium_key = await session.scalar(
@@ -185,6 +229,10 @@ async def test_a_premium_program_needs_premium(catalog_api: Api, monkeypatch: py
     if premium_key is None:
         pytest.skip("the seed has no premium program")
 
+    without_limits = await catalog_api.client.put(
+        "/api/v1/me/active-program", json={"program_id": premium_key}, headers=headers
+    )
+    await plan_limits_on(catalog_api)
     refused = await catalog_api.client.put(
         "/api/v1/me/active-program", json={"program_id": premium_key}, headers=headers
     )
@@ -193,6 +241,7 @@ async def test_a_premium_program_needs_premium(catalog_api: Api, monkeypatch: py
         "/api/v1/me/active-program", json={"program_id": premium_key}, headers=headers
     )
 
+    assert without_limits.status_code == 200
     assert (refused.status_code, error_code(refused)) == (403, "premium_required")
     assert allowed.status_code == 200
 

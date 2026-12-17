@@ -268,6 +268,27 @@ def test_request_fields_match_api_md(openapi: dict[str, Any], schema: str, numbe
     assert set(openapi["components"]["schemas"][schema]["properties"]) == documented
 
 
+# The reads that restore an account after a log-in: path → query the phone adds, and the page it gets (the
+# other answer is the one for the other queries).
+RESTORE_READS = {
+    "/api/v1/workouts": ("include", "KeysetPage_Workout_"),
+    "/api/v1/nutrition/meals": ("cursor", "KeysetPage_LoggedMeal_"),
+    "/api/v1/nutrition/water": ("cursor", "KeysetPage_WaterDay_"),
+}
+
+
+@pytest.mark.parametrize("path", RESTORE_READS)
+def test_the_restore_reads_are_in_openapi_and_api_md(openapi: dict[str, Any], path: str) -> None:
+    query, page = RESTORE_READS[path]
+    operation = openapi["paths"][path]["get"]
+    answers = operation["responses"]["200"]["content"]["application/json"]["schema"]["anyOf"]
+
+    assert {"limit", query} <= {p["name"] for p in operation["parameters"]}
+    assert {"$ref": f"#/components/schemas/{page}"} in answers
+    documented = [line for line in API_MD.splitlines() if line.startswith(f"| GET | `{path[4:]}")]
+    assert any("include=sets" in line or "next_cursor" in line for line in documented)
+
+
 def test_every_activity_route_in_api_md_is_built(openapi: dict[str, Any]) -> None:
     """Phase 4b: API.md §9."""
     rows = documented_routes(section(API_MD, "9"))

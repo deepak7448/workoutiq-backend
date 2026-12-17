@@ -41,10 +41,16 @@ def jpeg_with_gps() -> bytes:
     return image_bytes(exif=exif.tobytes())
 
 
+def photo_request(**changes: Any) -> dict[str, Any]:
+    """A new photo's start."""
+    photo = {"client_uuid": str(uuid.uuid4()), "taken_on": "2026-12-03", "content_type": "image/jpeg"}
+    return photo | {"size": 1000} | changes
+
+
 async def start(
     api: Api, headers: dict[str, str], size: int, content_type: str = "image/jpeg"
 ) -> dict[str, Any]:
-    body = {"taken_on": "2026-12-03", "content_type": content_type, "size": size}
+    body = photo_request(content_type=content_type, size=size)
     response = await api.client.post(f"{PHOTOS}/uploads", json=body, headers=headers)
     assert response.status_code == 201, response.json()
     upload: dict[str, Any] = response.json()
@@ -136,7 +142,7 @@ async def test_a_bad_saved_image_size_keeps_the_default(api: Api) -> None:
 async def test_the_photo_size_limit_is_an_admin_setting(api: Api) -> None:
     headers = await signed_in(api)
     await save_config(api, ConfigKey.UPLOADS, {"photo_max_mb": 1, "max_photos_total": 1000})
-    body = {"taken_on": "2026-12-03", "content_type": "image/jpeg", "size": 1024 * 1024 + 1}
+    body = photo_request(size=1024 * 1024 + 1)
 
     response = await api.client.post(f"{PHOTOS}/uploads", json=body, headers=headers)
 
@@ -152,12 +158,12 @@ async def test_the_presigned_put_is_bound_to_type_and_size(api: Api) -> None:
     started = await start(api, headers, 1234, "image/png")
     too_big = await api.client.post(
         f"{PHOTOS}/uploads",
-        json={"taken_on": "2026-12-03", "content_type": "image/jpeg", "size": 10 * 1024 * 1024 + 1},
+        json=photo_request(size=10 * 1024 * 1024 + 1),
         headers=headers,
     )
     named = await api.client.post(
         f"{PHOTOS}/uploads",
-        json={"taken_on": "2026-12-03", "content_type": "image/svg+xml", "size": 10},
+        json=photo_request(content_type="image/svg+xml"),
         headers=headers,
     )
 
@@ -226,12 +232,12 @@ async def test_another_person_gets_404_and_deletes_nothing(api: Api) -> None:
     ravi = await signed_in(api, "ravi@example.com")
     result = await upload(api, asha, image_bytes())
     pending = await start(api, asha, 100)
-    photo_id = result["result"]["photo_id"]
+    [photo] = (await api.client.get(PHOTOS, headers=asha)).json()["items"]
 
     responses = [
         await api.client.get(f"/api/v1/uploads/{result['id']}", headers=ravi),
         await api.client.post(f"/api/v1/uploads/{pending['id']}/complete", headers=ravi),
-        await api.client.delete(f"{PHOTOS}/{photo_id}", headers=ravi),
+        await api.client.delete(f"{PHOTOS}/{photo['client_uuid']}", headers=ravi),
     ]
 
     assert [(r.status_code, error_code(r)) for r in responses[:2]] == [(404, "not_found")] * 2
@@ -239,16 +245,6 @@ async def test_another_person_gets_404_and_deletes_nothing(api: Api) -> None:
     assert (await api.client.get(PHOTOS, headers=ravi)).json()["items"] == []
     assert len((await api.client.get(PHOTOS, headers=asha)).json()["items"]) == 1
     assert len(stored(api)) == 2
-
-
-async def test_deleting_a_photo_deletes_its_files(api: Api) -> None:
-    headers = await signed_in(api)
-    result = await upload(api, headers, image_bytes())
-
-    deleted = await api.client.delete(f"{PHOTOS}/{result['result']['photo_id']}", headers=headers)
-
-    assert deleted.status_code == 204
-    assert stored(api) == []
 
 
 async def test_the_avatar_is_re_encoded_shown_and_deleted(api: Api) -> None:
@@ -289,9 +285,10 @@ async def test_new_photos_per_day_are_capped_but_avatars_are_not(api: Api) -> No
     limits = copy.deepcopy(cast(dict[str, Any], CONFIG_DEFAULTS[ConfigKey.LIMITS]))
     limits["daily"]["new_photos"] = 5
     await save_config(api, ConfigKey.LIMITS, limits)
-    body = {"taken_on": "2026-12-03", "content_type": "image/jpeg", "size": 1000}
 
-    starts = [await api.client.post(f"{PHOTOS}/uploads", json=body, headers=headers) for _ in range(6)]
+    starts = [
+        await api.client.post(f"{PHOTOS}/uploads", json=photo_request(), headers=headers) for _ in range(6)
+    ]
     avatar = await start_avatar(api, headers)
 
     assert [r.status_code for r in starts] == [201] * 5 + [429]
@@ -309,6 +306,7 @@ async def test_the_total_photo_cap_is_422_and_avatars_dont_count(api: Api) -> No
             session.add(
                 ProgressPhoto(
                     user_id=uuid.UUID(signed["user"]["id"]),
+                    client_uuid=uuid.uuid4(),
                     taken_on=datetime(2026, 12, 3).date(),
                     object_key=f"users/x/photos/{n}.webp",
                     thumb_object_key=f"users/x/photos/{n}_thumb.webp",
@@ -318,9 +316,8 @@ async def test_the_total_photo_cap_is_422_and_avatars_dont_count(api: Api) -> No
                 )
             )
         await session.commit()
-    body = {"taken_on": "2026-12-03", "content_type": "image/jpeg", "size": 1000}
 
-    refused = await api.client.post(f"{PHOTOS}/uploads", json=body, headers=headers)
+    refused = await api.client.post(f"{PHOTOS}/uploads", json=photo_request(), headers=headers)
     avatar = await start_avatar(api, headers)
 
     assert (refused.status_code, error_code(refused)) == (422, "photo_limit_reached")

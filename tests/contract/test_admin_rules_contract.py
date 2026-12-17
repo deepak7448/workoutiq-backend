@@ -426,10 +426,12 @@ async def resave_all(
     api: Api, kind: str, to_input: Callable[[dict[str, Any]], dict[str, Any]], email: str
 ) -> dict[str, str]:
     """Opens every seed item of a kind and saves it unchanged, as an editor pressing Save: {id: error}."""
-    editor = await staff(api, "content_editor", email)  # one editor per kind: the admin limit is 120 / min
+    editor = await staff(api, "content_editor", email)
     items = (await api.client.get(f"{ADMIN}/{kind}", headers=editor, params={"limit": 500})).json()["items"]
     refused = {}
-    for item in items:
+    for n, item in enumerate(items):
+        if n and n % 100 == 0:  # the admin limit is 120 / min per person
+            editor = await staff(api, "content_editor", f"{n}-{email}")
         response = await api.client.put(f"{ADMIN}/{kind}/{item['id']}", headers=editor, json=to_input(item))
         if response.status_code != 200:
             refused[item["id"]] = response.text[:200]

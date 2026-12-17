@@ -1,11 +1,12 @@
 """The phone's own sync payloads (`SyncService.payload()`) against C1 to C3 (API.md §4).
 
-Reads `workoutiq-mobile/test/fixtures/sync/*.json` in place once the phone writes them; until then the
-temporary hand-written ones in tests/contract/fixtures/sync (see its README). The other payloads here are
-built the way the phone builds them: Freezed `toJson` (every field, nulls included) filtered by the
-`export_whitelist` of the phone's own `assets/data/sync_privacy.json`."""
+Uses the hand-written workouts in tests/contract/fixtures/sync (see its README); the phone's own requests are
+in test_phone_sync.py. The other payloads here are built the way the phone builds them: Freezed `toJson`
+(every field, nulls included) filtered by the `export_whitelist` of the phone's own
+`assets/data/sync_privacy.json`."""
 
 import json
+import math
 import re
 import uuid
 from collections.abc import Awaitable, Callable
@@ -28,7 +29,8 @@ pytestmark = pytest.mark.contract
 FIXTURES = sync_fixtures()
 MOBILE = Path(__file__).resolve().parents[3] / "workoutiq-mobile"
 WHITELIST = json.loads((MOBILE / "assets" / "data" / "sync_privacy.json").read_text())["export_whitelist"]
-SYNC_API_DART = (MOBILE / "lib" / "app" / "data" / "services" / "sync_api.dart").read_text()
+API_ERROR_DART = (MOBILE / "lib" / "app" / "data" / "api" / "api_error.dart").read_text()
+FIELD_RULES_DART = (MOBILE / "lib" / "app" / "core" / "field_rules.dart").read_text()
 API_MD = (Path(__file__).resolve().parents[2] / "docs" / "API.md").read_text()
 EMAIL = "asha@example.com"
 
@@ -81,7 +83,7 @@ async def test_the_phone_models_read_a_downloaded_workout(catalog_api: Api) -> N
         await catalog_api.client.get(f"/api/v1/workouts/{body['client_uuid']}", headers=headers)
     ).json()
 
-    assert set().union(*(problems("demo.dart", model, row) for model, row in phone_rows(workout))) == set()
+    assert set().union(*(problems("person.dart", model, row) for model, row in phone_rows(workout))) == set()
 
 
 # --- payloads built as the phone builds them ---
@@ -147,14 +149,14 @@ def test_the_builder_matches_the_phone_models() -> None:
     """Guards the builder above: it writes exactly the fields of the phone's Freezed models."""
     workout = logged_workout()
 
-    assert set(workout) == set(dart_fields("demo.dart", "LoggedWorkout"))
-    assert set(workout["exercises"][0]) == set(dart_fields("demo.dart", "LoggedExercise"))
-    assert set(logged_set(60.0, 8)) == set(dart_fields("demo.dart", "LoggedSet"))
+    assert set(workout) == set(dart_fields("person.dart", "LoggedWorkout"))
+    assert set(workout["exercises"][0]) == set(dart_fields("person.dart", "LoggedExercise"))
+    assert set(logged_set(60.0, 8)) == set(dart_fields("person.dart", "LoggedSet"))
 
 
 @pytest.mark.parametrize("name", FIXTURES)
 def test_each_fixture_has_the_payload_keys(name: str) -> None:
-    """The temporary fixtures are hand-written, so check they hold exactly what payload() sends."""
+    """The fixtures are hand-written, so check they hold exactly what payload() sends."""
     fixture = FIXTURES[name]
 
     assert set(fixture) == set(payload(logged_workout()))
@@ -205,16 +207,17 @@ async def test_create_edit_delete_as_the_engine_sends_them(catalog_api: Api, off
 # --- status mapping: the server's answer → the phone's SyncOutcome ---
 
 
-def phone_outcome(status: int) -> str | None:
-    """The phone's mapping, from sync_api.dart's line "Responses map to [SyncOutcome]: …"."""
-    rules = re.search(r"Responses map to \[SyncOutcome\]: (.*)\.", SYNC_API_DART)
-    assert rules, "the mapping line is gone from sync_api.dart"
-    for rule in rules.group(1).split(", "):
-        found = re.fullmatch(r"([\dx]{3}(?: / [\dx]{3})*) (.+)", rule)
-        if found and any(re.fullmatch(p.replace("x", r"\d"), str(status)) for p in found[1].split(" / ")):
-            first, *rest = found[2].split()
-            return first + "".join(word.title() for word in rest)  # "signed out" → signedOut
-    return None
+# `ApiError.endsSignIn`: the codes that end the sign-in; `token_expired` does too when the refresh gets it.
+ENDS_SIGN_IN = re.search(r"endsSignIn = \{([^}]*)\}", API_ERROR_DART)
+
+
+def phone_outcome(status: int, code: str) -> str:
+    """What the sync does with an answer: `ApiError.fromAnswer`, then `SyncService` (stop and log in, try
+    later, or keep the record here as refused)."""
+    assert ENDS_SIGN_IN, "endsSignIn is gone from api_error.dart"
+    if code in [*re.findall(r"\w+", ENDS_SIGN_IN.group(1)), "token_expired"]:
+        return "signedOut"
+    return "server" if status >= 500 or code == "rate_limited" else "invalid"
 
 
 def documented_outcome(code: str) -> str:
@@ -278,21 +281,10 @@ async def unavailable(api: Api, monkeypatch: pytest.MonkeyPatch) -> Response:
     return await put_workout(api.client, headers, payload(logged_workout()))
 
 
-NOT_MAPPED = "DRIFT: the phone's mapping (sync_api.dart:12) has no {} (API.md §4.6; flutter-engineer)"
 STATUS_CASES = [
     (401, "unauthenticated", unauthenticated),
-    pytest.param(
-        403,
-        "account_suspended",
-        account_suspended,
-        marks=pytest.mark.xfail(strict=True, reason=NOT_MAPPED.format("403 → signed out")),
-    ),
-    pytest.param(
-        413,
-        "payload_too_large",
-        payload_too_large,
-        marks=pytest.mark.xfail(strict=True, reason=NOT_MAPPED.format("413 → invalid")),
-    ),
+    (403, "account_suspended", account_suspended),
+    (413, "payload_too_large", payload_too_large),
     (422, "validation_failed", validation_failed),
     (422, "client_uuid_mismatch", client_uuid_mismatch),
     (422, "workout_not_synced", workout_not_synced),
@@ -312,68 +304,57 @@ async def test_each_sync_error_maps_to_the_documented_phone_outcome(
     assert_error(response, status, code)
     if status in (429, 503):  # the phone retries; the server says when
         assert int(response.headers["Retry-After"]) > 0
-    assert phone_outcome(status) == documented_outcome(code)
+    assert phone_outcome(status, code) == documented_outcome(code)
 
 
 # --- what the phone's UI can save against the server's bounds (API.md §4.3) ---
 
 
-def with_set(**changes: Any) -> dict[str, Any]:
-    workout = logged_workout()
-    workout["exercises"][0]["sets"][0] |= changes
-    return workout
+def phone_limits() -> dict[str, int]:
+    """`FieldLimits`: the most each field of the app takes (`maxWorkoutS = 24 * 60 * 60`)."""
+    block = re.search(r"class FieldLimits \{(.*?)\n\}", FIELD_RULES_DART, re.DOTALL)
+    assert block, "FieldLimits is gone from field_rules.dart"
+    return {
+        name: math.prod(int(number) for number in product.split("*"))
+        for name, product in re.findall(r"(\w+) = ([\d* ]+)[,;]", block.group(1))
+    }
 
 
-GAP = (
-    "DRIFT: the phone can save {} but the server refuses it (API.md §4.3). "
-    "Cap it in the phone, then delete this case (flutter-engineer)"
-)
-UI_CASES = [
-    (
-        "kg over 1000 on a logged set",
-        with_set(kg=1500.0),
-        "aw_store.dart:43 awSetErrors has no upper kg bound",
-    ),
-    ("reps or seconds over 3600", with_set(reps=4000), "aw_store.dart:53 checks only reps >= 1"),
-    (
-        "kg over 1000 on a skipped set",
-        with_set(kg=1500.0, reps=None, done=False, client_uuid=None),
-        "aw_session.dart:371 saves kgValue of an unchecked skipped set",
-    ),
-    (
-        "notes over 2000 characters",
-        logged_workout(notes="x" * 2001),
-        "workout_summary_view.dart:307 no maxLength",
-    ),
-    (
-        "a name over 80 characters",
-        logged_workout(name="x" * 81),
-        "routine_builder_controller.dart:270 no max length",
-    ),
-    ("over 24 h", logged_workout(duration_s=90_000), "aw_session.dart:202 elapsed has no cap"),
-    ("0 s", logged_workout(duration_s=0), "aw_session.dart:205 clamps a negative elapsed to 0"),
-    (
-        "101 sets of one exercise",
-        logged_workout(
-            exercises=[{"exercise_id": "push_up", "sets": [logged_set(0.0, 8) for _ in range(101)]}]
-        ),
-        "active_workout_controller.dart:498 addSet has no cap",
-    ),
-]
+def longest(openapi: dict[str, Any], schema: str, field: str) -> int:
+    """The longest text a request field takes."""
+    prop = openapi["components"]["schemas"][schema]["properties"][field]
+    (length,) = [kind["maxLength"] for kind in [prop, *prop.get("anyOf", [])] if "maxLength" in kind]
+    return int(length)
 
 
-@pytest.mark.parametrize(
-    "workout",
-    [
-        pytest.param(
-            workout, id=name, marks=pytest.mark.xfail(strict=True, reason=f"{GAP.format(name)}: {where}")
-        )
-        for name, workout, where in UI_CASES
-    ],
-)
-async def test_what_the_phone_ui_can_save_is_accepted(catalog_api: Api, workout: dict[str, Any]) -> None:
-    headers = await signed_in(catalog_api)
+async def test_the_phone_saves_nothing_over_the_servers_limits(api: Api, openapi: dict[str, Any]) -> None:
+    """Every field of the app that the server limits stops at the same number, so a saved record is never
+    refused for its size."""
+    phone = phone_limits()
+    workout = (await api.client.get("/api/v1/meta/app-config")).json()["limits"]["workout"]
+    schemas = openapi["components"]["schemas"]
 
-    response = await put_workout(catalog_api.client, headers, payload(workout))
+    assert (phone["maxKg"], phone["maxReps"], phone["maxWorkoutS"]) == (
+        workout["max_kg"],
+        workout["max_reps"],
+        workout["max_duration_s"],
+    )
+    assert (phone["maxExercises"], phone["maxSets"]) == (
+        workout["max_exercises"],
+        workout["max_sets_per_exercise"],
+    )
+    assert phone["routineName"] == longest(openapi, "WorkoutUpload", "name")
+    assert phone["routineName"] == longest(openapi, "RoutineUpload", "name")
+    assert phone["repsText"] == longest(openapi, "RoutineExerciseUpload", "reps")
+    assert phone["workoutNote"] == longest(openapi, "WorkoutUpload", "notes")
+    assert phone["importedNote"] == longest(openapi, "ImportedUpload", "note")
+    assert phone["waterGlasses"] == schemas["WaterUpdate"]["properties"]["glasses"]["maximum"]
 
-    assert response.status_code in (200, 201), response.text
+
+def test_the_phones_estimate_of_a_routine_fits(openapi: dict[str, Any]) -> None:
+    source = (MOBILE / "lib/app/modules/workouts/support/wk_format.dart").read_text()
+    most = re.search(r"int estimateMinutes\(.*?\.clamp\(\d+, (\d+)\)", source, re.DOTALL)
+    assert most, "estimateMinutes has no upper bound"
+
+    limit = openapi["components"]["schemas"]["RoutineUpload"]["properties"]["estimated_minutes"]["maximum"]
+    assert int(most.group(1)) <= limit

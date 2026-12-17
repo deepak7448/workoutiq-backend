@@ -125,6 +125,64 @@ async def test_an_exercise_goes_from_draft_to_published_and_phones_see_it(edited
     ]
 
 
+async def test_an_admin_exercise_goes_last_with_its_muscles_in_the_order_sent(edited_catalog: Api) -> None:
+    api = edited_catalog
+    editor = await staff(api, "content_editor")
+    muscles = {"primary": ["pectoralis_minor", "pectoralis_major_sternal"], "secondary": ["deltoid_anterior"]}
+
+    await api.client.post(f"{ADMIN}/exercises", headers=editor, json=exercise_body())
+    await api.client.put(f"{ADMIN}/mapping/cable_fly_low", headers=editor, json=muscles)
+    await api.client.post(f"{ADMIN}/exercises/cable_fly_low/publish", headers=editor)
+    snapshot = (await api.client.get("/api/v1/catalog")).json()
+
+    assert snapshot["exercises"][-1]["id"] == "cable_fly_low"
+    assert [row["muscle_id"] for row in snapshot["exercise_muscles"][-3:]] == [
+        *muscles["primary"],
+        *muscles["secondary"],
+    ]
+
+
+async def test_editing_a_seed_mapping_keeps_its_place_in_the_snapshot(edited_catalog: Api) -> None:
+    api = edited_catalog
+    editor = await staff(api, "content_editor")
+
+    def curl_rows(snapshot: dict[str, Any]) -> tuple[int, list[str]]:
+        rows = snapshot["exercise_muscles"]
+        places = [n for n, row in enumerate(rows) if row["exercise_id"] == "barbell_curl"]
+        return places[0], [rows[n]["muscle_id"] for n in places]
+
+    before = (await api.client.get("/api/v1/catalog")).json()
+    saved = await api.client.put(
+        f"{ADMIN}/mapping/barbell_curl",
+        headers=editor,
+        json={"primary": ["biceps_short_head", "biceps_long_head"], "secondary": ["brachialis"]},
+    )
+    after = (await api.client.get("/api/v1/catalog")).json()
+
+    assert saved.status_code == 200
+    first, _ = curl_rows(before)
+    assert 0 < first < len(before["exercise_muscles"]) - 4
+    assert curl_rows(after) == (first, ["biceps_short_head", "biceps_long_head", "brachialis"])
+
+
+async def test_saving_a_mapping_again_and_again_doesnt_grow_the_positions(edited_catalog: Api) -> None:
+    api = edited_catalog
+    editor = await staff(api, "content_editor")
+    largest = text("SELECT max(position) FROM exercise_muscles")
+    async with api.db() as db:
+        before = await db.scalar(largest)
+    bodies = [
+        {"primary": ["pectoralis_major_sternal"], "secondary": ["deltoid_anterior", "triceps_long_head"]},
+        {"primary": ["deltoid_anterior"], "secondary": ["triceps_lateral_head", "pectoralis_major_sternal"]},
+    ]
+
+    for n in range(20):
+        saved = await api.client.put(f"{ADMIN}/mapping/flat_bench_press", headers=editor, json=bodies[n % 2])
+        assert saved.status_code == 200
+    async with api.db() as db:
+        assert await db.scalar(largest) == before
+
+
 async def test_publishing_needs_a_complete_exercise(edited_catalog: Api) -> None:
     api = edited_catalog
     editor = await staff(api, "content_editor")
@@ -236,6 +294,7 @@ async def test_groups_are_created_renamed_and_only_empty_custom_ones_deleted(edi
     deleted = await api.client.delete(f"{ADMIN}/muscle-groups/grip", headers=editor)
 
     assert created.json()["custom"] is True
+    assert (created.json()["icon"], created.json()["icon_label"]) == (None, None)
     assert taken.status_code == 422
     assert renamed.json()["display_name"] == "Grip work"
     assert reason(builtin) == "builtin_group"

@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     # Salt for hashing user ids in logs.
     log_hash_salt: str
     admin_origin: str = "http://localhost:3000"
+    # The Host names this API answers to (TrustedHostMiddleware): a JSON list, like JWT_KEYS. "testserver" is
+    # httpx's test host. Staging and prod set the API domain (infra/) and refuse these defaults.
+    allowed_hosts: list[str] = Field(["localhost", "127.0.0.1", "testserver"], min_length=1)
     # Uvicorn reads this itself (X-Forwarded-For is trusted only from these addresses or networks); it is
     # declared here only so staging and prod can refuse "*", which would take the client's own claim as its
     # IP and let anyone dodge the per-IP rate limits.
@@ -157,6 +160,9 @@ class Settings(BaseSettings):
         # The admin's cookies are `__Host-` (Secure) and CORS trusts this one origin: never plain http.
         if not self.admin_origin.startswith("https://"):
             raise ValueError(f"ADMIN_ORIGIN must be an https:// origin with ENV={self.env}")
+        # A wildcard or a local name would answer requests meant for any other host (Host header attacks).
+        if any("*" in host or host.lower() in LOCAL_HOSTS for host in self.allowed_hosts):
+            raise ValueError(f"ALLOWED_HOSTS has * or a local name; ENV={self.env} needs the API domain")
         if "*" in self.forwarded_allow_ips:
             raise ValueError(
                 f"FORWARDED_ALLOW_IPS=* trusts any client's X-Forwarded-For; ENV={self.env} "

@@ -49,9 +49,30 @@ resource "aws_lb_listener" "https" {
   protocol          = "HTTPS"
   ssl_policy        = "ELBSecurityPolicy-TLS13-1-2-2021-06"
   certificate_arn   = aws_acm_certificate_validation.api.certificate_arn
+  # Only requests for the API domain reach the tasks (scanners calling the bare ALB name or IP get 404 here);
+  # the app checks Host again (ALLOWED_HOSTS). The target group's health checks go straight to each target,
+  # not through listener rules, so they keep working.
   default_action {
+    type = "fixed-response"
+    fixed_response {
+      content_type = "text/plain"
+      message_body = "Not found"
+      status_code  = "404"
+    }
+  }
+}
+
+resource "aws_lb_listener_rule" "api_host" {
+  listener_arn = aws_lb_listener.https.arn
+  priority     = 1
+  action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.api.arn
+  }
+  condition {
+    host_header {
+      values = [var.api_domain]
+    }
   }
 }
 

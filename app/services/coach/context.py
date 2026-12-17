@@ -1,5 +1,5 @@
 """What the model may know about the person (ARCHITECTURE §16 step 5): experience, equipment, goal, the active
-program's name and how many workouts trained each muscle group in the last 4 weeks. Never a name, email,
+program's name and how many strength workouts each muscle group had in the last 4 weeks. Never a name, email,
 notes, heart rate or body measurement."""
 
 import uuid
@@ -24,6 +24,6 @@ async def person_context(session: AsyncSession, user_id: uuid.UUID, now: datetim
             f"- Goal: {facts.get('goal') or NOT_SET}",
             f"- Equipment: {equipment} (preset: {facts.get('equipment_preset') or NOT_SET})",
             f"- Active program: {facts.get('program') or NOT_SET}",
-            f"- Workouts per muscle group in the last 4 weeks: {trained}",
+            f"- Strength workouts per muscle group in the last 4 weeks: {trained}",
         ]
     )

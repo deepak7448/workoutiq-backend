@@ -216,10 +216,12 @@ class ImageSizes(BaseModel):
 
 
 class Plans(BaseModel):
-    """`plans` (server-only; DECISIONS D-19): what the free plan gets. Premium has no limit."""
+    """`plans` (public; DECISIONS D-19, D-24): what the free plan gets. Premium has no limit."""
 
     model_config = ConfigDict(extra="forbid")
 
+    # Off: premium programs, routines and progress are open to everyone. The AI coach is always Premium.
+    limits_enabled: bool
     free_routines: Annotated[int, AfterValidator(plan_limit)]  # custom routines kept
     # `/v1/progress?range=` values the free plan may read; the others (and the strength series) are Premium.
     # Measurement and record history is never limited.
@@ -271,7 +273,7 @@ class Retention(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # Staff actions. Months, as the database's own floor is "2 years" (migration 0017's trigger refuses to
+    # Staff actions. Months, as the database's own floor is "2 years" (migration 0001's trigger refuses to
     # delete a younger row), so a longer setting is allowed and a shorter one can't exist.
     audit_log_months: RetentionPeriod
     store_events_months: RetentionPeriod  # store webhook notifications
@@ -347,7 +349,7 @@ class AppConfig(BaseModel):
     min_app_version: str
     grievance_contact: PublicGrievanceContact | None  # null: not set yet (production won't start then)
     limits: PublicLimits
-    plans: Plans  # so the phone can show "3 of 3" and lock the Premium ranges
+    plans: Plans  # so the phone can show "3 of 3" and lock the Premium ranges while `limits_enabled`
     uploads: PublicUploads
 
 
@@ -402,7 +404,7 @@ CONFIG_DEFAULTS: dict[ConfigKey, JsonValue] = {
             "max_sets_per_exercise": 100,
         },
         "daily": {
-            "workouts": 50,
+            "workouts": 100,
             "health_uploads": 500,
             "new_activity_sessions": 1000,
             "new_meals": 200,
@@ -415,7 +417,12 @@ CONFIG_DEFAULTS: dict[ConfigKey, JsonValue] = {
         "avatar_side": 512,
         "webp_quality": 85,
     },
-    ConfigKey.PLANS: {"free_routines": 3, "free_progress_ranges": ["week", "month"]},
+    # Off until people can buy Premium (DECISIONS D-24).
+    ConfigKey.PLANS: {
+        "limits_enabled": False,
+        "free_routines": 3,
+        "free_progress_ranges": ["week", "month"],
+    },
     ConfigKey.UPLOADS: {
         "photo_max_mb": 10,
         "max_photos_total": 1000,

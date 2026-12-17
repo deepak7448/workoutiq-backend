@@ -44,7 +44,7 @@ CLEAN_PHASE_1 = (
             "nutrition_foods",
         )
     ),
-    # The table refuses TRUNCATE (migration 0018); the owner can lift that for the test reset only.
+    # The table refuses TRUNCATE (migration 0001); the owner can lift that for the test reset only.
     "ALTER TABLE audit_logs DISABLE TRIGGER audit_logs_no_truncate",
     "TRUNCATE audit_logs",
     "ALTER TABLE audit_logs ENABLE TRIGGER audit_logs_no_truncate",
@@ -132,7 +132,7 @@ async def running_app(app_settings: Settings) -> AsyncIterator[tuple[FastAPI, As
     async with (
         # The default 5 s start-up timeout fails tests when this shared machine is busy.
         LifespanManager(app, startup_timeout=30),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as client,
     ):
         yield app, client
 

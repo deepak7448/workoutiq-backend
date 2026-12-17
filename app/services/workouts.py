@@ -4,6 +4,7 @@ count deletion. Every read and write is the caller's own (another person's worko
 import uuid
 from collections.abc import Iterable, Sequence
 from datetime import datetime
+from itertools import accumulate
 from typing import Any
 
 from arq.connections import ArqRedis
@@ -12,11 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError, field_error, field_problem
 from app.core.instants import local_time, offset_minutes
 from app.core.messages import ErrorCode, FieldError
-from app.core.pagination import KeysetPage, KeysetParams
+from app.core.pagination import FULL_WORKOUTS_MAX_LIMIT, KeysetPage, KeysetParams, cursor_after
+from app.models.workouts import UserWorkout
 from app.repositories import heart_rate, workouts
 from app.repositories.workouts import SET_FIELDS, Block
 from app.schemas.meta import WorkoutLimits
 from app.schemas.workouts import (
+    MAX_FLAT_SETS,
     FlatSetUpload,
     HeartRateSummary,
     Set,
@@ -212,27 +215,43 @@ class WorkoutsService:
         workout = await workouts.get_workout(self.session, user_id, client_uuid)
         if workout is None:
             return None
-        exercises: list[WorkoutExercise] = []
-        position = None
-        for row in await workouts.content_of(self.session, workout.id):
-            if row.exercise_position != position:
-                position = row.exercise_position
-                exercises.append(WorkoutExercise(exercise_id=row.exercise_key, sets=[]))
+        (full,) = await self.with_content(user_id, [workout])
+        return full
+
+    async def with_content(self, user_id: uuid.UUID, rows: Sequence[UserWorkout]) -> list[Workout]:
+        """The workouts with their exercises, sets and heart rate, in two queries whatever their number."""
+        if not rows:
+            return []
+        exercises: dict[uuid.UUID, list[WorkoutExercise]] = {row.id: [] for row in rows}
+        block = None
+        for row in await workouts.content_of(self.session, user_id, list(exercises)):
+            blocks = exercises[row.workout_id]
+            if (row.workout_id, row.exercise_position) != block:
+                block = (row.workout_id, row.exercise_position)
+                blocks.append(WorkoutExercise(exercise_id=row.exercise_key, sets=[]))
             if row.set_id is not None:
-                exercises[-1].sets.append(Set(**{name: getattr(row, name) for name in SET_FIELDS}))
-        return Workout(
-            id=workout.id,
-            client_uuid=workout.client_uuid,
-            local_id=workout.local_id,
-            routine_id=workout.routine_ref,
-            name=workout.name,
-            started_at=local_time(workout.started_at, workout.tz_offset_min),
-            duration_s=workout.duration_s,
-            notes=workout.notes,
-            exercises=exercises,
-            heart_rate=await self.heart_rate_of(user_id, client_uuid),
-            received_at=workout.received_at,
-        )
+                blocks[-1].sets.append(Set(**{name: getattr(row, name) for name in SET_FIELDS}))
+        refs = [workout_ref(row.client_uuid) for row in rows]
+        summaries = {
+            summary.subject_ref: summary_of(summary)
+            for summary in await heart_rate.find_many(self.session, user_id, "workout", refs)
+        }
+        return [
+            Workout(
+                id=row.id,
+                client_uuid=row.client_uuid,
+                local_id=row.local_id,
+                routine_id=row.routine_ref,
+                name=row.name,
+                started_at=local_time(row.started_at, row.tz_offset_min),
+                duration_s=row.duration_s,
+                notes=row.notes,
+                exercises=exercises[row.id],
+                heart_rate=summaries.get(workout_ref(row.client_uuid)),
+                received_at=row.received_at,
+            )
+            for row in rows
+        ]
 
     async def heart_rate_of(self, user_id: uuid.UUID, client_uuid: uuid.UUID) -> HeartRateSummary | None:
         """Found by the workout's client_uuid, so a summary sent before the workout is part of it."""
@@ -257,6 +276,29 @@ class WorkoutsService:
             for row in rows.items
         ]
         return KeysetPage(items=items, next_cursor=rows.next_cursor)
+
+    async def full_history(
+        self, user_id: uuid.UUID, params: KeysetParams, start: datetime | None, end: datetime | None
+    ) -> KeysetPage[Workout]:
+        """`history` with whole workouts, for a phone restoring an account. Imports have no exercises or sets
+        and come whole from `GET /v1/imported-workouts`, so they are left out."""
+        if params.limit > FULL_WORKOUTS_MAX_LIMIT:
+            raise field_error("limit", FieldError.TOO_LARGE, max=FULL_WORKOUTS_MAX_LIMIT)
+        page = await workouts.logged_page(self.session, user_id, params, start, end)
+        rows, next_cursor = list(page.items), page.next_cursor
+        fitting = await self.fitting(user_id, rows)
+        if fitting < len(rows):
+            rows = rows[:fitting]
+            next_cursor = cursor_after(rows[-1].started_at, rows[-1].id)
+        return KeysetPage(items=await self.with_content(user_id, rows), next_cursor=next_cursor)
+
+    async def fitting(self, user_id: uuid.UUID, rows: Sequence[UserWorkout]) -> int:
+        """How many of these workouts fit in one answer. Fifty ordinary ones always do; fifty of the largest
+        allowed would be 300,000 sets and hold the server up for seconds."""
+        counts = await workouts.set_counts(self.session, user_id, [row.id for row in rows])
+        totals = accumulate(counts.get(row.id, 0) for row in rows)
+        # The first always fits: no workout has more sets than this.
+        return sum(total <= MAX_FLAT_SETS for total in totals)
 
     async def exercise_ids(self, user_id: uuid.UUID, keys: list[tuple[str, str]]) -> dict[str, uuid.UUID]:
         """`[(field path, catalogue key)]` → key → id; an unknown key is a 422 on its path."""

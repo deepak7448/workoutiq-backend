@@ -498,7 +498,7 @@ async def test_missing_or_bad_token_is_401(api: Api) -> None:
 
 
 def client_from(api: Api, ip: str) -> AsyncClient:
-    return AsyncClient(transport=ASGITransport(app=api.app, client=(ip, 50000)), base_url="http://test")
+    return AsyncClient(transport=ASGITransport(app=api.app, client=(ip, 50000)), base_url="http://testserver")
 
 
 async def clear_login_rate_limits(api: Api) -> None:

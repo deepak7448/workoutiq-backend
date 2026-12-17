@@ -72,8 +72,8 @@ async def save_routine(
     routines: RoutinesServiceDep,
     response: Response,
 ) -> CustomRoutine:
-    """Create (201) or replace (200) by the phone's id. A 4th routine on the free plan → 403
-    `premium_required` (DECISIONS D-19); replacing one always works."""
+    """Create (201) or replace (200) by the phone's id. While plan limits are on, a 4th routine on the free
+    plan → 403 `premium_required` (DECISIONS D-19, D-24); replacing one always works."""
     routine, created = await routines.save(caller.user, client_id, body)
     response.status_code = 201 if created else 200
     return routine

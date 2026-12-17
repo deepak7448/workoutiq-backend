@@ -1,6 +1,6 @@
 """Personal records (progress.json `strength`), the same rules as the phone's `progress_math.dart strengthOf`.
 
-Walk sessions oldest first; within each exercise of a session look only at done sets:
+Walk sessions oldest first; within each strength exercise of a session look only at done sets:
 - every done set at 0 kg (bodyweight): the most reps in one set (`most_reps_bodyweight`);
 - else the heaviest set (most kg, then more reps) and the best estimated 1RM (Epley, reps within
   `valid_reps`). A record is replaced only by a strictly better value, so ties keep the earlier set.
@@ -86,7 +86,7 @@ def e1rm(kg: Decimal, reps: int, valid_reps: ValidReps) -> float | None:
 
 
 def personal_records(sets: Iterable[DoneSet], valid_reps: ValidReps) -> list[dict[str, Any]]:
-    """`sets` in session order, as `workouts.done_sets` returns them. Returns progress_records rows."""
+    """`sets` in session order, as `workouts.strength_sets` returns them. Returns progress_records rows."""
     best: dict[tuple[uuid.UUID, str], Candidate] = {}
 
     def offer(record_type: str, candidate: Candidate) -> None:
@@ -133,7 +133,7 @@ def progress_revision_key(user_id: uuid.UUID | str) -> str:
 async def refresh_records(session: AsyncSession, user_id: uuid.UUID, valid_reps: ValidReps) -> None:
     """Rebuilds the person's records from all their workouts (derived data, never typed in)."""
     await workouts.lock_progress(session, user_id)
-    sets = await workouts.done_sets(session, user_id)
+    sets = await workouts.strength_sets(session, user_id)
     await workouts.replace_progress_records(session, user_id, personal_records(sets, valid_reps))
     await session.commit()
 
@@ -159,8 +159,10 @@ class ProgressService:
 
     async def progress(self, user: User, span: ProgressRange, today: date | None, strength: bool) -> Progress:
         """DECISIONS D-19: the free plan reads the ranges in `plans.free_progress_ranges` (week and month);
-        another range, or the strength series, is Premium. Records and measurements are never limited."""
-        if strength or span not in (await self.meta.plans()).free_progress_ranges:
+        another range, or the strength series, is Premium while plan limits are on (D-24). Records and
+        measurements are never limited."""
+        plans = await self.meta.plans()
+        if plans.limits_enabled and (strength or span not in plans.free_progress_ranges):
             await require_premium(self.meta, user.id)
         last = today or datetime.now(UTC).date()
         first = monday_of(last) - timedelta(weeks=RANGE_WEEKS[span] - 1)

@@ -51,7 +51,7 @@ def make_app() -> FastAPI:
 async def call(method: str, path: str, **kwargs: object) -> tuple[int, dict[str, object], dict[str, str]]:
     # raise_app_exceptions=False: see the 500 the client gets instead of the test re-raising the crash.
     transport = ASGITransport(app=make_app(), raise_app_exceptions=False)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
+    async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         response = await client.request(method, path, **kwargs)  # type: ignore[arg-type]
     return response.status_code, response.json()["error"], dict(response.headers)
 

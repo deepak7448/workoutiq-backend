@@ -6,7 +6,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 Difficulty = Literal["beginner", "intermediate", "advanced"]
-ExerciseType = Literal["compound", "isolation"]
+ExerciseType = Literal["compound", "isolation", "stretching", "cardio"]
 Role = Literal["primary", "secondary"]
 MediaStatus = Literal["pending", "ready", "failed"]
 # Catalogue ids are the seed's snake_case keys. The pattern also keeps out NUL, which Postgres text refuses.
@@ -21,6 +21,10 @@ class MuscleGroup(BaseModel):
     display_name: str
     group_word: str
     order: int
+    # The glyph, described for whoever draws it (English only), and its screen-reader label. Null on a group
+    # made in the admin.
+    icon: str | None
+    icon_label: str | None
 
 
 class Muscle(BaseModel):

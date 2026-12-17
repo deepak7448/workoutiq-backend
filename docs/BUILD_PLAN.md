@@ -486,6 +486,8 @@ status rules (API.md §4), with no duplicates on retry.
   `workoutiq-mobile/test/fixtures/sync/*.json`. Step 2: the backend tests read those files **in place** and post
   them to C1/C2. Every fixture must return 2xx. Until step 1 exists, hand-written fixtures copied from
   `sync_service.dart` are used and marked temporary.
+  *Changed 2026-12-16:* the phone writes one `requests.json` instead, copied to `tests/fixtures/phone_sync/`; the
+  workouts in `tests/contract/fixtures/sync/` stay hand-written.
 - Idempotency: same C1 three times → one row, same `id`; concurrent duplicates (two tasks) → one row; same key with
   an edited body → replaced; C2 removes a set that disappeared; C3 twice → 204 both times.
 - Validation: each bound in API.md §4.3 just inside (2xx) and just outside (422 with the right field path);

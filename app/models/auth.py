@@ -46,6 +46,8 @@ class User(UuidPk, Timestamps, Base):
     status: Mapped[str] = mapped_column(Text, server_default="active")
     last_active_at: Mapped[datetime | None]
     deleted_at: Mapped[datetime | None]
+    # When the database was last restored from a backup with this account in it (scripts/after_restore.py).
+    restored_at: Mapped[datetime | None]
 
     # Every user query needs the role, and it is one small row: always joined.
     staff_role: Mapped["UserRole | None"] = relationship(lazy="joined", foreign_keys="UserRole.user_id")
@@ -238,7 +240,7 @@ class UserConsent(UuidPk, Timestamps, Base):
 
 
 class AuditLog(UuidPk, Base):
-    """Append-only: a trigger refuses UPDATE and DELETE (migration 0015). No FK on the actor, so purging a
+    """Append-only: a trigger refuses UPDATE and DELETE (migration 0001). No FK on the actor, so purging a
     user keeps the history."""
 
     __tablename__ = "audit_logs"

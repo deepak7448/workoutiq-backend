@@ -1,6 +1,7 @@
 """Heart-rate summaries, always scoped to the owner's `user_id`."""
 
 import uuid
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi_pagination.ext.sqlalchemy import apaginate
@@ -31,6 +32,17 @@ async def find(session: AsyncSession, user_id: uuid.UUID, kind: str, ref: str) -
         HeartRateSummary.subject_ref == ref,
     )
     return await session.scalar(query)
+
+
+async def find_many(
+    session: AsyncSession, user_id: uuid.UUID, kind: str, refs: Sequence[str]
+) -> Sequence[HeartRateSummary]:
+    query = select(HeartRateSummary).where(
+        HeartRateSummary.user_id == user_id,
+        HeartRateSummary.subject_kind == kind,
+        HeartRateSummary.subject_ref.in_(refs),
+    )
+    return (await session.scalars(query)).all()
 
 
 async def page(

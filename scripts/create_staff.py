@@ -18,6 +18,7 @@ from app.core.errors import AppError
 from app.core.permissions import STAFF_ROLES, StaffRole
 from app.db.session import create_engine
 from app.schemas.auth import check_new_password, normalize_email
+from app.services.meta import ConfigCache, MetaService
 from app.services.users import UsersService
 
 
@@ -26,7 +27,8 @@ async def create_staff(email: str, password: str, role: StaffRole, name: str | N
     engine = create_engine(settings.database_url)
     try:
         async with AsyncSession(engine, expire_on_commit=False) as session, s3_storage(settings) as storage:
-            user = await UsersService(session, storage).create_staff(email, password, role, name)
+            meta = MetaService(session, ConfigCache())
+            user = await UsersService(session, storage, meta).create_staff(email, password, role, name)
     finally:
         await engine.dispose()
     print(f"Created {role} {user.id}")

@@ -21,13 +21,14 @@ daily caps, image sizes, client names) stay private.
 | Key and field | Default | Range | Was | Reason |
 |---|---|---|---|---|
 | `limits.workout.*` | 1000 kg / 3600 / 86400 s / 60 / 100 | `limits_ranges.workout` | config since phase 3 | product limit; the schema ceilings stay code (DB CHECKs) |
-| `limits.daily.workouts`, `health_uploads`, `new_activity_sessions` | 50 / 500 / 1000 | `limits_ranges.daily` | config since phase 3–4b | product caps per person per 24 h |
+| `limits.daily.workouts`, `health_uploads`, `new_activity_sessions` | 100 / 500 / 1000 | `limits_ranges.daily` | config since phase 3–4b | product caps per person per 24 h |
 | `limits.daily.new_meals` | 200 | 40–400 (2× default, like the other daily caps) | `NEW_MEALS_PER_DAY` in `services/nutrition.py` | product cap per person per 24 h |
 | `limits.daily.new_photos` | 20 | 5–40 | new (user decision 2026-12-10) | new progress photos per person per 24 h (429); avatars don't count; public |
 | `image_sizes.photo_max_side` | 2048 px | 1024–2048 (D-14 ceiling) | `PHOTO_MAX_SIDE` in `services/uploads.py` | user decision 2026-12-10; new uploads only |
 | `image_sizes.thumb_side` | 400 px | 200–800, below `photo_max_side` | `THUMB_SIDE` | same |
 | `image_sizes.avatar_side` | 512 px | 256–1024 | `AVATAR_SIDE` | same |
 | `image_sizes.webp_quality` | 85 | 60–95 | `WEBP_QUALITY` in `services/file_checks.py` | user decision 2026-12-10: image quality is a product choice; new uploads only |
+| `plans.limits_enabled` | `false` | `true` / `false` | new (user decision 2026-12-16, D-24) | whether the free plan's limits apply: premium programs, `free_routines`, `free_progress_ranges` and the strength series. Off until people can buy Premium. The AI coach is Premium either way; public |
 | `plans.free_routines` | 3 | 1–20 | `FREE_CUSTOM_ROUTINES` in `services/users.py` | D-19 entitlement (product) |
 | `plans.free_progress_ranges` | `["week", "month"]` | a list of `week` / `month` / `year`, at least one, no repeats | `FREE_ANALYTICS_WEEKS` (then `plans.free_analytics_weeks`) | user decision 2026-12-10, D-19: the `/v1/progress` ranges the free plan gets; public |
 | `uploads.photo_max_mb` | 10 | 1–10 (D-14 ceiling) | `MAX_PHOTO_BYTES` as the only check | product size; `MAX_PHOTO_BYTES` stays the hard ceiling in the schema and the worker; public |
@@ -72,7 +73,7 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `sync_limit` | `app/api/deps.py` | code | rate limit protecting the server (120/min) |
 | `admin_limit` | `app/api/deps.py` | code | rate limit protecting the server (120/min) |
 | `personal_reads` | `app/api/deps.py` | code | rate limit protecting the server (300/min) |
-| `photo_limit` | `app/api/deps.py` | code | rate limit protecting storage (20 upload starts/h) |
+| `MAX_ROUTINES` | `app/services/routines.py` | code | abuse bound: 200 custom routines per person while `plans.limits_enabled` is off (422) |
 | `PURCHASE_CHECKS_PER_HOUR` | `app/api/deps.py` | code | rate limit protecting the stores' API quotas: 30 purchase checks/h per person (verify counts one, restore one per distinct proof) |
 | `purchase_limit` | `app/api/deps.py` | code | the verify route's use of `PURCHASE_CHECKS_PER_HOUR` (window 1 h) |
 | `REPORTS_PER_DAY` | `app/services/admin/people.py` | code | rate limit bounding spam the support team reads: 20 saved reports in any 24 h per person (replays and refused reports don't count; fix round 2026-12-11) |
@@ -98,6 +99,7 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `read_limit` | `app/api/v1/heart_rate.py` | code | rate limit protecting the server |
 | `read_limit` | `app/api/v1/imports.py` | code | rate limit protecting the server |
 | `read_limit` | `app/api/v1/workouts.py` | code | rate limit protecting the server |
+| `full_read_limit` | `app/api/v1/workouts.py` | code | rate limit protecting the server: 60/min for reads of whole workouts, which are heavy to build |
 | `router` | `app/api/v1/catalog.py` | code | the catalogue rate limit (300/min) on the router |
 | `router` | `app/api/v1/equipment.py` | code | the catalogue rate limit on the router |
 | `router` | `app/api/v1/exercises.py` | code | the catalogue rate limit on the router |
@@ -115,6 +117,7 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `VERIFY_PER_IP` | `app/services/auth.py` | code | security: code-check rate limit |
 | `VERIFY_PER_EMAIL` | `app/services/auth.py` | code | security: code-check rate limit |
 | `VERIFY_PER_EMAIL_PER_DAY` | `app/services/auth.py` | code | security: code-check rate limit |
+| `BODY_FORMAT` | `app/services/catalogue.py` | code | protocol: part of the catalogue ETags, raised when an answer gains or loses a field |
 | `CACHE_TTL_S` | `app/services/catalogue.py` | code | infrastructure: response cache lifetime |
 | `SNIFF_BYTES` | `app/services/file_checks.py` | code | upload pipeline: how much libmagic reads |
 | `MAX_PIXELS` | `app/services/file_checks.py` | code | security: decompression-bomb limit |
@@ -153,6 +156,7 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `RECHECK_EVERY` | `app/services/subscriptions.py` | code | infrastructure: … and weren't checked in the last hour |
 | `RECHECK_BATCH` | `app/services/subscriptions.py` | code | infrastructure: 50 rows a run, so a run (≤10 s per store call) ends within the job's 10 min timeout (`RECONCILE_TIMEOUT_S`, app/worker/main.py) |
 | `LAPSED_AFTER` | `app/services/subscriptions.py` | code | infrastructure: a Google row this long past its period with no notification is labelled expired (its access already ended with the period) |
+| `PHOTO_STARTS_PER_HOUR` | `app/services/uploads.py` | code | rate limit protecting storage: 20 new photo uploads/h, progress photos and avatar together; starting the same photo again doesn't count |
 | `PUT_LINK_TTL_S` | `app/services/uploads.py` | code | security: presigned PUT lifetime |
 | `UPLOAD_TTL` | `app/services/uploads.py` | code | security: how long an upload may wait for its PUT |
 | `MAX_PIXELS` | `app/services/video.py` | code | security: largest video frame accepted (4K), a decode bound |
@@ -178,7 +182,7 @@ Rate limits written inline as `rate_limit(bucket, limit, window_s)` arguments ar
 not a product choice). The guard test doesn't read call arguments, so every one is stated here: `catalogue`
 300/min (every catalogue router), `public` 300/min (`/v1/meta/*`), `me` 300/min, `reads` 300/min,
 `activity` / `heart_rate` / `imports` / `workouts` reads 300/min each, `sync` 120/min, `admin` 120/min,
-`photos` 20/h (upload starts, photos and avatar together), `exports` 3 per 24 h (`EXPORTS_PER_DAY`), `purchases` 30/h (subscription verify one, restore one per
+`photos` 20/h (`PHOTO_STARTS_PER_HOUR`), `exports` 3 per 24 h (`EXPORTS_PER_DAY`), `purchases` 30/h (subscription verify one, restore one per
 distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks), `public` 300/min also on `/v1/subscriptions/plans`, `coach` 10/min (model answers; fixed replies have no per-minute limit, only `coach.fixed_replies_per_day`), `password_change` 5/min, `account_delete` 5/min per person (`DELETE /v1/me`, a password check like password change), and `sync_day`
 (`limits.daily.workouts`, the configured cap). A new `rate_limit(...)` call adds its numbers to this list.
 
@@ -201,7 +205,7 @@ distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks)
 | `ADULT_AGE` | `app/schemas/me.py` | legal (18+) |
 | `MAX_DEVICE_NAME`, `MAX_HEART_RATE_REF` | `app/schemas/imports.py` | protocol bounds (D-16: Bluetooth's 248) |
 | `KEY_MAX_LENGTH`; `Field`/`StringConstraints` limits in `app/schemas/*` (names, heights, weights, tape, text lengths) | `app/schemas/` | parsing bounds and DB CHECKs |
-| `DEFAULT_LIMIT`, `CATALOGUE_MAX_LIMIT`, `PERSONAL_MAX_LIMIT`, `CURSOR_MAX_LENGTH` | `app/core/pagination.py` | page sizes (protocol and load) |
+| `DEFAULT_LIMIT`, `CATALOGUE_MAX_LIMIT`, `PERSONAL_MAX_LIMIT`, `FULL_WORKOUTS_MAX_LIMIT`, `CURSOR_MAX_LENGTH` | `app/core/pagination.py` | page sizes (protocol and load) |
 | `EARLIEST`, `LATEST`, `MAX_OFFSET` | `app/core/instants.py` | timezone and date bounds |
 | `OUTAGE_RETRY_AFTER_S` | `app/core/errors.py` | protocol (`Retry-After`) |
 | `MIN_SECRET_BYTES` | `app/core/config.py` | security |
@@ -216,6 +220,8 @@ distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks)
 | `UPLOAD_JOB_TIMEOUT_S`, `CHECK_MARGIN_S` | `app/worker/main.py` | infrastructure: the default worker's arq job timeout (300 s, arq's default spelled out); an upload check stops itself 20 s before its worker's job timeout and rejects the upload (`upload_failed`) |
 | `VIDEO_JOB_TIMEOUT_S` | `app/worker/main.py` | infrastructure: the video worker's arq job timeout (probe 30 s + encode 300 s + 60 s for storage = 390 s); the video worker runs one job at a time (`max_jobs = 1`) |
 | JWT lifetimes (`ACCESS_TOKEN_TTL_S`, `REFRESH_TOKEN_TTL_DAYS`) | env (`app/core/config.py`) | security, per deploy |
+| `ALLOWED_HOSTS` (JSON list; dev/test default `localhost`, `127.0.0.1`, `testserver`) | env (`app/core/config.py`) | security, per deploy: the API domain (infra/ sets it); staging and prod refuse `*` and local names |
+| `HEALTH_PATHS` | `app/middleware/trusted_host.py` | protocol: `/healthz`, `/readyz` skip the Host check (the ALB's health check sends the task's IP) |
 
 Recovery and personal-record rules (thresholds, role weights, valid reps for the e1RM) are not constants: they are
 read from `fitzone-design/data/progress.json`, which the phone reads too. That file keeps the two in step; moving
@@ -232,5 +238,6 @@ them into the table would let the server drift from the phone.
 - `HISTORY_MESSAGES` (6): how much of a conversation the coach remembers is a product choice, but it is also the
   main lever on input tokens (cost). Kept in code.
 - The proposed `coach` ranges (above), and the two token prices: placeholders until you set them.
+- `MAX_ROUTINES` (200): a proposal. There was no cap to reuse (Premium has none).
 - The proposed ranges for `limits.daily.new_meals` (40–400), `plans.free_routines` (1–20) and the
   `uploads.photo_max_mb` floor (1).

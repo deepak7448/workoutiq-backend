@@ -1,7 +1,6 @@
 """Phase 6, the AI coach (API.md §2, §13, §20): the event stream, error bodies and `prompt_id`s against what
-API.md and coach.json promise, and against the phone's coach today. The phone has no coach client yet: its
-coach screen answers from local rules as labelled sample answers (coach_engine.dart), so phone gaps are
-strict xfails naming the owner."""
+API.md and fitzone-design's coach.json and copy_states.json promise. No app screen uses the coach (DECISIONS
+D-24), so nothing is compared with the phone."""
 
 import json
 import re
@@ -22,15 +21,9 @@ from tests.integration.test_coach import COACH_DEFAULTS, QUESTION, BrokenAI
 
 pytestmark = pytest.mark.contract
 
-WORKSPACE = Path(__file__).resolve().parents[3]
-SEED_COACH = json.loads((WORKSPACE / "fitzone-design" / "data" / "coach.json").read_text())
-SEED_COACH_HI = json.loads(
-    (WORKSPACE / "fitzone-design" / "data" / "i18n" / "hi_IN" / "coach.json").read_text()
-)
-PHONE = WORKSPACE / "workoutiq-mobile"
-PHONE_LOCALE = json.loads((PHONE / "assets" / "locales" / "en_US.json").read_text())
-PHONE_COACH = json.loads((PHONE / "assets" / "data" / "coach.json").read_text())
-PHONE_ENGINE = (PHONE / "lib/app/modules/coach/controllers/coach_engine.dart").read_text()
+DATA = Path(__file__).resolve().parents[3] / "fitzone-design" / "data"
+SEED_COACH = json.loads((DATA / "coach.json").read_text())
+SEED_COACH_HI = json.loads((DATA / "i18n" / "hi_IN" / "coach.json").read_text())
 
 COACH_API = section(API_MD, "13")
 CONVERSATIONS = "/api/v1/ai-coach/conversations"
@@ -170,9 +163,9 @@ async def test_each_coach_json_prompt_id_is_accepted_or_refused_as_documented(
     assert (asked["prompt_id"], asked["content"]) == (prompt["id"], prompt["label"])
 
 
-def test_every_phone_suggestion_chip_is_a_prompt_id_the_server_takes() -> None:
-    """The phone's chips are coach.json prompts with `spec_example` (coach_engine.dart `chips`)."""
-    chips = {prompt["id"] for prompt in PHONE_COACH["prompts"] if prompt.get("spec_example")}
+def test_every_suggestion_chip_is_a_prompt_id_the_server_takes() -> None:
+    """The chips are the coach.json prompts with `spec_example`."""
+    chips = {prompt["id"] for prompt in SEED_COACH["prompts"] if prompt.get("spec_example")}
 
     assert chips
     assert chips <= prompt_ids(SEED_COACH, placeholder=False)
@@ -306,56 +299,12 @@ def test_openapi_pages_the_lists_and_deletes_with_204(openapi: dict[str, Any]) -
     assert "204" in paths[f"{CONVERSATIONS}/{{id}}"]["delete"]["responses"]
 
 
-# --- the phone's coach today (owner: flutter-engineer unless named) ---
+# --- copy ---
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: the phone has no coach client: coach_controller.dart:79 answers every question from the "
-    "local CoachEngine; nothing calls POST /v1/ai-coach/chat, reads its event stream, or sends an "
-    "Idempotency-Key and Accept-Language (flutter-engineer)",
-)
-def test_the_phone_calls_the_coach_api() -> None:
-    sources = "".join(file.read_text() for file in (PHONE / "lib").rglob("*.dart"))
-
-    assert "/v1/ai-coach/chat" in sources
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: CoachAnswerKind (coach_engine.dart:15) has no `model`, and the answer card labels every "
-    "non-fixed answer 'Sample answer' (coach_answer_card.dart:67, isSample at coach_engine.dart:63); a real "
-    "model answer must not carry that label (flutter-engineer)",
-)
-def test_the_phone_knows_every_answer_kind_the_server_sends() -> None:
-    names = re.search(r"enum CoachAnswerKind \{([^}]*)\}", PHONE_ENGINE)
-    assert names
-    phone_kinds = {re.sub(r"([A-Z])", r"_\1", name.strip()).lower() for name in names.group(1).split(",")}
-
-    assert {"model", "red_flag", "safety"} <= phone_kinds
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: the coach text box (coach_view.dart:195 FzTextField, fields.dart:40) has no maxLength, so "
-    "the phone can send over 1000 characters and get 422 (API.md §13 message 1-1000). Cap it, then "
-    "delete this test (flutter-engineer)",
-)
-def test_the_phone_caps_the_question_at_1000_characters() -> None:
-    view = (PHONE / "lib/app/modules/coach/views/coach_view.dart").read_text()
-
-    assert "maxLength" in view
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: the phone's locales (assets/locales/en_US.json, generated 2026-12-10) have no "
-    "`states_errors_*` keys: copy_states.json `errors` (fitzone-design) was added after the last "
-    "tool/sync_data.dart run, so a coach refusal can only show the generic 'went wrong on our side' error. "
-    "Re-sync, regenerate the locales and map each code (flutter-engineer)",
-)
 @pytest.mark.parametrize(
     "code", ["coach_daily_limit", "coach_disabled", "coach_quota_reached", "premium_required"]
 )
-def test_the_phone_has_copy_for_each_coach_refusal(code: str) -> None:
-    assert f"states_errors_{code}" in PHONE_LOCALE
+def test_each_coach_refusal_has_copy(code: str) -> None:
+    for doc in ("copy_states.json", "i18n/hi_IN/copy_states.json"):
+        assert json.loads((DATA / doc).read_text())["errors"].get(code), doc

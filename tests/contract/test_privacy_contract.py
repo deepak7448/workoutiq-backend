@@ -43,8 +43,10 @@ SYNC_PRIVACY = json.loads((WORKSPACE / "fitzone-design" / "data" / "sync_privacy
 ADMIN_DEMO = WORKSPACE / "fitzone-design" / "data" / "admin_demo.json"
 # The top-level groups of sync_privacy.json `export_fields` (`workouts[].id` → `workouts`).
 EXPORT_HEADS = {re.split(r"[.\[]", path)[0] for path in SYNC_PRIVACY["export_fields"]}
-SETTINGS_SRC = WORKSPACE / "workoutiq-mobile" / "lib" / "app" / "modules" / "settings"
+PHONE_LIB = WORKSPACE / "workoutiq-mobile" / "lib"
+SETTINGS_SRC = PHONE_LIB / "app" / "modules" / "settings"
 PHONE_EXPORT = SETTINGS_SRC / "controllers" / "data_export.dart"
+PHONE_ACCOUNT = SETTINGS_SRC.parents[1] / "data" / "services" / "account_service.dart"
 PHONE_DELETE = (
     SETTINGS_SRC / "controllers" / "delete_account_controller.dart",
     SETTINGS_SRC / "views" / "delete_account_view.dart",
@@ -64,6 +66,7 @@ SECTION_16 = sorted(documented_routes(section(API_MD, "16")))
 def test_section_16_lists_the_phase_10_routes() -> None:
     assert {
         ("POST", f"{ME}/export"),
+        ("GET", f"{ME}/export"),
         ("GET", f"{ME}/export/{{export_id}}"),
         ("DELETE", ME),
         ("DELETE", f"{ME}/coach-chats"),
@@ -88,6 +91,13 @@ def test_export_poll_answers_200_data_export(openapi: dict[str, Any]) -> None:
     operation = openapi["paths"][f"{ME}/export/{{export_id}}"]["get"]
 
     assert schema_ref(operation["responses"]["200"]["content"]) == "DataExport"
+
+
+def test_latest_export_answers_data_export_or_null(openapi: dict[str, Any]) -> None:
+    operation = openapi["paths"][f"{ME}/export"]["get"]
+    answer = operation["responses"]["200"]["content"]["application/json"]["schema"]
+
+    assert answer["anyOf"] == [{"$ref": "#/components/schemas/DataExport"}, {"type": "null"}]
 
 
 def test_account_deletion_takes_the_request_and_answers_202(openapi: dict[str, Any]) -> None:
@@ -337,34 +347,28 @@ async def test_a_wrong_or_missing_password_is_a_password_field_error(api: Api) -
     assert missing.json()["error"]["fields"]["password"]["key"] == "errors.field_required"
 
 
-@drift(
-    "flutter",
-    "DELETE /v1/me needs `password` (API.md §16; 422 without it) but the phone's delete screen asks only "
-    "for the typed word (delete_account_controller.dart:26, delete_account_view.dart has no password "
-    'field). The phone must also send `confirm` as exactly "DELETE" (it accepts any case and spaces)',
-)
-def test_the_phones_delete_screen_asks_for_the_password() -> None:
+def test_the_phone_deletes_with_the_password_and_ignores_store_subscription() -> None:
+    """The screen asks for the password and AccountService sends it. The answer (`store_subscription`, the
+    store that still bills) is dropped whole: no subscription was ever sold (DECISIONS D-24), so
+    whatever it holds can't stop the phone from finishing the delete."""
     assert all("password" in file.read_text().lower() for file in PHONE_DELETE)
-
-
-@drift(
-    "flutter",
-    "the Premium note comes from the local demo plan (delete_account_controller.dart:24 isPremium) and says "
-    "cancel *first*; the server answers `store_subscription` (google_play|app_store) after deleting, so "
-    "the phone should name that store from the 202 body (copy_profile delete_subscription_note)",
-)
-def test_the_phone_reads_store_subscription() -> None:
-    assert any("store_subscription" in file.read_text() for file in PHONE_DELETE)
+    service = PHONE_ACCOUNT.read_text()
+    # A statement of its own: nothing is read from the answer.
+    assert (
+        "\n      await api.send('DELETE', '/v1/me', body: {'password': password, 'confirm': 'DELETE'});\n"
+        in service
+    )
+    assert not any("store_subscription" in file.read_text() for file in PHONE_LIB.rglob("*.dart"))
 
 
 def test_the_phone_has_copy_for_each_phase_10_refusal() -> None:
-    """422 fields.password `password_wrong`, the 409 reasons `last_admin` and `export_running` (the phone
-    shows details.reason)."""
+    """422 fields.password `password_wrong`, the 409 reason `last_admin`. A 409 `export_running` has no line
+    of its own: the phone shows the download that is already being made."""
     copy = json.loads((WORKSPACE / "fitzone-design" / "data" / "copy_states.json").read_text())
 
     assert copy["errors"].get("password_wrong")
     assert copy["conflict"].get("last_admin")
-    assert copy["strings"].get("export_already_running")
+    assert copy["strings"].get("export_preparing")
 
 
 # --- admin: config `retention` / `grievance_contact` and users.delete ---

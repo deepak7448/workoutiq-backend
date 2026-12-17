@@ -56,7 +56,7 @@ async def test_a_crash_is_reported_without_personal_data(
     app = create_app(settings)
     app.add_api_route("/crash/{email}", crash, methods=["POST"])
     transport = ASGITransport(app=app, raise_app_exceptions=False)
-    async with LifespanManager(app), AsyncClient(transport=transport, base_url="http://test") as client:
+    async with LifespanManager(app), AsyncClient(transport=transport, base_url="http://testserver") as client:
         response = await client.post(
             f"/crash/{EMAIL}?email={EMAIL}",
             json={"email": EMAIL, "weight_kg": float(WEIGHT)},

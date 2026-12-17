@@ -9,7 +9,7 @@ secrets go into AWS Secrets Manager or GitHub secrets only.
 
 | Piece | AWS service | Notes |
 |---|---|---|
-| api | ECS Fargate behind an ALB (HTTPS, ACM certificate) | health check `/readyz`: 503 only when the database or Redis is out of reach; the migration state is in its body (the smoke test and the "migrations differ" alarm check it), so old tasks keep serving through a deploy's migrations and after a rollback |
+| api | ECS Fargate behind an ALB (HTTPS, ACM certificate) | the HTTPS listener forwards only `Host: <api_domain>` (anything else: a fixed 404), and the app checks Host again (`ALLOWED_HOSTS`); health check `/readyz` (target-group checks go straight to each task with its IP as Host, so neither host check applies to them): 503 only when the database or Redis is out of reach; the migration state is in its body (the smoke test and the "migrations differ" alarm check it), so old tasks keep serving through a deploy's migrations and after a rollback |
 | worker, email-worker, video-worker | ECS Fargate (no inbound traffic) | `arq` with `WorkerSettings`, `EmailWorkerSettings`, `VideoWorkerSettings`; the video worker has its own security group, the only one the encoder lets in |
 | encoder | ECS Fargate in isolated subnets | ffmpeg for admin videos: no secrets, no AWS role, no route to the internet (only the ECR and logs endpoints, and S3 through a gateway endpoint whose policy allows our buckets and ECR's image layers only; DNS still resolves); turns a second request away (503) instead of buffering it |
 | migrations, database roles, weekly dump | one-off ECS tasks | run by the deploy, by hand once, and by EventBridge Scheduler |
@@ -173,8 +173,9 @@ rm ~/provided-staging.json
 Later keys (the AI key `AI_API_KEY`, the store keys `PLAY_*`, `APPSTORE_*`) go into the same secret; add each name
 to `provided_secret_keys` and their plain settings (`AI_MODEL`, `PLAY_PACKAGE_NAME`, …) to `extra_environment`
 in `terraform.tfvars`, then `tofu apply` and deploy. Staging and prod refuse to start with a placeholder, half a
-store, no Sentry DSN, console email, an `ADMIN_ORIGIN` that isn't `https://`, or `FORWARDED_ALLOW_IPS=*`
-(the module sets it to the ALB's subnets).
+store, no Sentry DSN, console email, an `ADMIN_ORIGIN` that isn't `https://`, `FORWARDED_ALLOW_IPS=*`
+(the module sets it to the ALB's subnets), or an `ALLOWED_HOSTS` with `*` or a local name (the module sets it to
+`["<api_domain>"]`; it is a plain setting, not a secret).
 
 ## 6. First deploy of staging
 
@@ -247,6 +248,11 @@ happens.
   become healthy; the deploy job then fails. Migrations must stay compatible with the release before them
   (expand → migrate → contract), so the old code runs on the new schema; `/readyz` stays 200 for it, and the
   "migrations differ" alarm reminds you after 15 minutes.
+- **New content goes one release after the code it needs:** a deploy seeds before it replaces the services, so
+  a new kind of content (a new exercise type, say) reaches the old code first. Once any environment is live,
+  release the code and migration first, the new content (`fitzone-design.ref`) in the next release.
+- **Migrations start at `0001`** (2026-12-16): one file with the whole schema replaced the first 27, before any
+  environment was deployed. A database made by the old files can't be upgraded: drop it, migrate and seed again.
 - **Logs:** CloudWatch → Log groups `/ecs/workoutiq-<env>/<service>` (30 days); older ones are in the `logs`
   bucket under `logs/` (Glacier: a restore takes hours).
 - **Backups:** RDS keeps 14 days of point-in-time recovery; the weekly dump (as `workoutiq_backup`, which can

@@ -164,7 +164,9 @@ class Loader:
                 "display_name": group.display_name,
                 "group_word": group.group_word,
                 "sort_order": group.order,
-                "i18n": hindi(overlay.get(group.id), "display_name", "group_word"),
+                "icon": group.icon,
+                "icon_label": group.icon_label,
+                "i18n": hindi(overlay.get(group.id), "display_name", "group_word", "icon_label"),
             }
             for group in self.data.groups
         ]
@@ -181,9 +183,10 @@ class Loader:
                 "group_id": groups[muscle.group],
                 "layer": muscle.layer,
                 "views": muscle.views,
+                "position": position,
                 "i18n": hindi(overlay.get(muscle.id), *texts),
             }
-            for muscle in self.data.muscles
+            for position, muscle in enumerate(self.data.muscles)
         ]
         muscles, open_keys = await self.load_admin_table(AnatomicalMuscle, rows)
         related_rows = [
@@ -206,9 +209,10 @@ class Loader:
             {
                 "key": row.id,
                 "display_name": row.display_name,
+                "position": position,
                 "i18n": hindi(overlay.get(row.id), "display_name"),
             }
-            for row in self.data.equipment
+            for position, row in enumerate(self.data.equipment)
         ]
 
     def category_rows(self) -> list[Row]:
@@ -221,9 +225,10 @@ class Loader:
                 "level": row.level,
                 "days_per_week": row.days_per_week,
                 "equipment_note": row.equipment_note,
+                "position": position,
                 "i18n": hindi(overlay.get(row.id), "name", "description", "equipment_note"),
             }
-            for row in self.data.categories
+            for position, row in enumerate(self.data.categories)
         ]
 
     # --- exercises ---
@@ -252,9 +257,10 @@ class Loader:
                 # A seeded exercise nobody edited in the admin is live; archiving is an admin edit.
                 "status": "published",
                 "archived_at": None,
+                "position": position,
                 "i18n": hindi(overlay.get(exercise.id), *texts),
             }
-            for exercise in self.data.exercises
+            for position, exercise in enumerate(self.data.exercises)
         ]
         exercises, open_keys = await self.load_admin_table(Exercise, rows)
         seeded_keys = [exercise.id for exercise in self.data.exercises]
@@ -275,9 +281,15 @@ class Loader:
             gear,
         )
 
+        # The index in the whole file: the snapshot lists the mapping in the file's order (DECISIONS D-22).
         mappings = [
-            {"exercise_id": exercises[m.exercise_id], "muscle_id": muscles[m.muscle_id], "role": m.role}
-            for m in self.data.exercise_muscles
+            {
+                "exercise_id": exercises[m.exercise_id],
+                "muscle_id": muscles[m.muscle_id],
+                "role": m.role,
+                "position": position,
+            }
+            for position, m in enumerate(self.data.exercise_muscles)
             if m.exercise_id in open_keys
         ]
         mapping_table = table_of(ExerciseMuscle)

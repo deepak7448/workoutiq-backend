@@ -1,22 +1,17 @@
-"""The `configuration` table (migration 0006), its key CHECK, and the per-process cache of checked values."""
+"""The `configuration` table, its key CHECK, and the per-process cache of checked values."""
 
 import asyncio
 import uuid
 from typing import Any
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 
-from app.core.config import Settings
 from app.models.configuration import ConfigKey, Configuration
 from app.repositories import configuration
 from app.services.meta import ConfigCache, MetaService
-from tests.conftest import ALEMBIC_INI, Api
+from tests.conftest import Api
 from tests.helpers import save_config
 
 pytestmark = pytest.mark.integration
@@ -38,57 +33,6 @@ async def test_the_check_lists_exactly_the_config_keys(api: Api) -> None:
     assert check is not None
     in_database = set(check.split("ARRAY[", 1)[1].split("]", 1)[0].replace("::text", "").split(", "))
     assert in_database == {f"'{key}'" for key in ConfigKey}
-
-
-def run_sql(settings: Settings, statement: str) -> list[Any]:
-    async def run() -> list[Any]:
-        engine = create_async_engine(settings.database_url, poolclass=NullPool)
-        async with engine.begin() as conn:
-            result = await conn.execute(text(statement))
-            rows = list(result) if result.returns_rows else []
-        await engine.dispose()
-        return rows
-
-    return asyncio.run(run())
-
-
-def test_the_migration_keeps_saved_rows_down_and_up(migrated_db: None, settings: Settings) -> None:
-    config = Config(str(ALEMBIC_INI))
-    config.attributes["database_url"] = settings.database_url
-    run_sql(settings, "DELETE FROM configuration WHERE key = 'coach_enabled'")
-    run_sql(settings, "INSERT INTO configuration (key, value) VALUES ('coach_enabled', 'false')")
-    try:
-        command.downgrade(config, "0005")
-        assert run_sql(settings, "SELECT value FROM app_config WHERE key = 'coach_enabled'") == [(False,)]
-    finally:
-        command.upgrade(config, "head")
-    try:
-        assert run_sql(settings, "SELECT value FROM configuration WHERE key = 'coach_enabled'") == [(False,)]
-    finally:
-        run_sql(settings, "DELETE FROM configuration WHERE key = 'coach_enabled'")
-
-
-def test_0021_strips_the_glb_limit_and_keeps_the_other_upload_limits(
-    migrated_db: None, settings: Settings
-) -> None:
-    """The 3D model left the server (DECISIONS D-22); a saved `uploads` value must still load after it."""
-    config = Config(str(ALEMBIC_INI))
-    config.attributes["database_url"] = settings.database_url
-    try:
-        command.downgrade(config, "0020")
-        run_sql(settings, "DELETE FROM configuration WHERE key = 'uploads'")
-        run_sql(
-            settings,
-            "INSERT INTO configuration (key, value)"
-            """ VALUES ('uploads', '{"glb_max_mb": 20, "video_max_s": 45}')""",
-        )
-        command.upgrade(config, "head")
-        assert run_sql(settings, "SELECT value FROM configuration WHERE key = 'uploads'") == [
-            ({"video_max_s": 45},)
-        ]
-    finally:
-        command.upgrade(config, "head")
-        run_sql(settings, "DELETE FROM configuration WHERE key = 'uploads'")  # startup puts the defaults back
 
 
 async def test_a_saved_change_shows_once_the_cache_expires(api: Api) -> None:
@@ -126,12 +70,21 @@ async def test_a_bad_saved_limit_keeps_its_default_and_is_not_logged(
 
     assert limits.workout.max_kg == max_kg
     assert limits.workout.max_reps == 3600  # missing: the default
-    assert limits.daily.workouts == 50
+    assert limits.daily.workouts == 100
     logged = capsys.readouterr().out
     assert '"event": "configuration_invalid"' in logged
     assert '"key": "limits.workout"' in logged
     assert "2000" not in logged
     assert "heavy" not in logged
+
+
+async def test_plans_saved_before_limits_enabled_existed_read_as_limits_off(api: Api) -> None:
+    """An older database needs no migration and no edit; the rest of the saved value stays."""
+    await save_config(api, ConfigKey.PLANS, {"free_routines": 5, "free_progress_ranges": ["week"]})
+
+    plans = (await api.client.get("/api/v1/meta/app-config")).json()["plans"]
+
+    assert plans == {"limits_enabled": False, "free_routines": 5, "free_progress_ranges": ["week"]}
 
 
 async def test_a_bad_saved_flag_keeps_its_default(api: Api) -> None:

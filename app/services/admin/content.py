@@ -178,7 +178,11 @@ class AdminContentService:
     async def create_exercise(self, caller: Caller, body: io.ExerciseInput) -> io.AdminExercise:
         await repo.lock(self.session, "admin:exercises")
         await self.check_exercise(body, None, full=False)
-        row = Exercise(key=await self.unique_key(Exercise, body.slug, "exercise"), status="draft")
+        row = Exercise(
+            key=await self.unique_key(Exercise, body.slug, "exercise"),
+            status="draft",
+            position=await repo.next_position(self.session, Exercise),
+        )
         mark_edited(row, caller)
         await self.fill_exercise(row, body)
         await self.done(caller, "exercise.create", "exercise", row.key)
@@ -276,6 +280,7 @@ class AdminContentService:
     async def save_mapping(self, caller: Caller, key: str, body: io.Mapping) -> io.Mapping:
         """At least one primary; a muscle once; only known muscles (content.ts validateMapping)."""
         row = await self.find_exercise(key, lock=True)
+        await repo.lock(self.session, "admin:exercises")  # for set_mapping's next position
         names = body.primary + body.secondary
         muscles = await repo.muscle_ids(self.session, names)
         fields: Fields = {}
@@ -824,6 +829,8 @@ def group_view(row: MuscleGroup) -> io.AdminMuscleGroup:
         id=row.key,
         display_name=row.display_name,
         group_word=row.group_word,
+        icon=row.icon,
+        icon_label=row.icon_label,
         order=row.sort_order,
         custom=row.custom,
     )

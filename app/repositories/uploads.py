@@ -3,10 +3,10 @@ the upload worker reads a row by the id its job was given."""
 
 import uuid
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 from fastapi_pagination.ext.sqlalchemy import apaginate
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import KeysetPage, KeysetParams
@@ -46,6 +46,52 @@ async def upload_for_worker(session: AsyncSession, upload_id: uuid.UUID, lock: b
     return await session.scalar(query.execution_options(populate_existing=True))
 
 
+async def lock_photo(session: AsyncSession, user_id: uuid.UUID, photo: uuid.UUID | Literal["avatar"]) -> None:
+    """Starts and deletes of one photo run one at a time until the commit, also while it has no row to
+    lock."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+        {"key": f"photo:{user_id}:{photo}"},
+    )
+
+
+async def photo_upload(
+    session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID
+) -> MediaUpload | None:
+    """Locked until commit: waits for a worker saving this photo."""
+    query = select(MediaUpload).where(MediaUpload.user_id == user_id, MediaUpload.client_uuid == client_uuid)
+    return await session.scalar(query.with_for_update())
+
+
+async def delete_photo_upload(
+    session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID
+) -> str | None:
+    """Returns the staging key."""
+    query = (
+        delete(MediaUpload)
+        .where(MediaUpload.user_id == user_id, MediaUpload.client_uuid == client_uuid)
+        .returning(MediaUpload.staging_key)
+    )
+    return await session.scalar(query)
+
+
+async def delete_avatar_uploads(session: AsyncSession, user_id: uuid.UUID) -> list[str]:
+    """Returns their staging keys."""
+    query = (
+        delete(MediaUpload)
+        .where(MediaUpload.user_id == user_id, MediaUpload.purpose == "profile_photo")
+        .returning(MediaUpload.staging_key)
+    )
+    return list(await session.scalars(query))
+
+
+async def photo_id(session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID) -> uuid.UUID | None:
+    query = select(ProgressPhoto.id).where(
+        ProgressPhoto.user_id == user_id, ProgressPhoto.client_uuid == client_uuid
+    )
+    return await session.scalar(query)
+
+
 async def add_photo(session: AsyncSession, **values: Any) -> None:
     session.add(ProgressPhoto(**values))
     await session.flush()
@@ -70,12 +116,12 @@ async def photos(
 
 
 async def delete_photo(
-    session: AsyncSession, user_id: uuid.UUID, photo_id: uuid.UUID
+    session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID
 ) -> tuple[str, str] | None:
     """Returns the photo's object keys, None when it isn't the person's."""
     query = (
         delete(ProgressPhoto)
-        .where(ProgressPhoto.user_id == user_id, ProgressPhoto.id == photo_id)
+        .where(ProgressPhoto.user_id == user_id, ProgressPhoto.client_uuid == client_uuid)
         .returning(ProgressPhoto.object_key, ProgressPhoto.thumb_object_key)
     )
     row = (await session.execute(query)).first()

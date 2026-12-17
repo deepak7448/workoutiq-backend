@@ -40,7 +40,10 @@ NEW_VALUES: list[tuple[str, Any]] = [
         },
     ),
     ("image_sizes", {"photo_max_side": 1024, "thumb_side": 300, "avatar_side": 256, "webp_quality": 70}),
-    ("plans", {"free_routines": 5, "free_progress_ranges": ["week", "month", "year"]}),
+    (
+        "plans",
+        {"limits_enabled": True, "free_routines": 5, "free_progress_ranges": ["week", "month", "year"]},
+    ),
     (
         "uploads",
         {
@@ -164,7 +167,7 @@ async def test_a_limit_outside_its_range_is_422(api: Api) -> None:
     headers = await staff_headers(api)
     limits = dict(NEW_VALUES)["limits"]
     workout = limits["workout"] | {"max_kg": 2000, "max_reps": 10, "max_exercises": "30"}
-    daily = limits["daily"] | {"workouts": 101}  # ceiling 2x the default (user decision 2026-12-10)
+    daily = limits["daily"] | {"workouts": 101}  # one over the ceiling
 
     response = await patch(api, headers, "limits", {"workout": workout, "daily": daily})
 
@@ -198,7 +201,12 @@ async def test_image_sizes_outside_their_ranges_are_422(api: Api) -> None:
 async def test_free_progress_ranges_must_be_known_and_distinct(api: Api, ranges: list[str]) -> None:
     headers = await staff_headers(api)
 
-    response = await patch(api, headers, "plans", {"free_routines": 3, "free_progress_ranges": ranges})
+    response = await patch(
+        api,
+        headers,
+        "plans",
+        {"limits_enabled": True, "free_routines": 3, "free_progress_ranges": ranges},
+    )
 
     assert response.status_code == 422
     assert list(response.json()["error"]["fields"]) in (

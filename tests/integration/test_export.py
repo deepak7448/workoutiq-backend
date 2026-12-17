@@ -28,6 +28,7 @@ from tests.admin.test_people import send_report
 from tests.conftest import Api
 from tests.fakes import MemoryStorage
 from tests.helpers import (
+    PASSWORD,
     activity_ready,
     activity_session,
     coach_chat,
@@ -132,7 +133,10 @@ SERVER_ONLY_FIELDS = {
     *(f"activity.day_totals[].{name}" for name in ("day", "metric", "value", "source_platform")),
     *(f"activity.sessions[].{name}" for name in ACTIVITY_SESSION),
     *(f"activity.goals[].{name}" for name in ("metric", "target", "period", "active")),
-    *(f"progress_photos[].{name}" for name in ("id", "taken_on", "width_px", "height_px", "file")),
+    *(
+        f"progress_photos[].{name}"
+        for name in ("id", "client_uuid", "taken_on", "width_px", "height_px", "file")
+    ),
     *(
         f"progress_records[].{name}"
         for name in ("exercise_id", "record_type", "value", "kg", "reps", "achieved_at")
@@ -141,6 +145,9 @@ SERVER_ONLY_FIELDS = {
     *(f"consents[].{name}" for name in ("kind", "version", "accepted_at", "withdrawn_at")),
     *(f"reports[].{name}" for name in REPORT),
     *(f"coach_usage[].{name}" for name in ("day", "messages", "fixed_replies", "tokens")),
+    # The phone's own coach chats stay on the phone until its coach uses the server.
+    *(f"coach_chats[].{name}" for name in ("id", "title", "created_at")),
+    *(f"coach_chats[].messages[].{name}" for name in ("role", "kind", "content", "created_at")),
 }
 
 
@@ -149,9 +156,10 @@ def account_fields() -> set[str]:
     fields, and what only the server holds."""
     privacy = json.loads(SYNC_PRIVACY.read_text())
     [account] = [group for group in privacy["storage"]["groups"] if group["id"] == "account"]
-    heart_rate = [item for item in privacy["storage"]["switch_items"] if item["on"] == "account"]
+    # Its Activity items use the phone's names; SERVER_ONLY_FIELDS spells those groups out.
+    [heart_rate] = [item for item in privacy["storage"]["switch_items"] if item["id"] == "heart_rate_summary"]
     return {
-        *(field for item in account["items"] + heart_rate for field in item["export"]),
+        *(field for item in [*account["items"], heart_rate] for field in item["export"]),
         *privacy["export_meta"],
         *SERVER_ONLY_FIELDS,
     }
@@ -212,6 +220,7 @@ async def test_the_export_holds_exactly_the_whitelisted_fields_and_nothing_of_an
         "subscription.subscriptions",
         "subscription.events",
         "activity.goals",
+        "sync.activity_to_account",  # the phone's place for it; the server's is in `settings`
     }
     assert document["format"] == FORMAT == "workoutiq-server-export"
     raw = archive.read("workoutiq-data.json").decode()
@@ -222,7 +231,10 @@ async def test_the_export_holds_exactly_the_whitelisted_fields_and_nothing_of_an
     assert document["workouts"][0]["heart_rate"]["average_bpm"] == 128
     assert document["workouts"][0]["started_at"] == "2026-11-08T18:30:00+05:30"  # the local time sent
     assert document["imported_workouts"][0]["heart_rate"]["max_bpm"] == 161
-    assert document["count_corrections"]  # camera_corrected has automatic counts the person changed
+    assert "count_corrections" not in document  # the counts themselves stay with each set (auto_reps)
+    assert any(
+        done["auto_reps"] for exercise in document["workouts"][1]["exercises"] for done in exercise["sets"]
+    )
     assert [row["subject_ref"] for row in document["unmatched_heart_rate"]] == [LONE_WORKOUT]
     assert document["progress_records"]
     assert document["activity"]["sessions"][0]["started_at"] == "2026-12-03T07:00:00+05:30"
@@ -284,6 +296,63 @@ async def test_another_persons_export_is_404(api: Api) -> None:
     unknown = await api.client.get(f"{EXPORT}/{uuid.uuid4()}", headers=asha)
 
     assert (theirs.status_code, unknown.status_code) == (404, 404)
+
+
+async def latest(api: Api, headers: dict[str, str]) -> Any:
+    """`GET /v1/me/export`, which must read like the export's own address."""
+    response = await api.client.get(EXPORT, headers=headers)
+    assert response.status_code == 200, response.text
+    found = response.json()
+    if found:
+        own = (await api.client.get(f"{EXPORT}/{found['id']}", headers=headers)).json()
+        assert own == found
+    return found
+
+
+async def test_the_latest_export_is_found_without_its_id(api: Api) -> None:
+    """After a log-out or on another phone: none yet, running, ready, expired, then a newer that failed."""
+    headers = await signed_in(api)
+    none_yet = await latest(api, headers)
+
+    first = (await ask(api, headers, "ik-1")).json()
+    running = await latest(api, headers)
+    await build(api, first["id"])
+    ready = await latest(api, headers)
+    async with api.db() as session:
+        await session.execute(update(DataExport).values(expires_at=datetime.now(UTC) - timedelta(seconds=1)))
+        await session.commit()
+    expired = await latest(api, headers)
+
+    second = (await ask(api, headers, "ik-2")).json()
+    newer = await latest(api, headers)
+    async with api.db() as session:
+        await session.execute(
+            update(DataExport).where(DataExport.id == uuid.UUID(second["id"])).values(status="failed")
+        )
+        await session.commit()
+    failed = await latest(api, headers)
+
+    assert none_yet is None
+    assert running == first
+    assert (ready["id"], ready["status"]) == (first["id"], "ready")
+    assert ready["download_url"].endswith("type=application/zip&expires=300")
+    assert (expired["id"], expired["status"], expired["download_url"]) == (first["id"], "expired", None)
+    assert newer == second
+    assert (failed["id"], failed["status"]) == (second["id"], "failed")
+
+
+async def test_the_latest_export_is_only_the_callers(api: Api) -> None:
+    asha = await signed_in(api, "asha@example.com")
+    ravi = await signed_in(api, "ravi@example.com")
+    await ask(api, asha)
+
+    assert await latest(api, ravi) is None
+    assert (await api.client.get(EXPORT)).status_code == 401
+    closed = await api.client.request(
+        "DELETE", "/api/v1/me", json={"password": PASSWORD, "confirm": "DELETE"}, headers=asha
+    )
+    assert closed.status_code == 202
+    assert (await api.client.get(EXPORT, headers=asha)).status_code == 401
 
 
 def job_ctx(api: Api, storage: Any = None, job_try: int = 1, time_limit_s: float = 60) -> dict[str, Any]:

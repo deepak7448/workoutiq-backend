@@ -28,6 +28,7 @@ from tests.helpers import (
     signed_in,
     users_service,
     values,
+    wait_until_blocked_on,
     workout_body,
 )
 
@@ -87,22 +88,6 @@ async def test_other_settings_leave_heart_rate_alone(api: Api) -> None:
     await api.client.put("/api/v1/me/settings", json={"theme": "light"}, headers=headers)
 
     assert await summaries(api) == 1
-
-
-async def wait_until_blocked_on(api: Api, table: str = "user_settings") -> None:
-    """Polls (at most 5 s) until another session of this database waits for a row lock on `table`, so the
-    race tests prove the wait rather than guessing it with a sleep."""
-    blocked = text(
-        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
-        " AND wait_event_type = 'Lock' AND query ILIKE :pattern"
-    ).bindparams(pattern=f"%{table}%")
-    async with api.db() as watcher:
-        for _ in range(250):
-            if await watcher.scalar(blocked):
-                return
-            await watcher.rollback()  # a fresh snapshot of pg_stat_activity next time
-            await asyncio.sleep(0.02)
-    raise AssertionError(f"no session waited for a {table} row lock")
 
 
 async def consents(api: Api, headers: dict[str, str]) -> list[dict[str, Any]]:
@@ -274,6 +259,85 @@ async def test_c7_deletes_every_summary_and_repeats_as_204(api: Api) -> None:
 # --- another person's (owner-only) ---
 
 
+async def delete_summary(api: Api, headers: dict[str, str], kind: str, ref: str) -> Any:
+    return await api.client.delete(f"/api/v1/heart-rate/{kind}/{ref}", headers=headers)
+
+
+async def test_c11_deletes_one_summary_and_leaves_its_workout(catalog_api: Api) -> None:
+    """Separating a merged import: the workout's summary goes, the import's own is sent and stays."""
+    headers = await signed_in(catalog_api)
+    await save_heart_rate_to_account(catalog_api.client, headers)
+    workout = workout_body()
+    await put_workout(catalog_api.client, headers, workout)
+    await put_heart_rate(catalog_api.client, headers, "workout", workout["client_uuid"])
+    await put_heart_rate(catalog_api.client, headers, "imported", HC_REF)
+    await put_heart_rate(catalog_api.client, headers, "imported", "healthkit:hc-record-1")
+
+    # Any spelling of the uuid, as for C6.
+    deleted = [
+        await delete_summary(catalog_api, headers, "workout", workout["client_uuid"].upper())
+        for _ in range(2)
+    ]
+
+    assert [response.status_code for response in deleted] == [204, 204]
+    assert await workout_heart_rate(catalog_api, headers, workout["client_uuid"]) is None
+    assert (await delete_summary(catalog_api, headers, "imported", HC_REF)).status_code == 204
+    left = (await catalog_api.client.get("/api/v1/me/heart-rate", headers=headers)).json()["items"]
+    assert [row["ref"] for row in left] == ["healthkit:hc-record-1"]
+
+
+async def test_c11_works_while_the_switch_is_off_and_past_the_daily_cap(
+    api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = await signed_in(api)
+    await save_heart_rate_to_account(api.client, headers)
+    await put_heart_rate(api.client, headers, "imported", HC_REF)
+    async with api.db() as session:  # only the flag: turning it off through the API deletes every summary
+        await session.execute(text("UPDATE user_settings SET hr_to_account = false"))
+        await session.commit()
+
+    async def no_uploads_left(*_: Any) -> None:
+        raise AssertionError("a deletion must not use the daily upload limit")
+
+    monkeypatch.setattr(rate_limit, "count_health_upload", no_uploads_left)
+
+    assert (await delete_summary(api, headers, "imported", HC_REF)).status_code == 204
+    assert await summaries(api) == 0
+
+
+async def test_the_phones_encoded_colon_is_the_same_summary(api: Api) -> None:
+    """The phone sends `health_connect%3Ahc-record-1` in the path (C6 and C11)."""
+    headers = await signed_in(api)
+    await save_heart_rate_to_account(api.client, headers)
+    encoded = HC_REF.replace(":", "%3A")
+
+    sent = await put_heart_rate(api.client, headers, "imported", encoded)
+    await put_heart_rate(api.client, headers, "imported", HC_REF)
+    stored = await summaries(api)
+    deleted = await delete_summary(api, headers, "imported", encoded)
+
+    assert (sent.status_code, sent.json()["ref"]) == (200, HC_REF)
+    assert stored == 1
+    assert (deleted.status_code, await summaries(api)) == (204, 0)
+
+
+async def test_c11_never_touches_another_persons_summary(api: Api) -> None:
+    asha = await signed_in(api)
+    ravi = await signed_in(api, "ravi@example.com")
+    await save_heart_rate_to_account(api.client, asha)
+    client_uuid = str(uuid.uuid4())
+    await put_heart_rate(api.client, asha, "workout", client_uuid)
+    await put_heart_rate(api.client, asha, "imported", HC_REF)
+
+    responses = [
+        await delete_summary(api, ravi, "workout", client_uuid),
+        await delete_summary(api, ravi, "imported", HC_REF),
+    ]
+
+    assert [response.status_code for response in responses] == [204, 204]
+    assert await summaries(api) == 2
+
+
 async def test_another_person_never_sees_or_touches_your_heart_rate(catalog_api: Api) -> None:
     asha = await signed_in(catalog_api, "asha@example.com")
     ravi = await signed_in(catalog_api, "ravi@example.com")
@@ -385,10 +449,14 @@ async def test_a_bad_kind_or_id_is_422(api: Api, kind: str, ref: str, field: str
     headers = await signed_in(api)
     await save_heart_rate_to_account(api.client, headers)
 
-    response = await put_heart_rate(api.client, headers, kind, ref)
+    responses = [
+        await put_heart_rate(api.client, headers, kind, ref),
+        await delete_summary(api, headers, kind, ref),
+    ]
 
-    assert response.status_code == 422
-    assert list(response.json()["error"]["fields"]) == [field]
+    for response in responses:
+        assert response.status_code == 422
+        assert list(response.json()["error"]["fields"]) == [field]
 
 
 async def test_a_record_id_of_255_characters_is_accepted(api: Api) -> None:

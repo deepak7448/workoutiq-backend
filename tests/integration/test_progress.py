@@ -8,16 +8,15 @@ from typing import Any
 
 import pytest
 
-from app.models.configuration import ConfigKey
 from app.services.progress import refresh_records
 from app.services.recovery import RecoveryService
 from tests.conftest import Api
 from tests.helpers import (
     bearer,
     error_code,
+    plan_limits_on,
     premium_plan,
     put_workout,
-    save_config,
     sign_up,
     signed_in,
 )
@@ -206,6 +205,7 @@ async def test_progress_matches_the_phone(catalog_api: Api, monkeypatch: pytest.
 
 
 async def test_the_free_plan_sees_four_weeks_without_strength(catalog_api: Api) -> None:
+    await plan_limits_on(catalog_api)
     _, headers = await demo_user(catalog_api)
     url = "/api/v1/progress"
 
@@ -225,7 +225,7 @@ async def test_the_free_plan_sees_four_weeks_without_strength(catalog_api: Api) 
 
 
 async def test_the_free_progress_ranges_are_an_admin_setting(catalog_api: Api) -> None:
-    await save_config(catalog_api, ConfigKey.PLANS, {"free_routines": 3, "free_progress_ranges": ["week"]})
+    await plan_limits_on(catalog_api, free_progress_ranges=["week"])
     _, headers = await demo_user(catalog_api)
     url = "/api/v1/progress"
 
@@ -234,6 +234,18 @@ async def test_the_free_progress_ranges_are_an_admin_setting(catalog_api: Api) -
 
     assert week.status_code == 200
     assert (month.status_code, error_code(month)) == (403, "premium_required")
+
+
+async def test_without_plan_limits_everyone_reads_every_range(catalog_api: Api) -> None:
+    _, headers = await demo_user(catalog_api)
+
+    year = await catalog_api.client.get(
+        "/api/v1/progress", params={"range": "year", "strength": "true"}, headers=headers
+    )
+
+    assert year.status_code == 200
+    assert year.json()["range"] == "year"
+    assert year.json()["strength"] is not None
 
 
 async def test_another_persons_history_is_not_counted(catalog_api: Api) -> None:

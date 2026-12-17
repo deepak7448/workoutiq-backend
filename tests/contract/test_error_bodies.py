@@ -13,7 +13,16 @@ from httpx import Response
 from app.seed.load import load_catalogue
 from app.seed.read import read_seed
 from tests.conftest import Api
-from tests.helpers import PASSWORD, bearer, login, register, register_body, sign_up, verify_body
+from tests.helpers import (
+    PASSWORD,
+    bearer,
+    login,
+    plan_limits_on,
+    register,
+    register_body,
+    sign_up,
+    verify_body,
+)
 from tests.integration.test_auth import suspend
 from tests.integration.test_auth_admin import admin_login, cookie_header, make_staff
 
@@ -149,6 +158,7 @@ async def load_seed(api: Api) -> None:
 
 async def premium_required(api: Api) -> Response:
     await load_seed(api)
+    await plan_limits_on(api)
     tokens = (await sign_up(api, EMAIL))["tokens"]
     return await api.client.get("/api/v1/programs/ppl_6day", headers=bearer(tokens))
 
@@ -156,6 +166,7 @@ async def premium_required(api: Api) -> Response:
 async def premium_signed_out(api: Api) -> Response:
     # API.md §7: a premium body without a token asks the phone to sign in, not to upgrade.
     await load_seed(api)
+    await plan_limits_on(api)
     return await api.client.get("/api/v1/programs/ppl_6day")
 
 

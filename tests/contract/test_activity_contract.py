@@ -1,20 +1,19 @@
-"""The Activity tab's sync as API.md §9 "Flutter contract" describes it (the tab isn't built yet, so the body
-is built here the way the `health` plugin gives values: steps COUNT, distance METER, energy KILOCALORIE, sleep
-and exercise time MINUTE). The answers stay inside what the phone maps: 200, 401, 413, 422, 429, 5xx."""
+"""Activity sync as API.md §9 "Flutter contract" describes it, with every metric the server takes (the phone's
+own requests, which have three of the five, are in test_phone_sync.py). The answers stay inside what the phone
+maps: 200, 401, 413, 422, 429, 5xx."""
 
 import json
-import re
 from datetime import date, timedelta
 from typing import Any, get_args
 
 import pytest
 
-from app.schemas.activity import GrantedType, SessionType
+from app.schemas.activity import SessionType
 from app.schemas.imports import Platform
 from tests.conftest import Api
+from tests.contract.phone_sync import phone_sends
 from tests.contract.test_error_bodies import assert_error
-from tests.contract.test_imports_heart_rate import route_shape
-from tests.contract.test_sync_contract import MOBILE, SYNC_API_DART
+from tests.contract.test_sync_contract import MOBILE
 from tests.helpers import (
     activity_ready,
     activity_session,
@@ -164,55 +163,19 @@ async def test_suspended_is_403_account_suspended(api: Api) -> None:
     assert_error(await sync_activity(api.client, headers, first_sync(1)[0]), 403, "account_suspended")
 
 
-# --- what the phone already has (wearables.json, sync_api.dart) against what the server takes ---
+# --- the phone's ids (wearables.json) and calls against what the server takes; which types the phone sends as
+# allowed is checked in test_phone_sync.py ---
 
 WEARABLES = json.loads((MOBILE / "assets" / "data" / "wearables.json").read_text())
-PHONE_TYPE_IDS = {row["id"] for row in WEARABLES["data_types"]}
 # Strength training is an import (C9), never an activity session (API.md §9).
 PHONE_SESSION_TYPES = {row["id"] for row in WEARABLES["workout_types"]} - {"strength_training"}
 
 
-def test_the_server_takes_every_id_the_phone_has() -> None:
+def test_the_phone_and_the_server_have_the_same_platforms_and_session_types() -> None:
     assert {row["id"] for row in WEARABLES["platforms"]} == set(get_args(Platform))
-    assert set(get_args(GrantedType)) >= PHONE_TYPE_IDS
-    assert set(get_args(SessionType)) >= PHONE_SESSION_TYPES
+    assert set(get_args(SessionType)) == PHONE_SESSION_TYPES
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: wearables.json data_types has no steps_read, distance_read, active_energy_read, "
-    "exercise_duration_read or sleep_read, so the phone can't ask for them or send them in granted_types "
-    "(content-curator, then flutter-engineer: health_source.dart _of maps any unknown id to WORKOUT read)",
-)
-def test_the_phone_can_ask_for_every_activity_type() -> None:
-    assert set(get_args(GrantedType)) <= PHONE_TYPE_IDS
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: wearables.json workout_types has no running or cycling, so WearablesService.typeOf "
-    "(wearables_service.dart:254) files runs and rides as `other` (content-curator, then flutter-engineer)",
-)
-def test_the_phone_knows_every_session_type() -> None:
-    assert set(get_args(SessionType)) <= PHONE_SESSION_TYPES
-
-
-# PUT /v1/me/settings (the switch) is C8, checked in test_imports_heart_rate.py.
-ACTIVITY_CALLS = ["PUT /v1/health-connections/{platform}", "POST /v1/activity/sync"]
-# The calls listed at the top of sync_api.dart (what HttpSyncApi will send), POST included.
-PHONE_CALLS = {
-    route_shape(*call) for call in re.findall(r"^//\s+(PUT|POST)\s+(/v1/\S+)", SYNC_API_DART, re.M)
-}
-
-NO_ACTIVITY_CALL = "DRIFT: sync_api.dart:3 lists no {} (API.md §9 Flutter contract; flutter-engineer)"
-
-
-@pytest.mark.parametrize(
-    "call",
-    [
-        pytest.param(call, marks=pytest.mark.xfail(strict=True, reason=NO_ACTIVITY_CALL.format(call)))
-        for call in ACTIVITY_CALLS
-    ],
-)
-def test_the_phone_lists_every_activity_write(call: str) -> None:
-    assert route_shape(*call.split()) in PHONE_CALLS
+@pytest.mark.parametrize("path", ["/v1/health-connections/{platform}", "/v1/activity/sync"])
+def test_the_phone_sends_every_activity_write(path: str) -> None:
+    assert phone_sends("POST" if path.endswith("sync") else "PUT", path)

@@ -28,8 +28,8 @@ def owned(user_id: uuid.UUID, client_id: str | None = None) -> list[Any]:
 
 
 async def lock_routines(session: AsyncSession, user_id: uuid.UUID) -> None:
-    """The person's routine writes run one at a time (until commit), so two creates can't both pass the free
-    plan's count."""
+    """The person's routine writes run one at a time (until commit), so two creates can't both pass the
+    count."""
     await session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"routines:{user_id}"}
     )

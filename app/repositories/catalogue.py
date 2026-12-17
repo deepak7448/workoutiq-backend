@@ -9,10 +9,11 @@ from typing import Any
 from fastapi_pagination.ext.sqlalchemy import apaginate
 from sqlalchemy import ColumnElement, Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import contains_eager, joinedload, selectinload
 
 from app.core.pagination import CataloguePage, CatalogueParams
 from app.models.catalogue import (
+    STRENGTH_TYPES,
     AnatomicalMuscle,
     Equipment,
     Exercise,
@@ -30,9 +31,18 @@ from app.schemas.catalogue import ExerciseFilters, FoodFilters, MuscleFilters, P
 SEARCH_MIN_SIMILARITY = 0.4
 SIMILAR_EXERCISES = 6
 
+# The admin's card: every mapped muscle, hidden ones included.
 EXERCISE_CARD = (
     selectinload(Exercise.equipment),
     selectinload(Exercise.muscles),
+    selectinload(Exercise.media),
+)
+# A muscle of an archived group is hidden like its group, wherever the public reads name muscles.
+LIVE_GROUP_IDS = select(MuscleGroup.id).where(MuscleGroup.archived_at.is_(None))
+LIVE_MUSCLE_IDS = select(AnatomicalMuscle.id).where(AnatomicalMuscle.group_id.in_(LIVE_GROUP_IDS))
+PUBLIC_EXERCISE_CARD = (
+    selectinload(Exercise.equipment),
+    selectinload(Exercise.muscles.and_(ExerciseMuscle.muscle_id.in_(LIVE_MUSCLE_IDS))),
     selectinload(Exercise.media),
 )
 
@@ -82,11 +92,24 @@ def muscles_query() -> Select[AnatomicalMuscle]:
     )
 
 
+def live_muscles() -> Select[AnatomicalMuscle]:
+    """The public reads: a muscle of an archived group is hidden like its group, also in `related`."""
+    return (
+        select(AnatomicalMuscle)
+        .join(AnatomicalMuscle.group)
+        .where(MuscleGroup.archived_at.is_(None))
+        .options(
+            contains_eager(AnatomicalMuscle.group),
+            selectinload(AnatomicalMuscle.related.and_(AnatomicalMuscle.group_id.in_(LIVE_GROUP_IDS))),
+        )
+    )
+
+
 async def muscles(
     session: AsyncSession, filters: MuscleFilters, request: CatalogueParams
 ) -> CataloguePage[AnatomicalMuscle]:
-    query = muscles_query().join(AnatomicalMuscle.group)
-    order: list[Any] = [MuscleGroup.sort_order, AnatomicalMuscle.key]
+    query = live_muscles()
+    order: list[Any] = [AnatomicalMuscle.position, AnatomicalMuscle.key]
     if filters.group:
         query = query.where(MuscleGroup.key == filters.group)
     if filters.view:
@@ -102,14 +125,12 @@ async def muscles(
 
 
 async def all_muscles(session: AsyncSession) -> Sequence[AnatomicalMuscle]:
-    query = (
-        muscles_query().join(AnatomicalMuscle.group).order_by(MuscleGroup.sort_order, AnatomicalMuscle.key)
-    )
+    query = live_muscles().order_by(AnatomicalMuscle.position, AnatomicalMuscle.key)
     return (await session.scalars(query)).all()
 
 
 async def muscle(session: AsyncSession, key: str) -> AnatomicalMuscle | None:
-    return await session.scalar(muscles_query().where(AnatomicalMuscle.key == key))
+    return await session.scalar(live_muscles().where(AnatomicalMuscle.key == key))
 
 
 # --- exercises ---
@@ -119,18 +140,18 @@ def published_exercises() -> Select[Exercise]:
     return (
         select(Exercise)
         .where(Exercise.status == "published", Exercise.archived_at.is_(None))
-        .options(*EXERCISE_CARD)
+        .options(*PUBLIC_EXERCISE_CARD)
     )
 
 
-def with_muscle(muscle_key: str, role: str | None = None) -> ColumnElement[bool]:
+def with_muscle(muscle_key: str, *, live_only: bool = False) -> ColumnElement[bool]:
     query = (
         select(ExerciseMuscle.exercise_id)
         .join(AnatomicalMuscle, AnatomicalMuscle.id == ExerciseMuscle.muscle_id)
         .where(AnatomicalMuscle.key == muscle_key)
     )
-    if role:
-        query = query.where(ExerciseMuscle.role == role)
+    if live_only:
+        query = query.where(AnatomicalMuscle.group_id.in_(LIVE_GROUP_IDS))
     return Exercise.id.in_(query)
 
 
@@ -138,15 +159,19 @@ async def exercises(
     session: AsyncSession, filters: ExerciseFilters, request: CatalogueParams
 ) -> CataloguePage[Exercise]:
     query = published_exercises()
-    order: list[Any] = [Exercise.name, Exercise.key]
+    order: list[Any] = [Exercise.position, Exercise.key]
     if filters.muscle:
-        query = query.where(with_muscle(filters.muscle))
+        query = query.where(with_muscle(filters.muscle, live_only=True))
     if filters.group:
         in_group = (
             select(ExerciseMuscle.exercise_id)
             .join(AnatomicalMuscle, AnatomicalMuscle.id == ExerciseMuscle.muscle_id)
             .join(MuscleGroup, MuscleGroup.id == AnatomicalMuscle.group_id)
-            .where(MuscleGroup.key == filters.group, ExerciseMuscle.role == "primary")
+            .where(
+                MuscleGroup.key == filters.group,
+                MuscleGroup.archived_at.is_(None),
+                ExerciseMuscle.role == "primary",
+            )
         )
         query = query.where(Exercise.id.in_(in_group))
     if filters.equipment:
@@ -178,7 +203,7 @@ async def muscle_exercises(
         .add_columns(ExerciseMuscle.role)
         .join(ExerciseMuscle, ExerciseMuscle.exercise_id == Exercise.id)
         .where(ExerciseMuscle.muscle_id == muscle_id)
-        .order_by(ExerciseMuscle.role, Exercise.name, Exercise.key)
+        .order_by(ExerciseMuscle.role, Exercise.position, Exercise.key)
     )
     if role:
         query = query.where(ExerciseMuscle.role == role)
@@ -186,7 +211,7 @@ async def muscle_exercises(
 
 
 async def all_published_exercises(session: AsyncSession) -> Sequence[Exercise]:
-    query = published_exercises().order_by(Exercise.name, Exercise.key)
+    query = published_exercises().order_by(Exercise.position, Exercise.key)
     return (await session.scalars(query)).all()
 
 
@@ -194,10 +219,13 @@ async def exercise(session: AsyncSession, key: str) -> Exercise | None:
     return await session.scalar(published_exercises().where(Exercise.key == key))
 
 
-async def similar_exercises(session: AsyncSession, exercise_id: uuid.UUID) -> Sequence[str]:
-    """Other exercises sharing the most primary muscles with this one."""
+async def similar_exercises(session: AsyncSession, row: Exercise) -> Sequence[str]:
+    """Other exercises of the same kind (strength, stretching or cardio) sharing the most primary muscles with
+    this one."""
+    strength = row.exercise_type in STRENGTH_TYPES
+    same_kind = STRENGTH_TYPES if strength else (row.exercise_type,)
     mine = select(ExerciseMuscle.muscle_id).where(
-        ExerciseMuscle.exercise_id == exercise_id, ExerciseMuscle.role == "primary"
+        ExerciseMuscle.exercise_id == row.id, ExerciseMuscle.role == "primary"
     )
     shared = func.count().label("shared")
     query = (
@@ -206,7 +234,8 @@ async def similar_exercises(session: AsyncSession, exercise_id: uuid.UUID) -> Se
         .where(
             ExerciseMuscle.role == "primary",
             ExerciseMuscle.muscle_id.in_(mine),
-            Exercise.id != exercise_id,
+            Exercise.id != row.id,
+            Exercise.exercise_type.in_(same_kind),
             Exercise.status == "published",
             Exercise.archived_at.is_(None),
         )
@@ -218,11 +247,12 @@ async def similar_exercises(session: AsyncSession, exercise_id: uuid.UUID) -> Se
 
 
 async def equipment(session: AsyncSession) -> Sequence[Equipment]:
-    return (await session.scalars(select(Equipment).order_by(Equipment.display_name))).all()
+    return (await session.scalars(select(Equipment).order_by(Equipment.position, Equipment.key))).all()
 
 
 async def workout_categories(session: AsyncSession) -> Sequence[WorkoutCategory]:
-    return (await session.scalars(select(WorkoutCategory).order_by(WorkoutCategory.key))).all()
+    query = select(WorkoutCategory).order_by(WorkoutCategory.position, WorkoutCategory.key)
+    return (await session.scalars(query)).all()
 
 
 # --- programs ---

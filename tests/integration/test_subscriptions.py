@@ -23,7 +23,7 @@ from app.services import rate_limit
 from app.worker.jobs.subscriptions import reconcile_subscriptions
 from tests.conftest import Api
 from tests.fakes import FakePlayBilling
-from tests.helpers import coach_chat, error_code, save_config, signed_in
+from tests.helpers import coach_chat, error_code, plan_limits_on, save_config, signed_in
 from tests.integration.test_workouts import my_id
 
 VERIFY = "/api/v1/subscriptions/verify"
@@ -625,6 +625,7 @@ async def test_require_premium_on_the_coach_flips_with_the_status(store_api: Api
 
 
 async def test_premium_programs_and_progress_follow_the_subscription(store_api: Api) -> None:
+    await plan_limits_on(store_api)
     headers = await signed_in(store_api)
 
     async def reads() -> list[int]:

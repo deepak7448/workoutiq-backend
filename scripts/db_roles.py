@@ -72,7 +72,7 @@ async def ensure_backup_role(admin: asyncpg.Connection, password: str, name: str
 async def create_roles(
     admin: asyncpg.Connection, owner_password: str, app_password: str, backup_password: str
 ) -> None:
-    """As the admin login: the roles, and the owner's right to create the schema's objects (migration 0000
+    """As the admin login: the roles, and the owner's right to create the schema's objects (migration 0001
     installs trusted extensions, which needs CREATE on the database)."""
     database = await admin.fetchval("SELECT current_database()")
     await ensure_login_role(admin, OWNER, owner_password)

@@ -10,7 +10,11 @@ copy is the database as it was at the backup's time:
 - passwords, statuses and staff rights are as they were: a password changed since (perhaps because it leaked),
   an account suspended since, or a staff role removed since would be undone (user decisions 2026-12-12: a
   restore signs everyone out; every account takes its email, verification, password hash, status and
-  Google/Apple sign-in links from the live database, and staff their role, before traffic).
+  Google/Apple sign-in links from the live database, and staff their role, before traffic);
+- "Save heart rate / activity to your account" is as it was: a switch turned off since would be on again, with the
+  data it had deleted;
+- what people saved since is missing from their accounts. Their phones still have it and send it again (user
+  decision 2026-12-16), once they are told that a restore happened.
 
 `deletion_log` (DATA_MODEL §15) is the list of deletions: one row per closed account (user id and dates, no
 personal data). It is never purged, so the live database's copy lists every deletion. A restored backup has only
@@ -22,8 +26,9 @@ One script does all of it: `scripts/after_restore.py`, in the restored copy:
 1. reads the live database's deletion list and staff roles (when given), closes every listed account still in
    the copy (status `deleted`, purge queued again) and later purges them at once (rows, files, Redis keys)
    with the normal purge code;
-2. ends every session (deletes all refresh tokens: everyone signs in again, phone and admin), committed on its
-   own first, so it holds even if a later step fails;
+2. ends every session (deletes all refresh tokens: everyone signs in again, phone and admin) and writes the
+   time into every account's `users.restored_at`, committed on its own first, so it holds even if a later step
+   fails. Each phone sees the new value after its log-in and sends its data again (API.md §4.6 item 11);
 3. gives **every** account of the copy its live email, email verification time, password hash and status (read
    from the live database 1,000 accounts at a time; changed emails go through a placeholder first, so two
    accounts that swapped emails don't collide), removes the Google/Apple sign-in links the live database no
@@ -34,9 +39,41 @@ One script does all of it: `scripts/after_restore.py`, in the restored copy:
    prints the copy's staff accounts (id, role, status) to check by hand against the audit log and your own
    staff list, and passwords and suspensions are as they were at the backup's time (write that in the
    incident record; ask anyone who changed a password since, or whose account was suspended since, to be
-   handled again by support).
+   handled again by support). An account that was still
+   unverified in the backup and is verified on live also gets a profile (name, date of birth), settings and its
+   accepted notices, so its log-in works;
+4. gives every account its live heart-rate and activity switches, its health connections (status, allowed types)
+   and all its consent records, and deletes again what was deleted with them since the backup: the saved heart
+   rate or activity of a switch turned off (also if it is on again), and a platform's activity after "Disconnect
+   and remove".
+   **Without a live database both switches go off for everyone and all saved heart rate and activity is deleted:**
+   the copy can't know who turned one off, and keeping health data someone refused is worse than asking again.
+   Phones keep their own copy and send it once the person turns the switch on. Imported workouts and activity goals
+   stay: no switch covers them. The same happens to a single account that is missing on the live database and its
+   deletion list (the log says how many): find out why before you start the services;
+5. clears the answers Redis remembers for repeated requests (`idem:*`, `ik:*`). Redis isn't restored: without this
+   a phone sending an edit again would be told "already saved", and the edit would stay lost. The catalogue gets a version never used
+   before (the time in seconds), so no cache or phone keeps catalogue content the restore lost.
 
-It prints counts and staff account ids only, and is safe to run again.
+It prints counts and staff account ids only. **The services stay stopped until a run has succeeded** (it ends with
+`N purged, 0 failed` and exit code 0); until then run it as often as needed. Once people have signed in to the copy it refuses to
+run: it would sign them out and undo what they changed since.
+
+| Variable | When |
+|---|---|
+| `LIVE_DATABASE_HOST` / `LIVE_DATABASE_URL` | whenever the live database can be read. It refuses when this is the restored copy itself |
+| `NO_LIVE_DATABASE=1` | only when it can't. Without an address or this, it refuses to start |
+| `NEW_RESTORE=1` | only with `NO_LIVE_DATABASE=1`: it says "already run", but this copy is from a newer restore |
+
+**What a restore can't give back, or brings back by mistake:**
+- Something a person deleted after the backup was made (one workout, "Delete heart rate", …) is in their account again, and returns to the phone, unless
+  the phone still knows of the delete.
+- Data only the account had (a phone lost or logged out since, progress photos added since the backup) stays lost.
+- Accounts made after the backup are gone. The person signs up again, and for the phone that is **another**
+  account: it asks before it deletes the old account's data on the phone. Say so in the user notice.
+- Sending again counts toward the daily limits (100 workouts, 200 foods, 500 health records in 24 h), which also
+  still count what was sent just before the restore. They stay as they are: nothing is lost, it only arrives later
+  (a long history takes days).
 
 ## On AWS (staging and prod)
 
@@ -77,12 +114,15 @@ admin login, region `ap-south-1`.
    ```
    (The RDS admin password: `--manage-master-user-password` gives the restored instance its own secret in
    Secrets Manager, which `tofu import` picks up; the roles task reads it from there.)
-3. **Re-apply the deletions, sign everyone out, match staff to live:** a one-off task from the migration task
+3. **Bring the copy to the code's migration, if the backup is older than the last deploy:** run the migration
+   task as it is (the command below without `--overrides`; it runs `alembic upgrade head`). Then **re-apply the
+   deletions, sign everyone out, match accounts to live:** a one-off task from the migration task
    definition (the revision the last deploy registered: `aws ecs describe-services --cluster workoutiq-prod
    --services api` shows the deploy's revision number; use the same number of `workoutiq-prod-migrate`). If the
    old instance can still be read (bad data, not a lost server), give its endpoint as `LIVE_DATABASE_HOST`
-   (same login and database; no password in the overrides). After a point-in-time restore to the moment of
-   failure, leave it out.
+   (same login and database; no password in the overrides). Give it whenever it can be read, also after a
+   point-in-time restore to the moment of failure: without it everyone's heart-rate and activity switches go off
+   and that data is deleted from the accounts. If it really can't be read, pass `NO_LIVE_DATABASE=1` in its place.
    ```sh
    aws ecs run-task --cluster workoutiq-prod --task-definition workoutiq-prod-migrate:<revision> --launch-type FARGATE \
      --network-configuration "$(aws ecs describe-services --cluster workoutiq-prod --services worker \
@@ -92,17 +132,17 @@ admin login, region `ap-south-1`.
    ```
    Its log (`/ecs/workoutiq-prod/migrate`) has the lines `after_restore: N sessions ended`, `N accounts took
    their live email, verification, password or status`, `N Google/Apple sign-in links removed`, the staff role changes (or, without a live database, the staff list
-   to check) and ends with `after_restore: N purged, 0 failed`. If
-   some failed, run it again; the nightly purge also retries them. Without a live database, check the printed
+   to check), `N heart-rate / activity switches …`, `N health connections removed`, and ends with `after_restore: N purged, 0 failed`. If
+   it stops with an error or some failed, run it again before step 4. Without a live database, check the printed
    staff list against the audit log (admin → Audit, or the last export of it) and your staff list **before
    step 4**; fix any difference in the restored copy first.
-4. **Start the services again** (desired counts: api as in `infra/envs/prod`, the others 1), then check
+4. **Only after a run succeeded, start the services again** (desired counts: api as in `infra/envs/prod`, the others 1), then check
    `https://<api host>/readyz`.
 5. **Record** in the incident record: the restore (time restored to, which backup), the number of accounts
    re-purged (not their ids), the number of sessions ended (everyone signed out: say so in the user notice if
    one goes out), the number of accounts that took their live email, verification, password or status and of sign-in
    links removed, the staff changes
-   applied or the result of the by-hand check, the staff accounts not in the
+   applied or the result of the by-hand check, the switches changed or turned off, the staff accounts not in the
    copy and whether they were granted again, and any gap (a dump older than the live list could not be
    compared). Delete `workoutiq-prod-old` once you are sure (it is a full copy of everyone's data).
 
@@ -113,7 +153,8 @@ gone from the bucket, and old versions expire after 30 days.
 
 `scripts/restore_drill.sh` restores a dump into an empty database, runs `scripts.after_restore` against the
 live one, and checks that no listed account and no session is left, and that every account left in the copy
-has the live email, verification time, password hash and status and no sign-in link the live one lacks. `scripts/backup.sh` reads every dump back in full
+has the live email, verification time, password hash, status, privacy switches, health connections and consents, no
+sign-in link the live one lacks, and the restore marker. `scripts/backup.sh` reads every dump back in full
 (`pg_restore --file=/dev/null`). `scripts/backup.sh` takes the connection
 from libpq's variables (never a URL on its command line):
 

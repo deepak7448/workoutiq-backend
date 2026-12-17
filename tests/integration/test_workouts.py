@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 import time_machine
-from sqlalchemy import func, select
+from sqlalchemy import event, func, select
 
 from app.models.catalogue import Exercise
 from app.models.configuration import ConfigKey
@@ -23,9 +23,13 @@ from tests.helpers import (
     bookmark,
     error_code,
     flat_sets,
+    import_body,
+    put_heart_rate,
+    put_import,
     put_sets,
     put_workout,
     save_config,
+    save_heart_rate_to_account,
     signed_in,
     values,
     workout_body,
@@ -550,6 +554,24 @@ async def test_sync_writes_are_rate_limited(catalog_api: Api) -> None:
     assert "Retry-After" in response.headers
 
 
+async def test_whole_workouts_have_their_own_read_limit(catalog_api: Api) -> None:
+    """60 a minute for pages of whole workouts and single ones together; plain History goes on."""
+    headers = await signed_in(catalog_api)
+    body = workout_body()
+    await put_workout(catalog_api.client, headers, body)
+    one, page = f"/api/v1/workouts/{body['client_uuid']}", "/api/v1/workouts?include=sets"
+    user_id = await my_id(catalog_api, headers)
+    for _ in range(58):
+        await rate_limit.retry_after(catalog_api.app.state.redis, f"full_workouts:{user_id}", 60, 60)
+
+    statuses = [
+        (await catalog_api.client.get(url, headers=headers)).status_code
+        for url in (one, page, one, page, "/api/v1/workouts")
+    ]
+
+    assert statuses == [200, 200, 429, 429, 200]
+
+
 async def test_a_database_outage_is_503_with_retry_after(
     catalog_api: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -635,6 +657,133 @@ async def test_history_is_newest_first_and_keyset_paged(catalog_api: Api) -> Non
         headers=headers,
     )
     assert [item["started_at"][:10] for item in window.json()["items"]] == ["2026-11-03", "2026-11-02"]
+
+
+async def all_pages(api: Api, headers: dict[str, str], limit: int, **params: str) -> list[dict[str, Any]]:
+    """Every workout of the list, read `limit` at a time."""
+    items: list[dict[str, Any]] = []
+    query: dict[str, Any] = {"limit": limit, **params}
+    while True:
+        response = await api.client.get("/api/v1/workouts", params=query, headers=headers)
+        assert response.status_code == 200, response.text
+        page = response.json()
+        assert len(page["items"]) <= limit
+        items += page["items"]
+        if page["next_cursor"] is None:
+            return items
+        query["cursor"] = page["next_cursor"]
+
+
+async def test_include_sets_pages_whole_workouts_in_history_order(catalog_api: Api) -> None:
+    """Three of the five start at the same moment, so pages split between equal times."""
+    headers = await signed_in(catalog_api)
+    await save_heart_rate_to_account(catalog_api.client, headers)
+    for day in (1, 2, 2, 2, 3):
+        body = workout_body(client_uuid=uid(), started_at=f"2026-11-0{day}T18:00:00+05:30")
+        body["exercises"].append({"exercise_id": "preacher_curl", "sets": []})
+        await put_workout(catalog_api.client, headers, body)
+        if day == 3:
+            await put_heart_rate(catalog_api.client, headers, "workout", body["client_uuid"])
+    summaries = await all_pages(catalog_api, headers, 2)
+
+    full = await all_pages(catalog_api, headers, 2, include="sets")
+
+    assert [row["id"] for row in full] == [row["id"] for row in summaries]
+    assert len({row["id"] for row in full}) == 5
+    for row in full:
+        one = await catalog_api.client.get(f"/api/v1/workouts/{row['client_uuid']}", headers=headers)
+        assert row == one.json()
+    assert full[0]["exercises"][-1] == {"exercise_id": "preacher_curl", "sets": []}
+    assert [row["heart_rate"] is not None for row in full] == [True, False, False, False, False]
+
+
+async def test_include_sets_takes_the_range_and_leaves_imports_out(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    for day in (1, 2, 3):
+        body = workout_body(client_uuid=uid(), started_at=f"2026-11-0{day}T00:00:00+00:00")
+        await put_workout(catalog_api.client, headers, body)
+    await put_import(
+        catalog_api.client, headers, "rec-1", import_body(started_at="2026-11-02T09:00:00+00:00")
+    )
+    window = {"from": "2026-11-02T00:00:00+00:00", "to": "2026-11-03T00:00:00+00:00"}
+
+    async def sources(**params: str) -> list[str]:
+        response = await catalog_api.client.get("/api/v1/workouts", params=window | params, headers=headers)
+        return [item.get("source", "whole workout") for item in response.json()["items"]]
+
+    assert await sources() == ["imported", "app"]
+    assert await sources(include="sets") == ["whole workout"]
+
+
+async def test_include_sets_never_holds_another_persons_workout(catalog_api: Api) -> None:
+    """The same client_uuid on both accounts: each one gets its own sets and heart rate only."""
+    asha = await signed_in(catalog_api)
+    ravi = await signed_in(catalog_api, "ravi@example.com")
+    nobody = await signed_in(catalog_api, "new@example.com")
+    body = workout_body()
+    await save_heart_rate_to_account(catalog_api.client, asha)
+    await put_workout(catalog_api.client, asha, body)
+    await put_heart_rate(catalog_api.client, asha, "workout", body["client_uuid"])
+    await put_workout(catalog_api.client, ravi, body | {"exercises": []})
+
+    ashas = await all_pages(catalog_api, asha, 50, include="sets")
+    ravis = await all_pages(catalog_api, ravi, 50, include="sets")
+
+    assert [row["exercises"] for row in ashas] == [body["exercises"]]
+    assert [(row["exercises"], row["heart_rate"]) for row in ravis] == [([], None)]
+    assert await all_pages(catalog_api, nobody, 50, include="sets") == []
+
+
+@pytest.mark.parametrize(
+    ("query", "field"),
+    [("include=sets&limit=51", "limit"), ("include=heart_rate", "include"), ("limit=201", "limit")],
+)
+async def test_a_page_too_long_or_an_unknown_include_is_422(catalog_api: Api, query: str, field: str) -> None:
+    headers = await signed_in(catalog_api)
+
+    response = await catalog_api.client.get(f"/api/v1/workouts?{query}", headers=headers)
+
+    assert response.status_code == 422
+    assert list(response.json()["error"]["fields"]) == [field]
+
+
+async def test_include_sets_ends_a_page_before_it_holds_too_many_sets(
+    catalog_api: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Same start for all three, so the early end's cursor has to split equal times."""
+    headers = await signed_in(catalog_api)
+    for _ in range(3):
+        await put_workout(catalog_api.client, headers, workout_body(client_uuid=uid()))
+    everything = await all_pages(catalog_api, headers, 50, include="sets")
+    sets = sum(len(exercise["sets"]) for exercise in everything[0]["exercises"])
+    monkeypatch.setattr("app.services.workouts.MAX_FLAT_SETS", 2 * sets)
+
+    first = await catalog_api.client.get("/api/v1/workouts?include=sets", headers=headers)
+
+    assert first.json()["items"] == everything[:2]
+    assert await all_pages(catalog_api, headers, 50, include="sets") == everything
+
+
+async def test_include_sets_reads_any_page_in_the_same_number_of_queries(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    statements: list[str] = []
+    event.listen(
+        catalog_api.app.state.engine.sync_engine,
+        "before_cursor_execute",
+        lambda _c, _cur, statement, *_: statements.append(statement),
+    )
+
+    async def queries() -> int:
+        statements.clear()
+        await catalog_api.client.get("/api/v1/workouts?include=sets", headers=headers)
+        return len(statements)
+
+    await put_workout(catalog_api.client, headers, workout_body(client_uuid=uid()))
+    one = await queries()
+    for _ in range(4):
+        await put_workout(catalog_api.client, headers, workout_body(client_uuid=uid()))
+
+    assert await queries() == one
 
 
 async def test_a_bad_cursor_is_422(catalog_api: Api) -> None:
@@ -746,21 +895,21 @@ async def test_a_failing_rebuild_logs_no_values_or_ids(
     assert "62.5" not in caplog.text
 
 
-async def test_more_than_50_workout_writes_a_day_are_429(catalog_api: Api) -> None:
+async def test_more_than_100_workout_writes_a_day_are_429(catalog_api: Api) -> None:
     headers = await signed_in(catalog_api)
     user_id = await my_id(catalog_api, headers)
     redis = catalog_api.app.state.redis
-    for _ in range(49):  # 49 writes earlier today
-        await rate_limit.retry_after(redis, f"sync_day:{user_id}", 50, 24 * 3600)
+    for _ in range(99):  # 99 writes earlier today
+        await rate_limit.retry_after(redis, f"sync_day:{user_id}", 100, 24 * 3600)
     body = workout_body()
 
-    fiftieth = await put_workout(catalog_api.client, headers, body)
-    fifty_first = await put_sets(catalog_api.client, headers, body)
+    hundredth = await put_workout(catalog_api.client, headers, body)
+    one_too_many = await put_sets(catalog_api.client, headers, body)
 
-    assert fiftieth.status_code == 201
-    assert fifty_first.status_code == 429
-    assert error_code(fifty_first) == "rate_limited"
-    assert 1 <= int(fifty_first.headers["Retry-After"]) <= 24 * 3600
+    assert hundredth.status_code == 201
+    assert one_too_many.status_code == 429
+    assert error_code(one_too_many) == "rate_limited"
+    assert 1 <= int(one_too_many.headers["Retry-After"]) <= 24 * 3600
 
 
 # --- replay cache (ARCHITECTURE §8) ---

@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.instants import MAX_OFFSET
 from app.models.auth import Profile
 from app.models.body import BodyMeasurement
-from app.models.catalogue import AnatomicalMuscle, Exercise, ExerciseMuscle, MuscleGroup
+from app.models.catalogue import STRENGTH_TYPES, AnatomicalMuscle, Exercise, ExerciseMuscle, MuscleGroup
 from app.models.programs import WorkoutPlan, WorkoutPlanSchedule
 from app.models.workouts import ProgressRecord, UserWorkout, WorkoutExercise, WorkoutSet
 
@@ -55,15 +55,19 @@ async def first_day(session: AsyncSession, user_id: uuid.UUID) -> date | None:
 async def weekly_totals(
     session: AsyncSession, user_id: uuid.UUID, first: date, last: date
 ) -> Sequence[Row[Any]]:
-    """(week_start, workouts, sets, volume_kg, seconds) per local week (Monday) with workouts."""
+    """(week_start, workouts, sets, volume_kg, seconds) per local week (Monday) with workouts. Every done
+    set counts; only strength exercises add volume."""
+    strength = select(Exercise.id).where(Exercise.exercise_type.in_(STRENGTH_TYPES))
+    volume = func.sum(WorkoutSet.kg * WorkoutSet.reps).filter(WorkoutExercise.exercise_id.in_(strength))
     per_workout = (
         select(
             cast(func.date_trunc("week", LOCAL_DAY), Date).label("week_start"),
             UserWorkout.duration_s,
             func.count(WorkoutSet.id).label("sets"),
-            func.coalesce(func.sum(WorkoutSet.kg * WorkoutSet.reps), 0).label("volume"),
+            func.coalesce(volume, 0).label("volume"),
         )
         .outerjoin(WorkoutSet, and_(WorkoutSet.user_workout_id == UserWorkout.id, WorkoutSet.done))
+        .outerjoin(WorkoutExercise, WorkoutExercise.id == WorkoutSet.workout_exercise_id)
         .where(UserWorkout.user_id == user_id, *local_days(first, last))
         .group_by(UserWorkout.id)
         .subquery()
@@ -93,14 +97,19 @@ def e1rm_of_set(valid_reps: tuple[int, int]) -> Any:
 async def e1rm_series(
     session: AsyncSession, user_id: uuid.UUID, first: date, last: date, valid_reps: tuple[int, int]
 ) -> Sequence[Row[Any]]:
-    """(exercise key, local day, best estimated 1RM) per exercise block with an estimate, oldest first."""
+    """(exercise key, local day, best estimated 1RM) per strength exercise block with an estimate, oldest
+    first."""
     best = func.max(e1rm_of_set(valid_reps))
     query = (
         select(Exercise.key, LOCAL_DAY.label("day"), cast(best, Float).label("e1rm"))
         .join(WorkoutExercise, WorkoutExercise.user_workout_id == UserWorkout.id)
         .join(Exercise, Exercise.id == WorkoutExercise.exercise_id)
         .join(WorkoutSet, and_(WorkoutSet.workout_exercise_id == WorkoutExercise.id, WorkoutSet.done))
-        .where(UserWorkout.user_id == user_id, *local_days(first, last))
+        .where(
+            UserWorkout.user_id == user_id,
+            Exercise.exercise_type.in_(STRENGTH_TYPES),
+            *local_days(first, last),
+        )
         .group_by(WorkoutExercise.id, Exercise.key, UserWorkout.started_at, UserWorkout.tz_offset_min)
         .having(best.is_not(None))
         .order_by(Exercise.key, UserWorkout.started_at)
@@ -110,13 +119,13 @@ async def e1rm_series(
 
 async def records(session: AsyncSession, user_id: uuid.UUID) -> Sequence[Row[ProgressRecord, str, date, int]]:
     """Current records with the exercise key, and the local day and UTC offset of the workout that set them,
-    newest first."""
+    newest first. Only strength exercises: an admin may have changed the type since."""
     query = (
         select(ProgressRecord, Exercise.key, LOCAL_DAY.label("day"), UserWorkout.tz_offset_min)
         .join(Exercise, Exercise.id == ProgressRecord.exercise_id)
         .join(WorkoutSet, WorkoutSet.id == ProgressRecord.workout_set_id)
         .join(UserWorkout, UserWorkout.id == WorkoutSet.user_workout_id)
-        .where(ProgressRecord.user_id == user_id)
+        .where(ProgressRecord.user_id == user_id, Exercise.exercise_type.in_(STRENGTH_TYPES))
         .order_by(ProgressRecord.achieved_at.desc(), Exercise.key, ProgressRecord.record_type)
     )
     return (await session.execute(query)).all()
@@ -167,7 +176,8 @@ async def muscle_loads(
 ) -> Sequence[Row[Any]]:
     """Every muscle (catalogue order) with its group, the end of the latest workout with a done set working it
     (primary or secondary), and its load: done sets x role weight over workouts that ended in `window` before
-    `as_of` (progress.json recovery). Workouts ending after `as_of` don't count yet."""
+    `as_of` (progress.json recovery). Workouts ending after `as_of` don't count yet. Only strength exercises
+    count: the estimate's load is sets of strength work, so a stretch or a walk would look like a hard set."""
     blocks = (
         select(
             WorkoutExercise.exercise_id,
@@ -175,8 +185,14 @@ async def muscle_loads(
             func.count(WorkoutSet.id).label("done_sets"),
         )
         .join(WorkoutExercise, WorkoutExercise.user_workout_id == UserWorkout.id)
+        .join(Exercise, Exercise.id == WorkoutExercise.exercise_id)
         .join(WorkoutSet, and_(WorkoutSet.workout_exercise_id == WorkoutExercise.id, WorkoutSet.done))
-        .where(UserWorkout.user_id == user_id, UserWorkout.started_at <= as_of, as_of >= ENDED_AT)
+        .where(
+            UserWorkout.user_id == user_id,
+            UserWorkout.started_at <= as_of,
+            as_of >= ENDED_AT,
+            Exercise.exercise_type.in_(STRENGTH_TYPES),
+        )
         .group_by(WorkoutExercise.id, UserWorkout.started_at, UserWorkout.duration_s)
         .subquery()
     )

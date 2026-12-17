@@ -12,7 +12,6 @@ from app.models.configuration import ConfigKey
 from app.schemas.meta import CONFIG_DEFAULTS, CONFIG_RULES, EDITABLE_KEYS
 from app.services.meta import ensure_config_defaults
 from tests.conftest import Api, running_app
-from tests.contract.test_admin_api_contract import drift
 from tests.helpers import save_config
 
 pytestmark = pytest.mark.integration
@@ -76,10 +75,6 @@ def code_mirror() -> dict[str, Any]:
     return {key.value: CONFIG_DEFAULTS[key] for key in EDITABLE_KEYS} | CONFIG_RULES
 
 
-@drift(
-    "content-curator",
-    "DECISIONS D-22: admin_demo.json app_config.uploads and limits_ranges.uploads still have glb_max_mb",
-)
 def test_admin_demo_repeats_the_code_defaults_and_rules(settings: Settings) -> None:
     """admin_demo.json `app_config` is only the admin's demo mode. If this fails, the code is right: ask
     content-curator to update the file (and the admin re-syncs)."""

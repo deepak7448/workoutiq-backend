@@ -56,11 +56,7 @@ SHAPES = [
     (DATA_TS, "Range", ("limits_ranges", "workout", "max_kg")),
 ]
 PHASE_10_GAPS = {"ConfigValues", "LimitRanges"}
-NO_GLB = pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT (admin): the admin's Uploads type still has glb_max_mb, which the server dropped (D-22)",
-)
-DRIFTS = {name: [PHASE_10_GAP] for name in PHASE_10_GAPS} | {"Uploads": [NO_GLB]}
+DRIFTS = {name: [PHASE_10_GAP] for name in PHASE_10_GAPS}
 
 
 @pytest.mark.parametrize(
@@ -85,6 +81,22 @@ async def test_every_range_names_a_value(api: Api) -> None:
     for group, group_ranges in ranges.items():
         group_values = values["limits"][group] if group in ("workout", "daily") else values[group]
         assert set(group_ranges) <= set(group_values), group
+
+
+async def test_the_admin_screen_saves_plans_as_one_value(api: Api) -> None:
+    """`numberSettingFrom` (features/config/lib/config.ts) sends the whole `plans` object: the value it read
+    with the form's fields set on it. The limits are saved while `limits_enabled` is off too (D-24)."""
+    headers = await staff_headers(api)
+    read = (await api.client.get(CONFIG, headers=headers)).json()["values"]["plans"]
+
+    saved = await patch(api, headers, "plans", read | {"free_routines": 5, "free_progress_ranges": ["week"]})
+
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["values"]["plans"] == {
+        "limits_enabled": False,
+        "free_routines": 5,
+        "free_progress_ranges": ["week"],
+    }
 
 
 async def test_the_admin_can_set_coach_within_its_ranges(api: Api) -> None:

@@ -19,7 +19,8 @@ from fastapi import Query
 from fastapi_pagination.bases import AbstractPage, AbstractParams, CursorRawParams, RawParams
 from fastapi_pagination.types import Cursor
 from pydantic import BaseModel, PrivateAttr, model_validator
-from sqlakeyset import BadBookmark, unserialize_bookmark
+from sqlakeyset import BadBookmark, serialize_bookmark, unserialize_bookmark
+from sqlakeyset.types import Marker
 
 from app.core.errors import field_error
 from app.core.instants import day_in_range, instant_in_range
@@ -28,6 +29,8 @@ from app.core.messages import FieldError
 DEFAULT_LIMIT = 50
 CATALOGUE_MAX_LIMIT = 500
 PERSONAL_MAX_LIMIT = 200
+# `GET /v1/workouts?include=sets`: whole workouts, so a shorter page.
+FULL_WORKOUTS_MAX_LIMIT = 50
 # Real cursors are far shorter; this keeps a junk one from being decoded at all.
 CURSOR_MAX_LENGTH = 200
 
@@ -121,6 +124,11 @@ def check_bookmark(bookmark: str) -> str:
             if day_in_range(day):
                 return bookmark
     raise bad_cursor()
+
+
+def cursor_after(*place: datetime | date | uuid.UUID) -> str:
+    """The cursor for the rows after the one with these sort values, for a page that ends early."""
+    return to_text(serialize_bookmark(Marker(place, False)).encode())
 
 
 class KeysetParams(BaseModel, AbstractParams):

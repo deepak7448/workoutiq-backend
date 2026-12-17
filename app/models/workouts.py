@@ -128,7 +128,7 @@ class ProgressRecord(UuidPk, Timestamps, Base):
     achieved_at: Mapped[datetime]
 
 
-# A view made by migration 0003 (imports join it in phase 4a). It sits on its own MetaData so Alembic doesn't
+# A view (logged and imported workouts) made by migration 0001. It sits on its own MetaData so Alembic doesn't
 # try to create it as a table.
 workout_history = Table(
     "workout_history",

@@ -1,9 +1,7 @@
-# Temporary sync fixtures
+# Workouts as the phone sends them
 
-Hand-written from `workoutiq-mobile/lib/app/data/services/sync_service.dart` `payload()` (BUILD_PLAN phase 3,
-"until step 1 exists"). Once flutter-engineer's test writes the real payloads to
-`workoutiq-mobile/test/fixtures/sync/*.json`, `tests/contract/test_sync_contract.py` reads those instead and these
-files can be deleted.
+Hand-written, one file per kind of workout; `sync_fixtures()` in `tests/helpers.py` reads them. The requests the phone
+itself wrote are in `tests/fixtures/phone_sync/`.
 
 Note the skipped sets: the phone gives a `client_uuid` only to logged sets, so a skipped set is sent with
-`"client_uuid": null` (`SyncService.prepare`, `AwSession.loggedOf`).
+`"client_uuid": null` (`AwSession.loggedOf`).

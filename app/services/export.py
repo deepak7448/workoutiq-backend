@@ -15,7 +15,7 @@ import json
 import tempfile
 import uuid
 import zipfile
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from itertools import groupby
@@ -49,6 +49,7 @@ log = structlog.get_logger()
 
 BUILD_EXPORT_JOB = "build_data_export"
 # Each export reads every row and photo of the person: a bound on that work, not a product choice.
+# The app says this number in its text: `export_daily_limit` in copy_states.json (en and hi_IN). Change both.
 EXPORTS_PER_DAY = 3
 # A running export older than this lost its job (the queue was emptied, the worker died between tries): the
 # next request and the nightly sweep mark it failed. Longer than a live job can run (3 tries of at most 15 min
@@ -154,22 +155,6 @@ def unmatched_heart_rate(heart_rate: HeartRates, workouts: Rows, imports: Rows) 
     ]
 
 
-def count_corrections(sets: Rows) -> Rows:
-    """Per exercise and counting method: automatic sets still holding their count, and how many the person
-    changed before saving (the phone's "Your count corrections" numbers)."""
-    counted: Counter[tuple[str, str]] = Counter()
-    changed: Counter[tuple[str, str]] = Counter()
-    for row in sets:
-        if row["done"] and row["auto_reps"] is not None and row["method"] != "manual":
-            key = (row["exercise_id"], row["method"])
-            counted[key] += 1
-            changed[key] += row["reps"] != row["auto_reps"]
-    return [
-        {"exercise_id": exercise, "method": method, "sets": total, "changed": changed[(exercise, method)]}
-        for (exercise, method), total in counted.items()
-    ]
-
-
 def coach_chats(messages: Rows) -> Rows:
     chats = []
     for conversation_id, rows in groupby(messages, key=itemgetter("conversation_id")):
@@ -255,6 +240,10 @@ class ExportService:
         if row is None:
             raise AppError(ErrorCode.NOT_FOUND)
         return await self.view(row)
+
+    async def latest(self, user_id: uuid.UUID) -> DataExport | None:
+        row = await repo.latest_export(self.session, user_id)
+        return await self.view(row) if row else None
 
     async def replay(self, user_id: uuid.UUID, export_id: uuid.UUID) -> DataExport:
         """The same Idempotency-Key again: the first request's export, or 409 `export_running` while that
@@ -411,7 +400,6 @@ class ExportService:
         }
         return {
             "workouts": workouts_with_sets(workouts, sets, heart_rate, merged),
-            "count_corrections": count_corrections(sets),
             "imported_workouts": imports_with_heart_rate(imports, workouts, heart_rate),
             "unmatched_heart_rate": unmatched_heart_rate(heart_rate, workouts, imports),
             "progress_records": await repo.progress_records(session, user_id),
@@ -422,7 +410,9 @@ class ExportService:
         session = self.session
         routines = RoutinesService(session, self.meta)
         return {
-            "routines": [routine.model_dump() for routine in await routines.routines(user_id)],
+            "routines": [
+                routine.model_dump(exclude={"updated_at"}) for routine in await routines.routines(user_id)
+            ],
             "favourites": await routines.favorites(user_id),
             **body_log(await repo.measurements(session, user_id)),
             "food_log": await repo.meals(session, user_id),

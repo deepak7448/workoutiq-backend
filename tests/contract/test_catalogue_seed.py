@@ -21,9 +21,6 @@ DOCS = {"en": ROOT / "fitzone-design" / "data", "hi": ROOT / "workoutiq-mobile" 
 ALL = {"limit": "500"}
 # API.md §20: media slots are objects with a status and the thumbnail is a URL, so these differ on purpose.
 REPLACED_BY_DESIGN = {"media", "thumbnail"}
-# Link tables without a position (DATA_MODEL `muscle_related`, `exercise_equipment`), so the API sorts them;
-# test_seed_list_order_is_kept tracks that.
-UNORDERED = {"related", "equipment_ids"}
 
 each_language = pytest.mark.parametrize("lang", ["en", "hi"])
 
@@ -39,13 +36,7 @@ def by_id(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 def assert_same(api_row: dict[str, Any], seed_row: dict[str, Any], skip: set[str] | None = None) -> None:
     """The fields both rows have hold the same values."""
     keys = (set(api_row) & set(seed_row)) - (skip or set())
-    assert {k: comparable(k, api_row[k]) for k in keys} == {k: comparable(k, seed_row[k]) for k in keys}, (
-        seed_row.get("id")
-    )
-
-
-def comparable(key: str, value: Any) -> Any:
-    return sorted(value) if key in UNORDERED else value
+    assert {k: api_row[k] for k in keys} == {k: seed_row[k] for k in keys}, seed_row.get("id")
 
 
 async def get(api: Api, path: str, lang: str = "en", **params: str) -> Any:
@@ -109,6 +100,8 @@ async def test_programs_are_the_seed(catalog_api: Api, lang: str, monkeypatch: p
     monkeypatch.setattr("app.services.users.plan_of", premium_plan)
     premium = bearer((await sign_up(catalog_api, "asha@example.com"))["tokens"])
     seed = by_id(read(lang, "programs.json")["programs"])
+    # The phone's documents leave out the Premium mark (DECISIONS D-24); the canonical file has it.
+    access = {row["id"]: row["access"] for row in read("en", "programs.json")["programs"]}
 
     cards = await get(catalog_api, "/api/v1/programs", lang, **ALL)
     assert set(by_id(cards["items"])) == set(seed)
@@ -116,7 +109,7 @@ async def test_programs_are_the_seed(catalog_api: Api, lang: str, monkeypatch: p
         response = await catalog_api.client.get(
             f"/api/v1/programs/{program_id}", headers={"Accept-Language": lang} | premium
         )
-        assert response.json() == row
+        assert response.json() == row | {"access": access[program_id]}
 
 
 @each_language

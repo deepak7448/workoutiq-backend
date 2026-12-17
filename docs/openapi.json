@@ -676,7 +676,7 @@
           "me"
         ],
         "summary": "Set Active Program",
-        "description": "A premium program on the free plan \u2192 403 `premium_required`.",
+        "description": "A premium program on the free plan \u2192 403 `premium_required`, while plan limits are on.",
         "operationId": "set_active_program_api_v1_me_active_program_put",
         "requestBody": {
           "content": {
@@ -760,6 +760,7 @@
           "me"
         ],
         "summary": "Delete Avatar",
+        "description": "The stored file too, and an upload still running: it can't set the photo afterwards.",
         "operationId": "delete_avatar_api_v1_me_avatar_delete",
         "responses": {
           "204": {
@@ -4202,7 +4203,9 @@
                 {
                   "enum": [
                     "compound",
-                    "isolation"
+                    "isolation",
+                    "stretching",
+                    "cardio"
                   ],
                   "type": "string"
                 },
@@ -4660,7 +4663,7 @@
           "me"
         ],
         "summary": "Save Routine",
-        "description": "Create (201) or replace (200) by the phone's id. A 4th routine on the free plan \u2192 403\n`premium_required` (DECISIONS D-19); replacing one always works.",
+        "description": "Create (201) or replace (200) by the phone's id. While plan limits are on, a 4th routine on the free\nplan \u2192 403 `premium_required` (DECISIONS D-19, D-24); replacing one always works.",
         "operationId": "save_routine_api_v1_me_routines__client_id__put",
         "parameters": [
           {
@@ -5070,7 +5073,7 @@
           "food log"
         ],
         "summary": "List Meals",
-        "description": "`?date=` or `?from=&to=` (inclusive, at most 31 days), with each day's totals.",
+        "description": "`?date=` or `?from=&to=` (inclusive, at most 31 days), with each day's totals. Without dates: the whole\nlog, newest first, in pages (`limit` and `cursor` only count there).",
         "operationId": "list_meals_api_v1_nutrition_meals_get",
         "parameters": [
           {
@@ -5123,6 +5126,35 @@
               ],
               "title": "To"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
           }
         ],
         "responses": {
@@ -5131,7 +5163,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/MealList"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MealList"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KeysetPage_LoggedMeal_"
+                    }
+                  ],
+                  "title": "Response List Meals Api V1 Nutrition Meals Get"
                 }
               }
             }
@@ -5316,7 +5356,7 @@
           "food log"
         ],
         "summary": "List Water",
-        "description": "Days with a log, `?from=&to=` (inclusive, at most 366 days).",
+        "description": "Days with a log, `?from=&to=` (inclusive, at most 366 days). Without dates: the whole log, newest\nfirst, in pages (`limit` and `cursor` only count there).",
         "operationId": "list_water_api_v1_nutrition_water_get",
         "parameters": [
           {
@@ -5352,6 +5392,35 @@
               ],
               "title": "To"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
           }
         ],
         "responses": {
@@ -5360,10 +5429,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/WaterDay"
-                  },
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/WaterDay"
+                      }
+                    },
+                    {
+                      "$ref": "#/components/schemas/KeysetPage_WaterDay_"
+                    }
+                  ],
                   "title": "Response List Water Api V1 Nutrition Water Get"
                 }
               }
@@ -5685,7 +5761,7 @@
           "workouts"
         ],
         "summary": "List Workouts",
-        "description": "History, newest first. `from` is inclusive and `to` exclusive, on started_at.",
+        "description": "History, newest first. `from` is inclusive and `to` exclusive, on started_at. `include=sets`: whole\nworkouts with sets and heart rate, at most 50 a page, without the imported ones.",
         "operationId": "list_workouts_api_v1_workouts_get",
         "parameters": [
           {
@@ -5720,6 +5796,23 @@
                 }
               ],
               "title": "To"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "sets",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include"
             }
           },
           {
@@ -5758,7 +5851,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/KeysetPage_WorkoutSummary_"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/KeysetPage_WorkoutSummary_"
+                    },
+                    {
+                      "$ref": "#/components/schemas/KeysetPage_Workout_"
+                    }
+                  ],
+                  "title": "Response List Workouts Api V1 Workouts Get"
                 }
               }
             }
@@ -5853,6 +5954,44 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DataExport"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "privacy"
+        ],
+        "summary": "Latest Export",
+        "description": "The caller's newest export, for a phone that doesn't know its id (a new log-in, another phone, a 409\n`export_running`); null when there is none.",
+        "operationId": "latest_export_api_v1_me_export_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/DataExport"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Latest Export Api V1 Me Export Get"
                 }
               }
             }
@@ -5967,6 +6106,54 @@
                 }
               }
             }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "heart-rate"
+        ],
+        "summary": "Delete One Heart Rate",
+        "description": "C11: one summary, by C6's path. 204 also when it is already gone, and while the switch is off.",
+        "operationId": "delete_one_heart_rate_api_v1_heart_rate__kind___id__delete",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "workout",
+                "imported"
+              ],
+              "type": "string",
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 270,
+              "title": "Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "default": {
             "content": {
@@ -6140,6 +6327,54 @@
                 }
               }
             }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Delete Import",
+        "description": "C10: one import, its note and merge choice, and the heart rate that came from it. 204 also when it is\nalready gone.",
+        "operationId": "delete_import_api_v1_imported_workouts__platform___source_record_id__delete",
+        "parameters": [
+          {
+            "name": "platform",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "enum": [
+                "health_connect",
+                "healthkit"
+              ],
+              "type": "string",
+              "title": "Platform"
+            }
+          },
+          {
+            "name": "source_record_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[!-.0-~]{1,255}$",
+              "title": "Source Record Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
           }
         }
       }
@@ -7053,7 +7288,7 @@
           "progress"
         ],
         "summary": "Start Photo Upload",
-        "description": "PUT the file to `upload_url` with `upload_headers`, then `POST /v1/uploads/{id}/complete`.",
+        "description": "PUT the file to `upload_url` with `upload_headers`, then `POST /v1/uploads/{id}/complete`. Safe to\nrepeat with the same `client_uuid`: `ready` when the photo is kept, `pending` while it is checked.",
         "operationId": "start_photo_upload_api_v1_progress_photos_uploads_post",
         "requestBody": {
           "content": {
@@ -7082,6 +7317,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Started before: its status now, or a fresh link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upload"
                 }
               }
             }
@@ -7152,23 +7397,23 @@
         }
       }
     },
-    "/api/v1/progress-photos/{photo_id}": {
+    "/api/v1/progress-photos/{client_uuid}": {
       "delete": {
         "tags": [
           "progress"
         ],
         "summary": "Delete Photo",
-        "description": "Deletes the stored files too.",
-        "operationId": "delete_photo_api_v1_progress_photos__photo_id__delete",
+        "description": "By the phone's id. Deletes the stored files too, and stops an upload still running. 204 also when there\nis nothing.",
+        "operationId": "delete_photo_api_v1_progress_photos__client_uuid__delete",
         "parameters": [
           {
-            "name": "photo_id",
+            "name": "client_uuid",
             "in": "path",
             "required": true,
             "schema": {
               "type": "string",
               "format": "uuid",
-              "title": "Photo Id"
+              "title": "Client Uuid"
             }
           }
         ],
@@ -8586,7 +8831,9 @@
             "type": "string",
             "enum": [
               "compound",
-              "isolation"
+              "isolation",
+              "stretching",
+              "cardio"
             ],
             "title": "Exercise Type"
           },
@@ -8879,6 +9126,28 @@
             "type": "integer",
             "title": "Order"
           },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "icon_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Label"
+          },
           "custom": {
             "type": "boolean",
             "title": "Custom"
@@ -8890,6 +9159,8 @@
           "display_name",
           "group_word",
           "order",
+          "icon",
+          "icon_label",
           "custom"
         ],
         "title": "AdminMuscleGroup"
@@ -9377,6 +9648,11 @@
               }
             ],
             "title": "Hip Cm"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
           }
         },
         "type": "object",
@@ -9388,7 +9664,8 @@
           "waist_cm",
           "arm_cm",
           "thigh_cm",
-          "hip_cm"
+          "hip_cm",
+          "updated_at"
         ],
         "title": "BodyMeasurement"
       },
@@ -9427,7 +9704,9 @@
             "type": "string",
             "enum": [
               "compound",
-              "isolation"
+              "isolation",
+              "stretching",
+              "cardio"
             ],
             "title": "Exercise Type"
           },
@@ -10633,6 +10912,11 @@
             "format": "date-time",
             "title": "Created At"
           },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
           "exercises": {
             "items": {
               "$ref": "#/components/schemas/CustomRoutineExercise"
@@ -10650,6 +10934,7 @@
           "days",
           "source_routine_id",
           "created_at",
+          "updated_at",
           "exercises"
         ],
         "title": "CustomRoutine"
@@ -11183,7 +11468,9 @@
             "type": "string",
             "enum": [
               "compound",
-              "isolation"
+              "isolation",
+              "stretching",
+              "cardio"
             ],
             "title": "Exercise Type"
           },
@@ -11363,7 +11650,9 @@
             "type": "string",
             "enum": [
               "compound",
-              "isolation"
+              "isolation",
+              "stretching",
+              "cardio"
             ],
             "title": "Exercise Type"
           },
@@ -11466,7 +11755,9 @@
                 "type": "string",
                 "enum": [
                   "compound",
-                  "isolation"
+                  "isolation",
+                  "stretching",
+                  "cardio"
                 ]
               },
               {
@@ -12916,6 +13207,34 @@
         ],
         "title": "KeysetPage[ImportedWorkout]"
       },
+      "KeysetPage_LoggedMeal_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LoggedMeal"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "KeysetPage[LoggedMeal]"
+      },
       "KeysetPage_ProgressPhoto_": {
         "properties": {
           "items": {
@@ -12944,6 +13263,34 @@
         ],
         "title": "KeysetPage[ProgressPhoto]"
       },
+      "KeysetPage_WaterDay_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WaterDay"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "KeysetPage[WaterDay]"
+      },
       "KeysetPage_WorkoutSummary_": {
         "properties": {
           "items": {
@@ -12971,6 +13318,34 @@
           "next_cursor"
         ],
         "title": "KeysetPage[WorkoutSummary]"
+      },
+      "KeysetPage_Workout_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Workout"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor"
+        ],
+        "title": "KeysetPage[Workout]"
       },
       "Kpi": {
         "properties": {
@@ -13082,6 +13457,11 @@
               }
             ],
             "title": "Logged At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
           }
         },
         "type": "object",
@@ -13097,7 +13477,8 @@
           "protein_g",
           "carbs_g",
           "fat_g",
-          "logged_at"
+          "logged_at",
+          "updated_at"
         ],
         "title": "LoggedMeal",
         "description": "`Meal` in API.md \u00a720. Amounts are worked out when saved, from the food as it was then (estimates)."
@@ -13296,6 +13677,18 @@
           },
           "settings": {
             "$ref": "#/components/schemas/Settings"
+          },
+          "restored_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Restored At"
           }
         },
         "type": "object",
@@ -13308,7 +13701,8 @@
           "status",
           "profile",
           "goals",
-          "settings"
+          "settings",
+          "restored_at"
         ],
         "title": "Me"
       },
@@ -13863,7 +14257,9 @@
             "type": "string",
             "enum": [
               "compound",
-              "isolation"
+              "isolation",
+              "stretching",
+              "cardio"
             ],
             "title": "Exercise Type"
           },
@@ -13962,6 +14358,28 @@
           "order": {
             "type": "integer",
             "title": "Order"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
+          },
+          "icon_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon Label"
           }
         },
         "type": "object",
@@ -13969,7 +14387,9 @@
           "id",
           "display_name",
           "group_word",
-          "order"
+          "order",
+          "icon",
+          "icon_label"
         ],
         "title": "MuscleGroup"
       },
@@ -14471,6 +14891,11 @@
             "minimum": 1.0,
             "title": "Size"
           },
+          "client_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Uuid"
+          },
           "taken_on": {
             "type": "string",
             "format": "date",
@@ -14481,12 +14906,17 @@
         "required": [
           "content_type",
           "size",
+          "client_uuid",
           "taken_on"
         ],
         "title": "PhotoUploadRequest"
       },
       "Plans": {
         "properties": {
+          "limits_enabled": {
+            "type": "boolean",
+            "title": "Limits Enabled"
+          },
           "free_routines": {
             "type": "integer",
             "title": "Free Routines"
@@ -14508,11 +14938,12 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "limits_enabled",
           "free_routines",
           "free_progress_ranges"
         ],
         "title": "Plans",
-        "description": "`plans` (server-only; DECISIONS D-19): what the free plan gets. Premium has no limit."
+        "description": "`plans` (public; DECISIONS D-19, D-24): what the free plan gets. Premium has no limit."
       },
       "Portion": {
         "properties": {
@@ -15164,6 +15595,11 @@
             "format": "uuid",
             "title": "Id"
           },
+          "client_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Uuid"
+          },
           "taken_on": {
             "type": "string",
             "format": "date",
@@ -15181,6 +15617,7 @@
         "type": "object",
         "required": [
           "id",
+          "client_uuid",
           "taken_on",
           "thumb_url",
           "url"
@@ -17164,8 +17601,15 @@
             "title": "Upload Headers"
           },
           "expires_at": {
-            "type": "string",
-            "format": "date-time",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Expires At"
           },
           "reason": {
@@ -17420,6 +17864,11 @@
           "water_ml": {
             "type": "integer",
             "title": "Water Ml"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
           }
         },
         "type": "object",
@@ -17427,7 +17876,8 @@
           "day",
           "glass_ml",
           "glasses",
-          "water_ml"
+          "water_ml",
+          "updated_at"
         ],
         "title": "WaterDay"
       },

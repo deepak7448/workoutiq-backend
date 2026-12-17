@@ -29,7 +29,7 @@ class WeekStats(BaseModel):
     current: bool  # the week of `last_day`, not finished yet ("so far")
     workouts: int
     sets: int  # done sets
-    volume_kg: float  # kg x reps over done sets; bodyweight adds 0
+    volume_kg: float  # kg x reps over done sets of strength exercises; bodyweight adds 0
     minutes: int
 
 

@@ -50,6 +50,11 @@ deploy waits for the user's AWS account, domain and GitHub repo (`docs/DEPLOY.md
   `password_hash` and `status` from it, so a password changed or an account suspended after the backup stays
   so; staff also take their role from it. Accounts created after the backup aren't added (they aren't in the
   copy). docs/runbooks/restore.md step 3.
+- **After a restore phones send their data again (user, 2026-12-16):** instead of taking what the restored account
+  lacks for "removed elsewhere". `users.restored_at`, in `GET /v1/me`, tells them (API.md §4.6 item 11). The two
+  "save to your account" switches, the health connections and all consents follow the live database. Without one
+  (`NO_LIVE_DATABASE=1`) both switches go off for everyone and the saved heart rate and activity are deleted
+  (confirmed by the user, 2026-12-16).
 
 Why it matters: cost, how much server work you do yourself, and where health-related data sits. India's DPDP Act
 allows transfer abroad except to countries the government blocks, but people will trust "stored in India" more,
@@ -350,6 +355,8 @@ change them; `plans` is public in `/v1/meta/app-config` so the phone gates the s
 photos and personal records are never cut to 4 weeks on the free plan. Only `/v1/progress` analytics beyond the
 free ranges (and `strength=true`) are Premium.
 
+**Since 2026-12-16 these limits apply only while `plans.limits_enabled` is on; it is off (D-24).**
+
 ## D-20. Where the code lives, and GitHub — **account**
 
 **Decided (user, 2026-12-12): A.** `workoutiq-backend` becomes its own private GitHub repo; CI checks out
@@ -393,10 +400,44 @@ Phone change: the code screen sends the password (flutter brief, phase 1 report)
 - The phone will use `dio` for it; the admin switches only its body-data screens to the server. Both are later
   tasks (pending.md).
 
-**Open (for the user):** the snapshot's lists come in the server's own order (muscles by group then id,
-exercises by name), not the files' hand-made order, because the tables keep no file position. If the phone must
-keep the files' order, the cheap fix is a `position` column on muscles, exercises, equipment, categories and the
-mapping, written by the seed and appended to by the admin (one migration).
+**Decided (user, 2026-12-12, fix round 1): keep the files' hand-picked order.** `position int4 NOT NULL` on
+`anatomical_muscles`, `exercises`, `equipment`, `workout_categories` and `exercise_muscles` (migration `0022`,
+backfilled from the seed files where the rows exist, else in the old sort). The seed writes each row's file
+index (like `muscle_groups.sort_order`, `muscle_related.position`, `exercise_equipment.position`); rows made in
+the admin get max + 1 (a saved mapping keeps the order the admin sent, reusing the exercise's own positions:
+fix round 2, DATA_MODEL §2). The snapshot and the public lists with
+no other sort order by `position`; the contract test compares the snapshot with the files in order.
+Also (user, same round): `0021` is accepted as a one-time exception to expand → migrate → contract, because no
+environment had ever been deployed; rolling back across it = `alembic downgrade 0020` first (DEPLOY.md).
+
+---
+
+## D-23. One starting migration (**decided 2026-12-16**)
+
+User: remove all migration files, empty the local database and generate the migration again. The 27 files
+`0000`–`0026` became one, `0001_initial_schema.py`; a schema dump of both was compared and is the same. Possible
+because no environment had been deployed. Their data steps and tests went with them. The next migration is `0002`,
+and from the first deploy on an old migration is never edited or removed.
+
+---
+
+## D-24. Plan limits are off until Premium can be bought (**decided 2026-12-16**)
+
+User: the phone app drops its Premium and AI coach screens until real payments exist. Nobody can buy Premium then,
+so the server must not refuse free accounts what they can't unlock.
+
+- One setting, `limits_enabled` in the existing `plans` configuration key, **default `false`**. No migration: a row
+  saved without it reads as `false`.
+- **Off:** premium programs (body and active program), custom routines, and every progress range and the strength
+  series are open to everyone; a premium program's body also without a sign-in, like a free one. Programs keep
+  their `access: premium` mark and `Me.plan` still says `free`.
+- **On:** exactly D-19.
+- **The AI coach stays Premium-only in both cases** (it costs money, and no app screen uses it).
+- Off, a person can keep at most 200 custom routines (`MAX_ROUTINES`, a code bound against abuse; the number is a
+  proposal): one more → 422, not `premium_required`.
+- A premium body is always `Cache-Control: private`, so no shared cache still serves it after the limits go on.
+- Switching on later takes nothing away: routines over the free count and an active premium program stay; only new
+  ones are refused. The phone needs its upgrade screen back first.
 
 ---
 

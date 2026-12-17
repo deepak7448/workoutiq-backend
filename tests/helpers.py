@@ -1,6 +1,7 @@
 """Small steps the auth tests share."""
 
 import ast
+import asyncio
 import base64
 import copy
 import json
@@ -11,9 +12,11 @@ from typing import Any
 from httpx import AsyncClient, Response
 from sqlakeyset import serialize_bookmark
 from sqlakeyset.types import Marker
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.configuration import ConfigKey, Configuration
+from app.schemas.meta import CONFIG_DEFAULTS
 from app.services.meta import MetaService
 from app.services.users import UsersService
 from tests.conftest import Api
@@ -72,14 +75,11 @@ def error_code(response: Response) -> str:
 # --- workout sync (API.md §4) ---
 
 SYNC_FIXTURES = Path(__file__).resolve().parent / "contract" / "fixtures" / "sync"
-# Written by the phone's own test once flutter-engineer adds it (BUILD_PLAN phase 3, step 1).
-PHONE_FIXTURES = Path(__file__).resolve().parents[2] / "workoutiq-mobile" / "test" / "fixtures" / "sync"
 
 
 def sync_fixtures() -> dict[str, dict[str, Any]]:
-    """The phone's payloads: its own files when they exist, else the temporary hand-written ones."""
-    folder = PHONE_FIXTURES if any(PHONE_FIXTURES.glob("*.json")) else SYNC_FIXTURES
-    return {file.stem: json.loads(file.read_text()) for file in sorted(folder.glob("*.json"))}
+    """Workouts as the phone sends them, by name. The phone's own requests are in test_phone_sync.py."""
+    return {file.stem: json.loads(file.read_text()) for file in sorted(SYNC_FIXTURES.glob("*.json"))}
 
 
 def workout_body(fixture: str = "manual", **changes: Any) -> dict[str, Any]:
@@ -248,6 +248,13 @@ async def save_config(api: Api, key: ConfigKey, value: Any) -> None:
     api.app.state.configuration.loaded_at = None
 
 
+async def plan_limits_on(api: Api, **changes: Any) -> None:
+    """`plans` with the free plan's limits applying (DECISIONS D-24; off by default)."""
+    plans = CONFIG_DEFAULTS[ConfigKey.PLANS]
+    assert isinstance(plans, dict)
+    await save_config(api, ConfigKey.PLANS, plans | {"limits_enabled": True} | changes)
+
+
 # --- the AI coach (API.md §13) ---
 
 CHECK_COACH = Path(__file__).resolve().parents[2] / "fitzone-design" / "tools" / "check_coach.py"
@@ -306,3 +313,22 @@ async def free_plan(meta: object, user_id: object) -> str:
 def users_service(api: Api, session: AsyncSession) -> UsersService:
     """UsersService on its own session, as the API builds it."""
     return UsersService(session, MemoryStorage(), MetaService(session, api.app.state.configuration))
+
+
+# --- races ---
+
+
+async def wait_until_blocked_on(api: Api, table: str = "user_settings") -> None:
+    """Polls (at most 5 s) until another session of this database waits for a row lock on `table`, so the
+    race tests prove the wait rather than guessing it with a sleep."""
+    blocked = text(
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()"
+        " AND wait_event_type = 'Lock' AND query ILIKE :pattern"
+    ).bindparams(pattern=f"%{table}%")
+    async with api.db() as watcher:
+        for _ in range(250):
+            if await watcher.scalar(blocked):
+                return
+            await watcher.rollback()  # a fresh snapshot of pg_stat_activity next time
+            await asyncio.sleep(0.02)
+    raise AssertionError(f"no session waited for a {table} row lock")

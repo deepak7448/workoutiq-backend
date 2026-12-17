@@ -12,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import field_error
 from app.core.messages import FieldError
+from app.core.pagination import KeysetPage, KeysetParams
+from app.models.nutrition import WaterLog
 from app.repositories import nutrition as repo
 from app.schemas.nutrition import DayTotals, LoggedMeal, MealEdit, MealList, NutritionSummary, WaterDay
 from app.services import rate_limit
@@ -59,6 +61,17 @@ def meal_of(row: Any) -> LoggedMeal:
         carbs_g=float(entry.carbs_g),
         fat_g=float(entry.fat_g),
         logged_at=entry.logged_at,
+        updated_at=entry.updated_at,
+    )
+
+
+def water_day(row: WaterLog) -> WaterDay:
+    return WaterDay(
+        day=row.day,
+        glass_ml=row.glass_ml,
+        glasses=row.glasses,
+        water_ml=row.glass_ml * row.glasses,
+        updated_at=row.updated_at,
     )
 
 
@@ -125,6 +138,10 @@ class NutritionService:
             day.carbs_g, day.fat_g = round(day.carbs_g, 2), round(day.fat_g, 2)
         return MealList(items=items, day_totals=list(totals.values()))
 
+    async def meal_page(self, user_id: uuid.UUID, params: KeysetParams) -> KeysetPage[LoggedMeal]:
+        rows = await repo.meal_page(self.session, user_id, params)
+        return KeysetPage(items=[meal_of(row) for row in rows.items], next_cursor=rows.next_cursor)
+
     async def meal(self, user_id: uuid.UUID, client_id: str) -> LoggedMeal | None:
         row = await repo.meal(self.session, user_id, client_id)
         return meal_of(row) if row else None
@@ -134,19 +151,17 @@ class NutritionService:
         await self.session.commit()
 
     async def save_water(self, user_id: uuid.UUID, day: date, glass_ml: int, glasses: int) -> WaterDay:
-        await repo.save_water(self.session, user_id, day, glass_ml, glasses)
+        row = await repo.save_water(self.session, user_id, day, glass_ml, glasses)
         await self.session.commit()
-        return WaterDay(day=day, glass_ml=glass_ml, glasses=glasses, water_ml=glass_ml * glasses)
+        return water_day(row)
 
     async def water(self, user_id: uuid.UUID, start: date | None, end: date | None) -> list[WaterDay]:
         first, last = days_asked(None, start, end, MAX_WATER_DAYS)
-        rows = await repo.water(self.session, user_id, first, last)
-        return [
-            WaterDay(
-                day=row.day, glass_ml=row.glass_ml, glasses=row.glasses, water_ml=row.glass_ml * row.glasses
-            )
-            for row in rows
-        ]
+        return [water_day(row) for row in await repo.water(self.session, user_id, first, last)]
+
+    async def water_page(self, user_id: uuid.UUID, params: KeysetParams) -> KeysetPage[WaterDay]:
+        rows = await repo.water_page(self.session, user_id, params)
+        return KeysetPage(items=[water_day(row) for row in rows.items], next_cursor=rows.next_cursor)
 
     async def summary(self, user_id: uuid.UUID, day: date) -> NutritionSummary:
         sums = await repo.day_sums(self.session, user_id, day)

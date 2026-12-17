@@ -2,7 +2,7 @@
 403, 413, 422, 429 and 5xx (never 404 or 409), which the phone's SyncApi maps to its outcomes."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Request, Response
 
@@ -50,7 +50,14 @@ async def check_daily_limit(request: Request, redis: RedisDep, ip: ClientIp, met
 
 daily_limit = Depends(check_daily_limit)
 # ARCHITECTURE §9: other reads 300 / min.
-read_limit = Depends(rate_limit("workouts", 300, 60))
+read_limit = rate_limit("workouts", 300, 60)
+# Whole workouts are heavy to build, and one account's large ones slow the process for everyone.
+full_read_limit = rate_limit("full_workouts", 60, 60)
+
+
+async def list_limit(request: Request, redis: RedisDep, ip: ClientIp) -> None:
+    limit = full_read_limit if request.query_params.get("include") else read_limit
+    await limit(request, redis, ip)
 
 
 def json_response(body: Workout | SyncedSets, status: int = 200) -> Response:
@@ -123,19 +130,23 @@ async def delete_workout(
     return Response(status_code=204)
 
 
-@router.get("", status_code=200, dependencies=[read_limit])
+@router.get("", status_code=200, dependencies=[Depends(list_limit)])
 async def list_workouts(
     caller: CurrentUser,
     workouts: WorkoutsServiceDep,
     page: Annotated[KeysetParams, Depends()],
     start: Annotated[Instant | None, Query(alias="from")] = None,
     end: Annotated[Instant | None, Query(alias="to")] = None,
-) -> KeysetPage[WorkoutSummary]:
-    """History, newest first. `from` is inclusive and `to` exclusive, on started_at."""
+    include: Annotated[Literal["sets"] | None, Query()] = None,
+) -> KeysetPage[WorkoutSummary] | KeysetPage[Workout]:
+    """History, newest first. `from` is inclusive and `to` exclusive, on started_at. `include=sets`: whole
+    workouts with sets and heart rate, at most 50 a page, without the imported ones."""
+    if include:
+        return await workouts.full_history(caller.user.id, page, start, end)
     return await workouts.history(caller.user.id, page, start, end)
 
 
-@router.get("/{client_uuid}", status_code=200, dependencies=[read_limit])
+@router.get("/{client_uuid}", status_code=200, dependencies=[Depends(full_read_limit)])
 async def get_workout(client_uuid: uuid.UUID, caller: CurrentUser, workouts: WorkoutsServiceDep) -> Workout:
     """404 when it isn't the caller's."""
     return await workouts.get(caller.user.id, client_uuid)

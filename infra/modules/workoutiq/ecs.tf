@@ -37,6 +37,7 @@ locals {
     ENV                 = var.env
     LOG_LEVEL           = "info"
     ADMIN_ORIGIN        = var.admin_origin
+    ALLOWED_HOSTS       = jsonencode([var.api_domain])
     APP_PUBLIC_URL      = var.app_public_url
     EMAIL_BACKEND       = "smtp"
     SMTP_HOST           = var.smtp_host

@@ -3,10 +3,10 @@
 water logs) be uploaded without loss, and do the server's answers map back onto it? (API.md §5, §7, §10, §11,
 §12, §20.)
 
-TEMPORARY bodies: the phone has no HTTP client for these yet (sync_api.dart lists only the workout calls), so
-they are built here from the phone's own models and stores (program.dart `Routine`, demo.dart `UserProfile`,
-`FoodLogEntry`, `WeightEntry`; log_service.dart keeps measurements as `{date, <field>_cm}` rows and water as
-`{date: glasses}`). Replace them with the phone's fixtures once flutter-engineer writes them."""
+The requests the phone's sync really sends are in test_phone_sync.py. The bodies here are built from the
+phone's own models and stores (program.dart `Routine`, person.dart `UserProfile`, `FoodLogEntry`,
+`WeightEntry`; log_service.dart keeps measurements as `{date, <field>_cm}` rows and water as
+`{date: glasses}`)."""
 
 import json
 import re
@@ -25,8 +25,8 @@ from app.services.progress import refresh_records
 from tests.conftest import Api
 from tests.contract.test_error_bodies import assert_error
 from tests.contract.test_phone_models import dart_fields, problems
-from tests.contract.test_sync_contract import SYNC_API_DART, documented_outcome, phone_outcome
-from tests.helpers import put_workout, signed_in
+from tests.contract.test_sync_contract import API_MD, documented_outcome, phone_outcome
+from tests.helpers import plan_limits_on, put_workout, signed_in
 from tests.integration.test_auth import suspend
 from tests.integration.test_uploads import image_bytes, run_check
 
@@ -35,9 +35,9 @@ pytestmark = pytest.mark.contract
 MOBILE = Path(__file__).resolve().parents[3] / "workoutiq-mobile"
 ASSETS = MOBILE / "assets" / "data"
 MODULES = MOBILE / "lib" / "app" / "modules"
-NUTRITION_ACTIONS = (MODULES / "nutrition" / "nutrition_actions.dart").read_text()
 PROGRESS_MATH = (MODULES / "progress" / "logic" / "progress_math.dart").read_text()
-DEMO = json.loads((ASSETS / "demo.json").read_text())
+# The prototype's sample person: realistic values (the phone doesn't ship them).
+DEMO = json.loads((MOBILE.parent / "fitzone-design" / "data" / "demo.json").read_text())
 EMAIL = "asha@example.com"
 DAY = "2026-12-03"
 ROUTINES = "/api/v1/me/routines"
@@ -49,7 +49,7 @@ def ik() -> dict[str, str]:
     return {"Idempotency-Key": str(uuid.uuid4())}
 
 
-# --- the phone's stored shapes (TEMPORARY builders) ---
+# --- the phone's stored shapes ---
 
 
 def routine_exercise(exercise_id: str, **changes: Any) -> dict[str, Any]:
@@ -82,13 +82,13 @@ def phone_food_entry() -> dict[str, Any]:
         "food_id": "paneer",
         "portion_id": "cube",
         "quantity": 2.0,
-        "logged_at": f"{DAY}T13:05:00",  # nutrition_actions.dart:21 _stamp: no offset
+        "logged_at": f"{DAY}T13:05:00",  # no offset: sync_kinds.dart withOffset adds it when sending
     }
 
 
 def meal_upload(entry: dict[str, Any], offset: str = "+05:30") -> dict[str, Any]:
-    """What the phone's HttpSyncApi must send for a FoodLogEntry: `id` → client_id, the day from loggedAt's
-    prefix (LogService.foodOn) and loggedAt with the phone's offset added."""
+    """A FoodLogEntry as POST takes it: `id` → client_id, the day from loggedAt's prefix and loggedAt with the
+    phone's offset. (The phone itself uses PUT: test_phone_sync.py.)"""
     return {
         "client_id": entry["id"],
         "eaten_on": entry["logged_at"][:10],
@@ -107,7 +107,7 @@ def without(row: dict[str, Any], *keys: str) -> dict[str, Any]:
 def test_the_builders_match_the_phone_models() -> None:
     assert set(phone_routine()) == set(dart_fields("program.dart", "Routine"))
     assert set(routine_exercise("preacher_curl")) == set(dart_fields("program.dart", "RoutineExercise"))
-    assert set(phone_food_entry()) == set(dart_fields("demo.dart", "FoodLogEntry"))
+    assert set(phone_food_entry()) == set(dart_fields("person.dart", "FoodLogEntry"))
 
 
 GOAL_FIELDS = (
@@ -126,7 +126,7 @@ PROFILE_FIELDS = ("date_of_birth", "height_cm", "sex_for_formulas", "anatomical_
 
 def test_goals_and_profile_take_the_phone_profile_names() -> None:
     """The onboarding answers go up as UserProfile.toJson() stores them; only `name` is renamed."""
-    phone = set(dart_fields("demo.dart", "UserProfile"))
+    phone = set(dart_fields("person.dart", "UserProfile"))
 
     assert phone - {*GOAL_FIELDS, *PROFILE_FIELDS} == {"name"}  # → full_name
 
@@ -145,7 +145,7 @@ async def test_a_phone_routine_round_trips(catalog_api: Api) -> None:
     assert [response.status_code for response in sent] == [201, 200]  # a repeat replaces, never a copy
     assert len(stored) == 1
     assert problems("program.dart", "Routine", stored[0]) == set()
-    assert without(stored[0], "created_at") == without(routine, "created_at")
+    assert without(stored[0], "created_at", "updated_at") == without(routine, "created_at")
 
 
 async def test_a_routine_edit_and_a_repeated_delete(catalog_api: Api) -> None:
@@ -171,6 +171,7 @@ async def test_a_routine_keeps_the_local_day_it_was_made_on(catalog_api: Api) ->
 
 
 async def test_a_fourth_routine_on_the_free_plan_is_premium_required(catalog_api: Api) -> None:
+    await plan_limits_on(catalog_api)
     headers = await signed_in(catalog_api)
     for number in range(3):
         await catalog_api.client.put(f"{ROUTINES}/r_{number}", json=phone_routine(), headers=headers)
@@ -180,16 +181,13 @@ async def test_a_fourth_routine_on_the_free_plan_is_premium_required(catalog_api
     assert_error(response, 403, "premium_required")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: a free person's 4th routine gets 403 premium_required (D-19), but neither the phone "
-    "(sync_api.dart:12 maps by status, and 403 is also account_suspended → signedOut) nor API.md §2 says "
-    "what the phone does with it, and the phone has no 3-routine cap (flutter-engineer; backend-engineer "
-    "for API.md)",
-)
-def test_the_phone_maps_premium_required() -> None:
-    assert "premium_required" in SYNC_API_DART
-    assert documented_outcome("premium_required")
+def test_the_phone_keeps_a_routine_the_plan_has_no_room_for() -> None:
+    """403 is also `account_suspended`, so the phone goes by the code: this one refuses only that record."""
+    row = re.search(r"^\| 403 \| `premium_required` \|.*$", API_MD, re.MULTILINE)
+
+    assert row
+    assert "don't retry; keep the item local" in row.group(0)
+    assert phone_outcome(403, "premium_required") == "invalid"
 
 
 # --- favourites (API.md §7) ---
@@ -268,7 +266,7 @@ async def test_a_food_entry_round_trips(catalog_api: Api) -> None:
     assert sent[0].json() == sent[1].json() == new_key.json()
     assert len(stored["items"]) == 1
     assert without(
-        stored["items"][0], "logged_at", "grams", "kcal", "protein_g", "carbs_g", "fat_g"
+        stored["items"][0], "logged_at", "updated_at", "grams", "kcal", "protein_g", "carbs_g", "fat_g"
     ) == without(body, "logged_at")
     assert stored["items"][0]["grams"] == 32.0  # portion grams x quantity (progress.json entry_grams)
 
@@ -296,7 +294,7 @@ async def test_a_reused_key_with_another_body_is_invalid_on_the_phone(catalog_ap
     response = await catalog_api.client.post(MEALS, json=body | {"client_id": "fl_2"}, headers=headers)
 
     assert_error(response, 422, "idempotency_key_reused")
-    assert phone_outcome(422) == documented_outcome("idempotency_key_reused")
+    assert phone_outcome(422, "idempotency_key_reused") == documented_outcome("idempotency_key_reused")
 
 
 async def test_the_daily_food_cap_is_retried_later(catalog_api: Api) -> None:
@@ -314,7 +312,7 @@ async def test_the_daily_food_cap_is_retried_later(catalog_api: Api) -> None:
 
     assert_error(response, 429, "rate_limited")
     assert int(response.headers["Retry-After"]) > 0
-    assert phone_outcome(429) == documented_outcome("rate_limited")
+    assert phone_outcome(429, "rate_limited") == documented_outcome("rate_limited")
 
 
 async def test_the_server_refuses_a_time_without_an_offset(catalog_api: Api) -> None:
@@ -326,19 +324,6 @@ async def test_the_server_refuses_a_time_without_an_offset(catalog_api: Api) -> 
 
     fields = assert_error(response, 422, "validation_failed")["fields"]
     assert fields == {"logged_at": {"key": "errors.field_invalid", "params": {}}}
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: the phone stamps a food entry's loggedAt without an offset (nutrition_actions.dart:21 "
-    "_stamp); logged_at needs one, so the time zone it was logged in is lost (an offset added at upload is "
-    "a guess). Stamp it with isoLocal like routines and workouts (flutter-engineer)",
-)
-def test_the_phone_stamps_food_with_an_offset() -> None:
-    stamp = re.search(r"static String _stamp\(.*?\n  \}", NUTRITION_ACTIONS, re.DOTALL)
-    assert stamp, "_stamp is gone from nutrition_actions.dart"
-
-    assert "isoLocal" in stamp.group(0) or "timeZoneOffset" in stamp.group(0)
 
 
 async def test_water_round_trips_as_the_phone_keeps_it(catalog_api: Api) -> None:
@@ -437,11 +422,16 @@ async def upload_photo(
 async def test_a_progress_photo_upload_as_the_phone_will_do_it(api: Api) -> None:
     headers = await signed_in(api)
 
-    upload = await upload_photo(api, headers, PHOTO_START, {"taken_on": DAY, "content_type": "image/jpeg"})
+    photo_id = str(uuid.uuid4())
+    request = {"client_uuid": photo_id, "taken_on": DAY, "content_type": "image/jpeg"}
+
+    upload = await upload_photo(api, headers, PHOTO_START, request)
     photos = (await api.client.get("/api/v1/progress-photos", headers=headers)).json()["items"]
 
     assert (upload["status"], upload["reason"], upload["upload_url"]) == ("ready", None, None)
-    assert [(photo["id"], photo["taken_on"]) for photo in photos] == [(upload["result"]["photo_id"], DAY)]
+    [photo] = photos
+    assert (photo["client_uuid"], photo["taken_on"]) == (photo_id, DAY)
+    assert photo["id"] == upload["result"]["photo_id"]
 
 
 async def test_an_avatar_upload_shows_in_the_profile(api: Api) -> None:
@@ -456,8 +446,10 @@ async def test_an_avatar_upload_shows_in_the_profile(api: Api) -> None:
 
 async def test_a_repeated_photo_delete_is_204(api: Api) -> None:
     headers = await signed_in(api)
-    upload = await upload_photo(api, headers, PHOTO_START, {"taken_on": DAY, "content_type": "image/jpeg"})
-    path = f"/api/v1/progress-photos/{upload['result']['photo_id']}"
+    photo_id = str(uuid.uuid4())
+    request = {"client_uuid": photo_id, "taken_on": DAY, "content_type": "image/jpeg"}
+    await upload_photo(api, headers, PHOTO_START, request)
+    path = f"/api/v1/progress-photos/{photo_id}"
 
     deleted = [await api.client.delete(path, headers=headers) for _ in range(2)]
 
@@ -504,6 +496,7 @@ async def test_a_record_keeps_the_local_day_of_its_workout(catalog_api: Api) -> 
 
 
 async def test_longer_progress_is_premium_required_on_the_free_plan(api: Api) -> None:
+    await plan_limits_on(api)
     headers = await signed_in(api)
 
     today = date.today().isoformat()  # the phone sends its local day, within a day of the server's
@@ -567,72 +560,3 @@ async def test_an_oversized_routine_is_413_and_a_bad_one_422(catalog_api: Api) -
 
     assert_error(too_large, 413, "payload_too_large")
     assert "exercises[0].exercise_id" in assert_error(invalid, 422, "validation_failed")["fields"]
-
-
-# --- what the phone can keep against the server's bounds ---
-
-
-def keepable(case_id: str, path: str, body: dict[str, Any], what: str, bound: str, where: str) -> Any:
-    reason = (
-        f"DRIFT: the phone can keep {what} but the server refuses it ({bound}). Cap it in the phone, then "
-        f"delete this case (flutter-engineer): {where}"
-    )
-    return pytest.param(path, body, id=case_id, marks=pytest.mark.xfail(strict=True, reason=reason))
-
-
-# 7 exercises of 10 sets with 600 s rest: wk_format.dart estimateMinutes gives 7 * 10 * (40 + 600) s, 750 min.
-LONG_EXERCISES = (
-    "preacher_curl",
-    "rope_pushdown",
-    "hammer_curl",
-    "skull_crusher",
-    "barbell_curl",
-    "face_pull",
-)
-LONG_ROUTINE = phone_routine(
-    estimated_minutes=750,
-    exercises=[routine_exercise(x, sets=10, rest_s=600) for x in (*LONG_EXERCISES, "lateral_raise")],
-)
-KEEPABLE = [
-    keepable(
-        "41 glasses",
-        f"/api/v1/nutrition/water/{DAY}",
-        {"glass_ml": 250, "glasses": 41},
-        "41 glasses of water in a day",
-        "API.md §10 glasses 0-40",
-        "nutrition_actions.dart:105 addWater has no cap",
-    ),
-    keepable(
-        "estimated over 600 min",
-        f"{ROUTINES}/r_long",
-        LONG_ROUTINE,
-        "a routine estimated at over 600 minutes",
-        "estimated_minutes <= 600, app/schemas/routines.py; or backend-engineer raises it",
-        "routine_builder_controller.dart:304 sets <= 10, rest <= 600 s, no exercise cap",
-    ),
-    keepable(
-        "name over 80",
-        f"{ROUTINES}/r_named",
-        phone_routine(name="x" * 81),
-        "a routine name over 80 characters",
-        "API.md §7 name <= 80",
-        "routine_builder_controller.dart:302 trims, no max length",
-    ),
-    keepable(
-        "planned kg over 1000",
-        f"{ROUTINES}/r_heavy",
-        phone_routine(exercises=[routine_exercise("preacher_curl", kg=1000.5)]),
-        "a planned kg over 1000",
-        "API.md §4.3 kg 0-1000",
-        "routine_builder_controller.dart:87 kg >= 0 only",
-    ),
-]
-
-
-@pytest.mark.parametrize(("path", "body"), KEEPABLE)
-async def test_what_the_phone_can_keep_is_accepted(catalog_api: Api, path: str, body: dict[str, Any]) -> None:
-    headers = await signed_in(catalog_api)
-
-    response = await catalog_api.client.put(path, json=body, headers=headers)
-
-    assert response.status_code in (200, 201), response.text

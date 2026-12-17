@@ -1,0 +1,319 @@
+[
+  {
+    "route": "PUT /v1/me/settings",
+    "body": {
+      "hr_to_account": true
+    }
+  },
+  {
+    "route": "PUT /v1/me/settings",
+    "body": {
+      "activity_to_account": true
+    }
+  },
+  {
+    "route": "PUT /v1/me/routines/r_1",
+    "body": {
+      "name": "Edited",
+      "focus": "chest",
+      "estimated_minutes": 40,
+      "exercises": [
+        {
+          "exercise_id": "flat_bench_press",
+          "sets": 3,
+          "reps": "8-12",
+          "rest_s": 90,
+          "notes": null,
+          "kg": null
+        }
+      ],
+      "created_at": "2026-12-01T07:00:00+05:30",
+      "days": [
+        "mon",
+        "thu"
+      ],
+      "source_routine_id": null
+    }
+  },
+  {
+    "route": "PUT /v1/me/favorites/flat_bench_press",
+    "body": null
+  },
+  {
+    "route": "PUT /v1/workouts/00000000-0000-4000-8000-000000000002",
+    "body": {
+      "id": "w_2",
+      "client_uuid": "00000000-0000-4000-8000-000000000002",
+      "routine_id": "full_body_a",
+      "name": "Arms 2",
+      "started_at": "2026-01-02T18:00:00+05:30",
+      "duration_s": 1800,
+      "notes": "Felt good",
+      "exercises": [
+        {
+          "exercise_id": "barbell_curl",
+          "sets": [
+            {
+              "client_uuid": "00000000-0000-4000-8000-000001000002",
+              "kg": 40.0,
+              "reps": 10,
+              "done": true,
+              "method": "manual",
+              "confidence": null,
+              "corrected": false,
+              "auto_reps": null
+            },
+            {
+              "client_uuid": null,
+              "kg": 40.0,
+              "reps": null,
+              "done": false,
+              "method": "manual",
+              "confidence": null,
+              "corrected": false,
+              "auto_reps": null
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "route": "PUT /v1/workouts/00000000-0000-4000-8000-000000000001",
+    "body": {
+      "id": "w_1",
+      "client_uuid": "00000000-0000-4000-8000-000000000001",
+      "routine_id": null,
+      "name": "Arms 1",
+      "started_at": "2026-01-01T18:00:00+05:30",
+      "duration_s": 1800,
+      "notes": null,
+      "exercises": [
+        {
+          "exercise_id": "barbell_curl",
+          "sets": [
+            {
+              "client_uuid": "00000000-0000-4000-8000-000001000001",
+              "kg": 40.0,
+              "reps": 10,
+              "done": true,
+              "method": "manual",
+              "confidence": null,
+              "corrected": false,
+              "auto_reps": null
+            },
+            {
+              "client_uuid": null,
+              "kg": 40.0,
+              "reps": null,
+              "done": false,
+              "method": "manual",
+              "confidence": null,
+              "corrected": false,
+              "auto_reps": null
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "route": "PUT /v1/nutrition/meals/fl_1",
+    "body": {
+      "eaten_on": "2026-12-02",
+      "meal": "breakfast",
+      "food_id": "egg_boiled",
+      "portion_id": "piece",
+      "quantity": 1.0,
+      "logged_at": "2026-12-02T08:30:00+05:30"
+    }
+  },
+  {
+    "route": "PUT /v1/nutrition/water/2026-12-02",
+    "body": {
+      "glass_ml": 250,
+      "glasses": 7
+    }
+  },
+  {
+    "route": "POST /v1/measurements",
+    "body": {
+      "measured_on": "2026-12-02",
+      "weight_kg": 71.0,
+      "chest_cm": null,
+      "waist_cm": 80.5,
+      "arm_cm": null,
+      "thigh_cm": null,
+      "hip_cm": null
+    }
+  },
+  {
+    "route": "POST /v1/measurements",
+    "body": {
+      "measured_on": "2026-12-01",
+      "weight_kg": 70.5,
+      "chest_cm": null,
+      "waist_cm": null,
+      "arm_cm": null,
+      "thigh_cm": null,
+      "hip_cm": null
+    }
+  },
+  {
+    "route": "POST /v1/activity/goals",
+    "body": {
+      "metric": "steps",
+      "period": "daily",
+      "target": 9000
+    }
+  },
+  {
+    "route": "PUT /v1/imported-workouts/health_connect/hc_1",
+    "body": {
+      "type": "strength_training",
+      "started_at": "2026-12-03T07:00:00+05:30",
+      "duration_s": 2400,
+      "recorded_by": "Sample watch app",
+      "note": "Felt good",
+      "duplicate_choice": null,
+      "overlaps_workout_client_uuid": null
+    }
+  },
+  {
+    "route": "PUT /v1/imported-workouts/health_connect/left_on",
+    "body": {
+      "type": "strength_training",
+      "started_at": "2026-12-01T07:00:00+05:30",
+      "duration_s": 86400,
+      "recorded_by": "Sample watch app",
+      "note": null,
+      "duplicate_choice": null,
+      "overlaps_workout_client_uuid": null
+    }
+  },
+  {
+    "route": "PUT /v1/heart-rate/workout/00000000-0000-4000-8000-000000000002",
+    "body": {
+      "average_bpm": 121,
+      "max_bpm": 140,
+      "device": "Sample HR strap"
+    }
+  },
+  {
+    "route": "PUT /v1/heart-rate/imported/health_connect%3Ahc_1",
+    "body": {
+      "average_bpm": 123,
+      "max_bpm": 135,
+      "device": null
+    }
+  },
+  {
+    "route": "PUT /v1/heart-rate/imported/health_connect%3Aleft_on",
+    "body": {
+      "average_bpm": 123,
+      "max_bpm": 135,
+      "device": null
+    }
+  },
+  {
+    "route": "PUT /v1/health-connections/health_connect",
+    "body": {
+      "granted_types": [
+        "steps_read",
+        "distance_read",
+        "active_energy_read",
+        "workouts_read"
+      ]
+    }
+  },
+  {
+    "route": "POST /v1/activity/sync",
+    "body": {
+      "platform": "health_connect",
+      "days": [
+        {
+          "day": "2026-12-04",
+          "metric": "steps",
+          "unit": "count",
+          "value": 5000
+        },
+        {
+          "day": "2026-12-04",
+          "metric": "distance",
+          "unit": "m",
+          "value": 3200.0
+        },
+        {
+          "day": "2026-12-04",
+          "metric": "active_energy",
+          "unit": "kcal",
+          "value": 180
+        }
+      ],
+      "sessions": [
+        {
+          "source_record_id": "walk_1",
+          "type": "walking",
+          "started_at": "2026-12-04T07:00:00+05:30",
+          "duration_s": 1800,
+          "distance_m": 2500.0,
+          "active_energy_kcal": null,
+          "source_app": "Sample watch app"
+        }
+      ],
+      "deleted_sessions": []
+    }
+  },
+  {
+    "route": "DELETE /v1/me/routines/r_1",
+    "body": null
+  },
+  {
+    "route": "DELETE /v1/me/favorites/flat_bench_press",
+    "body": null
+  },
+  {
+    "route": "DELETE /v1/workouts/00000000-0000-4000-8000-000000000001",
+    "body": null
+  },
+  {
+    "route": "DELETE /v1/nutrition/meals/fl_1",
+    "body": null
+  },
+  {
+    "route": "DELETE /v1/measurements/2026-12-01",
+    "body": null
+  },
+  {
+    "route": "POST /v1/measurements",
+    "body": {
+      "measured_on": "2026-12-02",
+      "weight_kg": null,
+      "chest_cm": null,
+      "waist_cm": 80.5,
+      "arm_cm": null,
+      "thigh_cm": null,
+      "hip_cm": null
+    }
+  },
+  {
+    "route": "DELETE /v1/imported-workouts/health_connect/hc_1",
+    "body": null
+  },
+  {
+    "route": "DELETE /v1/imported-workouts/health_connect/left_on",
+    "body": null
+  },
+  {
+    "route": "DELETE /v1/heart-rate/workout/00000000-0000-4000-8000-000000000002",
+    "body": null
+  },
+  {
+    "route": "DELETE /v1/health-connections/uuid-health_connect",
+    "body": null
+  },
+  {
+    "route": "DELETE /v1/activity/imported-data",
+    "body": null
+  }
+]

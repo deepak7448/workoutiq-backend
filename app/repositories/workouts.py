@@ -9,12 +9,12 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi_pagination.ext.sqlalchemy import apaginate
-from sqlalchemy import Boolean, Row, delete, func, literal_column, or_, select, text, update
+from sqlalchemy import Boolean, Row, Select, delete, func, literal_column, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.pagination import KeysetPage, KeysetParams
-from app.models.catalogue import Exercise
+from app.models.catalogue import STRENGTH_TYPES, Exercise
 from app.models.workouts import ProgressRecord, UserWorkout, WorkoutExercise, WorkoutSet, workout_history
 
 SET_FIELDS = ("client_uuid", "kg", "reps", "done", "method", "confidence", "corrected", "auto_reps")
@@ -166,22 +166,39 @@ async def get_workout(
     return await session.scalar(query)
 
 
-async def content_of(session: AsyncSession, workout_id: uuid.UUID) -> Sequence[Row[Any]]:
-    """Every exercise (key, position) with its sets in order, in one query; an exercise without sets comes
-    once with NULL set columns."""
+async def content_of(
+    session: AsyncSession, user_id: uuid.UUID, workout_ids: Sequence[uuid.UUID]
+) -> Sequence[Row[Any]]:
+    """Every exercise (key, position) of these workouts with its sets in order, in one query; an exercise
+    without sets comes once with NULL set columns. Rows of one workout come together."""
     query = (
         select(
+            WorkoutExercise.user_workout_id.label("workout_id"),
             WorkoutExercise.position.label("exercise_position"),
             Exercise.key.label("exercise_key"),
             WorkoutSet.id.label("set_id"),
             *(getattr(WorkoutSet, name) for name in SET_FIELDS),
         )
+        .join(UserWorkout, UserWorkout.id == WorkoutExercise.user_workout_id)
         .join(Exercise, Exercise.id == WorkoutExercise.exercise_id)
         .outerjoin(WorkoutSet, WorkoutSet.workout_exercise_id == WorkoutExercise.id)
-        .where(WorkoutExercise.user_workout_id == workout_id)
-        .order_by(WorkoutExercise.position, WorkoutSet.position)
+        .where(UserWorkout.user_id == user_id, UserWorkout.id.in_(workout_ids))
+        .order_by(WorkoutExercise.user_workout_id, WorkoutExercise.position, WorkoutSet.position)
     )
     return (await session.execute(query)).all()
+
+
+async def set_counts(
+    session: AsyncSession, user_id: uuid.UUID, workout_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """Only the workouts that have sets."""
+    query = (
+        select(WorkoutSet.user_workout_id, func.count())
+        .join(UserWorkout, UserWorkout.id == WorkoutSet.user_workout_id)
+        .where(UserWorkout.user_id == user_id, UserWorkout.id.in_(workout_ids))
+        .group_by(WorkoutSet.user_workout_id)
+    )
+    return {workout_id: count for workout_id, count in (await session.execute(query)).all()}
 
 
 async def delete_workout(session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID) -> bool:
@@ -204,6 +221,17 @@ async def clear_auto_reps(session: AsyncSession, user_id: uuid.UUID) -> None:
     )
 
 
+def newest_first(
+    query: Select[Any], source: Any, start: datetime | None, end: datetime | None
+) -> Select[Any]:
+    """History's range (`end` exclusive) and order, so both kinds of page share one cursor."""
+    if start:
+        query = query.where(source.started_at >= start)
+    if end:
+        query = query.where(source.started_at < end)
+    return query.order_by(source.started_at.desc(), source.id.desc())
+
+
 async def history(
     session: AsyncSession,
     user_id: uuid.UUID,
@@ -214,12 +242,21 @@ async def history(
     """Newest first, keyset-paged on (started_at, id): no OFFSET and no COUNT."""
     view = workout_history.c
     query = select(workout_history).where(view.user_id == user_id)
-    if start:
-        query = query.where(view.started_at >= start)
-    if end:
-        query = query.where(view.started_at < end)
-    page: KeysetPage[Row[Any]] = await apaginate(
-        session, query.order_by(view.started_at.desc(), view.id.desc()), params
+    page: KeysetPage[Row[Any]] = await apaginate(session, newest_first(query, view, start, end), params)
+    return page
+
+
+async def logged_page(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    params: KeysetParams,
+    start: datetime | None,
+    end: datetime | None,
+) -> KeysetPage[UserWorkout]:
+    """Like `history`, only the workouts logged in the app (no imports), as rows."""
+    query = select(UserWorkout).where(UserWorkout.user_id == user_id)
+    page: KeysetPage[UserWorkout] = await apaginate(
+        session, newest_first(query, UserWorkout, start, end), params
     )
     return page
 
@@ -238,8 +275,9 @@ class DoneSet:
     reps: int
 
 
-async def done_sets(session: AsyncSession, user_id: uuid.UUID) -> list[DoneSet]:
-    """Every done set of the person, in session order (oldest first), then exercise and set order."""
+async def strength_sets(session: AsyncSession, user_id: uuid.UUID) -> list[DoneSet]:
+    """The person's done sets of strength exercises, in session order (oldest first), then exercise and set
+    order."""
     query = (
         select(
             UserWorkout.id,
@@ -252,7 +290,8 @@ async def done_sets(session: AsyncSession, user_id: uuid.UUID) -> list[DoneSet]:
         )
         .join(WorkoutExercise, WorkoutExercise.user_workout_id == UserWorkout.id)
         .join(WorkoutSet, WorkoutSet.workout_exercise_id == WorkoutExercise.id)
-        .where(UserWorkout.user_id == user_id, WorkoutSet.done)
+        .join(Exercise, Exercise.id == WorkoutExercise.exercise_id)
+        .where(UserWorkout.user_id == user_id, WorkoutSet.done, Exercise.exercise_type.in_(STRENGTH_TYPES))
         .order_by(UserWorkout.started_at, UserWorkout.id, WorkoutExercise.position, WorkoutSet.position)
     )
     # reps is typed optional, but a done set always has it (CHECK reps_when_done).

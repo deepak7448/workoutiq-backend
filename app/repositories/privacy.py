@@ -30,7 +30,7 @@ from app.models.admin import UserReport
 from app.models.auth import AuditLog, EmailCode, RefreshToken, User, UserRole
 from app.models.billing import Subscription, SubscriptionEvent, SubscriptionProduct
 from app.models.body import BodyMeasurement, ProgressPhoto
-from app.models.catalogue import Exercise, MediaUpload
+from app.models.catalogue import STRENGTH_TYPES, Exercise, MediaUpload
 from app.models.coach import CoachConversation, CoachMessage, CoachUsageDaily
 from app.models.configuration import Configuration
 from app.models.imports import HeartRateSummary, ImportedWorkout
@@ -74,6 +74,11 @@ async def export(
     if lock:
         query = query.with_for_update().execution_options(populate_existing=True)
     return await session.scalar(query)
+
+
+async def latest_export(session: AsyncSession, user_id: uuid.UUID) -> DataExport | None:
+    query = select(DataExport).where(DataExport.user_id == user_id)
+    return await session.scalar(query.order_by(DataExport.created_at.desc(), DataExport.id).limit(1))
 
 
 # --- the export's content ---
@@ -154,7 +159,7 @@ async def imported_workouts(session: AsyncSession, user_id: uuid.UUID) -> Rows:
 
 
 async def progress_records(session: AsyncSession, user_id: uuid.UUID) -> Rows:
-    """The person's current bests, as the server worked them out from their workouts."""
+    """The person's current bests, as the server worked them out from their strength exercises."""
     query = (
         select(
             Exercise.key.label("exercise_id"),
@@ -165,7 +170,7 @@ async def progress_records(session: AsyncSession, user_id: uuid.UUID) -> Rows:
             ProgressRecord.achieved_at,
         )
         .join(Exercise, Exercise.id == ProgressRecord.exercise_id)
-        .where(ProgressRecord.user_id == user_id)
+        .where(ProgressRecord.user_id == user_id, Exercise.exercise_type.in_(STRENGTH_TYPES))
         .order_by(Exercise.key, ProgressRecord.record_type)
     )
     return await as_dicts(session, query)
@@ -236,6 +241,7 @@ async def photos(session: AsyncSession, user_id: uuid.UUID) -> Rows:
     query = (
         select(
             ProgressPhoto.id,
+            ProgressPhoto.client_uuid,
             ProgressPhoto.taken_on,
             ProgressPhoto.width_px,
             ProgressPhoto.height_px,
@@ -521,7 +527,7 @@ async def old_exports(session: AsyncSession, days: int, limit: int) -> list[uuid
 
 
 async def old_audit_rows(session: AsyncSession, months: int, limit: int) -> list[uuid.UUID]:
-    """The database refuses any row younger than 2 years (migration 0017), whatever `months` says."""
+    """The database refuses any row younger than 2 years (migration 0001), whatever `months` says."""
     return await delete_batch(session, AuditLog, older_than(AuditLog.created_at, "months", months), limit)
 
 

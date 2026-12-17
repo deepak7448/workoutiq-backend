@@ -32,6 +32,8 @@ class UploadRequest(BaseModel):
 
 
 class PhotoUploadRequest(UploadRequest):
+    # The phone's own id of the photo, the same on every try.
+    client_uuid: uuid.UUID
     taken_on: LoggedDay
 
 
@@ -41,7 +43,8 @@ class Upload(BaseModel):
     # Only while awaiting the file: PUT it there with exactly these headers (the type and size are signed).
     upload_url: str | None = None
     upload_headers: dict[str, str] | None = None
-    expires_at: datetime
+    # None in the answer to starting a photo that is already kept.
+    expires_at: datetime | None
     # Why it was rejected: `file_type_not_allowed`, `file_too_large`, `file_unreadable`,
     # `file_has_hidden_content`. The apps show `errors.<reason>`.
     reason: str | None = None
@@ -51,6 +54,7 @@ class Upload(BaseModel):
 
 class ProgressPhoto(BaseModel):
     id: uuid.UUID
+    client_uuid: uuid.UUID  # the phone's id; also the one to delete by
     taken_on: date
     # 5-minute links made for the owner only.
     thumb_url: str

@@ -87,7 +87,7 @@ jobs:
       - name: Migrations apply, round-trip and match the models
         run: |
           uv run alembic upgrade head
-          uv run alembic downgrade -1
+          uv run alembic downgrade base
           uv run alembic upgrade head
           uv run alembic check
       - name: Tests (services/ coverage at least 85 %)

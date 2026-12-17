@@ -1,5 +1,5 @@
 """The nightly `purge_expired` (DATA_MODEL §16, DECISIONS D-9) and the audit log's 2-year floor (migration
-0017): each sweep removes only what is past its time, in bounded batches."""
+0001): each sweep removes only what is past its time, in bounded batches."""
 
 import uuid
 from datetime import UTC, datetime, timedelta

@@ -6,10 +6,12 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from fastapi_pagination.ext.sqlalchemy import apaginate
 from sqlalchemy import Boolean, Row, Select, delete, func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.pagination import KeysetPage, KeysetParams
 from app.models.nutrition import FoodPortion, NutritionFood, UserMeal, WaterLog
 
 INSERTED = literal_column("xmax = 0", Boolean)
@@ -82,6 +84,13 @@ async def meals(session: AsyncSession, user_id: uuid.UUID, first: date, last: da
     return (await session.execute(query)).all()
 
 
+async def meal_page(session: AsyncSession, user_id: uuid.UUID, params: KeysetParams) -> KeysetPage[MealRow]:
+    """The whole log, newest day first, keyset-paged on (eaten_on, id)."""
+    query = meals_query(user_id).order_by(UserMeal.eaten_on.desc(), UserMeal.id.desc())
+    page: KeysetPage[MealRow] = await apaginate(session, query, params)
+    return page
+
+
 async def delete_meal(session: AsyncSession, user_id: uuid.UUID, client_id: str) -> None:
     await session.execute(
         delete(UserMeal).where(UserMeal.user_id == user_id, UserMeal.client_id == client_id)
@@ -105,14 +114,13 @@ async def day_sums(
 
 async def save_water(
     session: AsyncSession, user_id: uuid.UUID, day: date, glass_ml: int, glasses: int
-) -> None:
+) -> WaterLog:
     values = {"glass_ml": glass_ml, "glasses": glasses}
     new = insert(WaterLog).values(user_id=user_id, day=day, **values)
-    await session.execute(
-        new.on_conflict_do_update(
-            index_elements=["user_id", "day"], set_={**values, "updated_at": func.now()}
-        )
-    )
+    query = new.on_conflict_do_update(
+        index_elements=["user_id", "day"], set_={**values, "updated_at": func.now()}
+    ).returning(WaterLog)
+    return (await session.scalars(query, execution_options={"populate_existing": True})).one()
 
 
 async def water(session: AsyncSession, user_id: uuid.UUID, first: date, last: date) -> Sequence[WaterLog]:
@@ -122,3 +130,12 @@ async def water(session: AsyncSession, user_id: uuid.UUID, first: date, last: da
         .order_by(WaterLog.day)
     )
     return (await session.scalars(query)).all()
+
+
+async def water_page(session: AsyncSession, user_id: uuid.UUID, params: KeysetParams) -> KeysetPage[WaterLog]:
+    """The whole log, newest day first, keyset-paged on (day, id)."""
+    query = select(WaterLog).where(WaterLog.user_id == user_id)
+    page: KeysetPage[WaterLog] = await apaginate(
+        session, query.order_by(WaterLog.day.desc(), WaterLog.id.desc()), params
+    )
+    return page

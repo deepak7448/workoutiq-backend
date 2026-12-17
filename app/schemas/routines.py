@@ -65,4 +65,5 @@ class CustomRoutine(BaseModel):
     days: list[Weekday]
     source_routine_id: str | None
     created_at: datetime
+    updated_at: datetime  # the server's time of the last save
     exercises: list[CustomRoutineExercise]

@@ -1,12 +1,14 @@
 """The public catalogue: muscles, exercises, programs and foods, in English or Hindi.
 
-Responses are cached in Redis as JSON per (path, validated parameters, language, catalogue version), and the
-same make the ETag, so a new seed or admin publish (which bumps the version) changes both at once
+Responses are cached in Redis as gzipped JSON per (path, validated parameters, language, catalogue version),
+and the same make the ETag, so a new seed or admin publish (which bumps the version) changes both at once
 (ARCHITECTURE §19).
 """
 
+import gzip
 import hashlib
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel
@@ -29,6 +31,9 @@ from app.services.users import require_premium
 
 # Versions change the key, so old entries are never read again; the TTL only frees the memory.
 CACHE_TTL_S = 3600
+# Raise it when an answer gains or loses a field: the same catalogue version then gets new ETags and cache
+# entries, so no phone or cache keeps the old shape.
+BODY_FORMAT = 2
 Body = BaseModel | list[Any]
 # An exercise's translated texts (the rest are ids, enums and numbers).
 EXERCISE_TEXTS = (
@@ -49,27 +54,36 @@ class CatalogueService:
         self.session = session
         self.redis = redis
         self.meta_service = meta  # the plan check (`meta` is the catalogue's own method)
+        self.version: tuple[int, datetime | None] | None = None
+
+    async def catalog_version(self) -> tuple[int, datetime | None]:
+        """Read once per request, so the ETag and the body it names agree."""
+        if self.version is None:
+            self.version = await repo.catalog_version(self.session)
+        return self.version
 
     # --- caching ---
 
     async def etag(self, lang: Language, path: str, params: tuple[object, ...]) -> str:
         """`params` are validated models and values, serialised in their fixed field order."""
-        version, _ = await repo.catalog_version(self.session)
-        digest = hashlib.sha256(to_json([version, lang, path, params])).hexdigest()[:32]
+        version, _ = await self.catalog_version()
+        digest = hashlib.sha256(to_json([BODY_FORMAT, version, lang, path, params])).hexdigest()[:32]
         return f'"{digest}"'
 
-    async def cached_json(self, etag: str, build: Callable[[], Awaitable[Body]], *, store: bool) -> bytes:
+    async def cached_gzip(self, etag: str, build: Callable[[], Awaitable[Body]], *, store: bool) -> bytes:
+        """The body as gzipped JSON, compressed once when it's built rather than on every request (the
+        snapshot takes 4-23 ms to compress; a cache hit is ~2.5 ms)."""
         if not store:
-            return to_json(await build())
-        key = f"catalog:{etag}"
+            return gzip_json(await build())
+        key = f"catalog:gz:{etag}"
         body: bytes | None = await self.redis.get(key)
         if body is None:
-            body = to_json(await build())
+            body = gzip_json(await build())
             await self.redis.set(key, body, ex=CACHE_TTL_S)
         return body
 
     async def meta(self) -> out.CatalogMeta:
-        version, updated_at = await repo.catalog_version(self.session)
+        version, updated_at = await self.catalog_version()
         return out.CatalogMeta(catalog_version=version, i18n_reviewed=False, updated_at=updated_at)
 
     # --- muscles ---
@@ -77,7 +91,10 @@ class CatalogueService:
     async def muscle_groups(self, lang: Language) -> list[out.MuscleGroup]:
         return [
             out.MuscleGroup(
-                id=group.key, order=group.sort_order, **localized(group, lang, "display_name", "group_word")
+                id=group.key,
+                order=group.sort_order,
+                icon=group.icon,
+                **localized(group, lang, "display_name", "group_word", "icon_label"),
             )
             for group in await repo.muscle_groups(self.session)
         ]
@@ -128,12 +145,9 @@ class CatalogueService:
             slug=row.slug,
             recommended_sets=row.recommended_sets,
             equipment_match=row.equipment_match,
-            muscles=[
-                out.ExerciseMuscleRole(id=m.muscle.key, role=m.role)
-                for m in sorted(row.muscles, key=lambda m: (m.role, m.muscle.key))
-            ],
+            muscles=[out.ExerciseMuscleRole(id=m.muscle.key, role=m.role) for m in row.muscles],
             media=out.ExerciseMedia(image=slots.get("image", pending), video=slots.get("video", pending)),
-            similar=list(await repo.similar_exercises(self.session, row.id)),
+            similar=list(await repo.similar_exercises(self.session, row)),
         )
 
     async def equipment(self, lang: Language) -> list[out.Equipment]:
@@ -156,9 +170,14 @@ class CatalogueService:
     # --- the snapshot ---
 
     async def snapshot(self, lang: Language) -> out.CatalogSnapshot:
-        """Everything published, in the shape of the phone's seed files: a fixed number of queries."""
-        version, _ = await repo.catalog_version(self.session)
+        """Everything published, in the shape and order of the phone's seed files, in a fixed number of
+        queries."""
+        version, _ = await self.catalog_version()
         exercises = await repo.all_published_exercises(self.session)
+        links = sorted(
+            ((row.key, link) for row in exercises for link in row.muscles),
+            key=lambda pair: (pair[1].position, pair[0]),
+        )
         return out.CatalogSnapshot(
             catalog_version=version,
             lang=lang,
@@ -166,9 +185,8 @@ class CatalogueService:
             muscle_groups=await self.muscle_groups(lang),
             exercises=[catalog_exercise(row, lang) for row in exercises],
             exercise_muscles=[
-                out.CatalogMapping(exercise_id=row.key, muscle_id=link.muscle.key, role=link.role)
-                for row in exercises
-                for link in sorted(row.muscles, key=lambda link: (link.role, link.muscle.key))
+                out.CatalogMapping(exercise_id=key, muscle_id=link.muscle.key, role=link.role)
+                for key, link in links
             ],
             equipment=await self.equipment(lang),
             workout_categories=await self.workout_categories(lang),
@@ -187,16 +205,18 @@ class CatalogueService:
         )
 
     async def check_program_access(self, key: str, caller: Caller | None) -> bool:
-        """Premium programs are listed for everyone, but only Premium members read the body (spec §26,
-        DECISIONS D-19). Returns True for a premium program, whose body must not sit in shared caches."""
+        """Premium programs are listed for everyone, but while plan limits are on only Premium members read
+        the body (spec §26, DECISIONS D-19, D-24). Returns True for a premium program, whose body must not sit
+        in shared caches: also with the limits off, or a cache could still serve it after they go on."""
         access = await repo.program_access(self.session, key)
         if access is None:
             raise AppError(ErrorCode.NOT_FOUND)
         if access == "free":
             return False
-        if caller is None:
-            raise AppError(ErrorCode.UNAUTHENTICATED)
-        await require_premium(self.meta_service, caller.user.id)
+        if (await self.meta_service.plans()).limits_enabled:
+            if caller is None:
+                raise AppError(ErrorCode.UNAUTHENTICATED)
+            await require_premium(self.meta_service, caller.user.id)
         return True
 
     async def program(self, key: str, lang: Language) -> out.Program:
@@ -271,6 +291,11 @@ class CatalogueService:
         return row
 
 
+def gzip_json(body: Body) -> bytes:
+    # mtime=0: the same body always gives the same bytes.
+    return gzip.compress(to_json(body), mtime=0)
+
+
 def muscle_body(row: AnatomicalMuscle, lang: Language) -> out.Muscle:
     return out.Muscle(
         id=row.key,
@@ -299,7 +324,7 @@ def card(row: Exercise, lang: Language) -> dict[str, Any]:
         "difficulty": row.difficulty,
         "exercise_type": row.exercise_type,
         "equipment_ids": [item.key for item in row.equipment],
-        "primary_muscles": sorted(m.muscle.key for m in row.muscles if m.role == "primary"),
+        "primary_muscles": [m.muscle.key for m in row.muscles if m.role == "primary"],
         "thumbnail_url": None,
         "media_status": media_status(row),
         **localized(row, lang, "name"),

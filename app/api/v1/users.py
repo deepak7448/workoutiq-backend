@@ -5,7 +5,6 @@ from app.api.deps import (
     UploadsServiceDep,
     UsersServiceDep,
     current_user,
-    photo_limit,
     rate_limit,
     sync_limit,
 )
@@ -64,16 +63,17 @@ async def set_goals(body: Goals, caller: CurrentUser, users: UsersServiceDep) ->
 async def set_active_program(
     body: ActiveProgram, caller: CurrentUser, users: UsersServiceDep
 ) -> ActiveProgram:
-    """A premium program on the free plan → 403 `premium_required`."""
+    """A premium program on the free plan → 403 `premium_required`, while plan limits are on."""
     return await users.set_active_program(caller.user, body)
 
 
-@router.post("/avatar/uploads", status_code=201, dependencies=[photo_limit])
+@router.post("/avatar/uploads", status_code=201, dependencies=[sync_limit])
 async def start_avatar_upload(body: UploadRequest, caller: CurrentUser, uploads: UploadsServiceDep) -> Upload:
     """PUT the file to `upload_url` with `upload_headers`, then `POST /v1/uploads/{id}/complete`."""
-    return await uploads.start(caller.user.id, "profile_photo", body)
+    return await uploads.start_avatar(caller.user.id, body)
 
 
 @router.delete("/avatar", status_code=204, dependencies=[sync_limit])
 async def delete_avatar(caller: CurrentUser, users: UsersServiceDep) -> None:
+    """The stored file too, and an upload still running: it can't set the photo afterwards."""
     await users.delete_avatar(caller.user.id)

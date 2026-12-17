@@ -4,7 +4,23 @@ import uuid
 from typing import Any
 
 from fastapi_pagination.ext.sqlalchemy import apaginate
-from sqlalchemy import Boolean, Row, Text, and_, cast, delete, func, literal_column, or_, select
+from sqlalchemy import (
+    ARRAY,
+    Boolean,
+    ColumnElement,
+    Row,
+    Text,
+    and_,
+    any_,
+    cast,
+    delete,
+    exists,
+    func,
+    literal_column,
+    or_,
+    select,
+    text,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -52,21 +68,64 @@ async def page(
     return result
 
 
+async def delete_one(
+    session: AsyncSession, user_id: uuid.UUID, platform: str, record_id: str, heart_rate_ref: str
+) -> None:
+    """One import and its own heart rate (also when the import never arrived), plus the summary of the
+    workout it was merged into."""
+    # One at a time per person until commit: two imports of one workout deleted together would each still see
+    # the other, and both leave the workout's summary.
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"imports:{user_id}"}
+    )
+    merged = await delete_imports(
+        session,
+        user_id,
+        ImportedWorkout.source_platform == platform,
+        ImportedWorkout.source_record_id == record_id,
+    )
+    await delete_heart_rate(session, user_id, merged, HeartRateSummary.subject_ref == heart_rate_ref)
+
+
 async def delete_all(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Every import with its notes and merge choices, plus the heart rate that came from imports: the imports'
     own, and the summaries of the workouts they were merged into (sync_privacy.json `deletion_scopes`)."""
-    merged_into = select(cast(ImportedWorkout.overlaps_workout_client_uuid, Text)).where(
-        ImportedWorkout.user_id == user_id, ImportedWorkout.duplicate_choice == "merge"
+    merged = await delete_imports(session, user_id)
+    await delete_heart_rate(session, user_id, merged)
+
+
+async def delete_imports(session: AsyncSession, user_id: uuid.UUID, *which: ColumnElement[bool]) -> list[str]:
+    """Returns the refs of the workouts they were merged into. Read from the deleted rows themselves, so a
+    merge (C9) saved a moment before counts too."""
+    query = (
+        delete(ImportedWorkout)
+        .where(ImportedWorkout.user_id == user_id, *which)
+        .returning(ImportedWorkout.duplicate_choice, ImportedWorkout.overlaps_workout_client_uuid)
+    )
+    deleted = await session.execute(query)
+    return [str(workout) for choice, workout in deleted if choice == "merge" and workout]
+
+
+async def delete_heart_rate(
+    session: AsyncSession, user_id: uuid.UUID, merged: list[str], *which: ColumnElement[bool]
+) -> None:
+    """The imports' own summaries (narrowed by `which`), and those of the `merged` workouts that no import
+    left is merged into."""
+    still_merged = exists().where(
+        ImportedWorkout.user_id == user_id,
+        ImportedWorkout.duplicate_choice == "merge",
+        cast(ImportedWorkout.overlaps_workout_client_uuid, Text) == HeartRateSummary.subject_ref,
     )
     await session.execute(
         delete(HeartRateSummary).where(
             HeartRateSummary.user_id == user_id,
             or_(
-                HeartRateSummary.subject_kind == "imported",
+                and_(HeartRateSummary.subject_kind == "imported", *which),
                 and_(
-                    HeartRateSummary.subject_kind == "workout", HeartRateSummary.subject_ref.in_(merged_into)
+                    HeartRateSummary.subject_kind == "workout",
+                    HeartRateSummary.subject_ref == any_(cast(merged, ARRAY(Text))),
+                    ~still_merged,
                 ),
             ),
         )
     )
-    await session.execute(delete(ImportedWorkout).where(ImportedWorkout.user_id == user_id))

@@ -4,7 +4,7 @@ import uuid
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, CheckConstraint, Index, Numeric, Text, UniqueConstraint
+from sqlalchemy import BigInteger, CheckConstraint, Index, Numeric, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, Timestamps, UuidPk
@@ -39,9 +39,14 @@ class ProgressPhoto(UuidPk, Timestamps, Base):
     `users/{user_id}/photos/`. Read only through 5-minute presigned links made for the owner."""
 
     __tablename__ = "progress_photos"
-    __table_args__ = (Index("ix_progress_photos_user_id_taken_on_id", "user_id", "taken_on", "id"),)
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_uuid"),
+        Index("ix_progress_photos_user_id_taken_on_id", "user_id", "taken_on", "id"),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk())
+    # The phone's id of the photo. The app always sets it; the default is only a safety net.
+    client_uuid: Mapped[uuid.UUID] = mapped_column(server_default=func.gen_random_uuid())
     taken_on: Mapped[date]
     object_key: Mapped[str] = mapped_column(Text)
     thumb_object_key: Mapped[str] = mapped_column(Text)

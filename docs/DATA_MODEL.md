@@ -10,7 +10,14 @@ are built (phase 4b, migration `0005`, D-8 option A); `favorite_exercises`, `use
 `0008`), §12 (phase 7, `0009`) and §13 `subscriptions` / `subscription_events` (phase 8, `0010`; fix round 1 `0011`; fix round 2 `0012`) are built; the
 phase 9 admin tables and columns (`user_reports`, `updated_by`, `anatomy_meshes.position`, `admin_edited_at`,
 the `audit_logs` trigger) are built (`0013`–`0015`); the 3D model tables are removed again (`0021`, DECISIONS
-D-22: the phone and the admin ship the 3D body themselves); the rest is plan.** PostgreSQL 16. Every change goes through an Alembic migration. Date: 2026-12-12.
+D-22: the phone and the admin ship the 3D body themselves); `position` on the muscles, exercises, equipment,
+categories and the mapping keeps the seed files' order (`0022`, D-22); muscle groups have their icon texts (`0023`); a progress photo is the phone's `client_uuid` (`0025`); exercises have the types stretching and cardio (`0026`); the rest is plan.** PostgreSQL 16. Every change goes
+through an Alembic migration. Date: 2026-12-15.
+
+**Migration numbers (2026-12-16):** the first 27 migrations (`0000`–`0026`) were replaced by one, `0001`
+(`alembic/versions/0001_initial_schema.py`), which builds the same schema (user decision, before any deploy). The
+numbers in this document and in BUILD_PLAN.md / DECISIONS.md name those old steps: they say when a thing was added,
+not a file you can find today. New migrations go on from `0002`.
 
 Spec §22 lists 31 tables; 28 are here under the same names (marked **§22**). The other three (`anatomy_models`,
 `anatomy_meshes`, `anatomy_model_structures`) were removed in `0021` (user decision 2026-12-12, D-22). Tables the other sources need are
@@ -50,6 +57,7 @@ Type shorthand below: `uuid`, `text(n)` = text with `CHECK (char_length(col) <= 
 | status | text NOT NULL DEFAULT 'active' | CHECK in (`active`, `suspended`, `deleted`) |
 | last_active_at | ts NULL | updated at most once per hour per user (cheap) |
 | deleted_at | ts NULL | set when deletion is requested; the row is then purged (§16) |
+| restored_at | ts NULL | `0024`: when the database was last restored from a backup with this account in it; written for every account by `scripts/after_restore.py`, read in `GET /v1/me` (API.md §4.6 item 11) |
 
 Indexes: unique(email). (status) and (last_active_at) come with the admin user list (phase 9), the first query
 that filters on them.
@@ -143,11 +151,21 @@ Index (user_id, kind).
 
 ## 2. Catalogue (muscles, groups, equipment, exercises, mappings, media)
 
+**`position int4 NOT NULL DEFAULT 0`** on `anatomical_muscles`, `exercises`, `equipment`, `workout_categories`
+and `exercise_muscles` (`0022`, user decision 2026-12-12, D-22): the row's index in its seed file, written by
+the seed; the public lists and `GET /v1/catalog` sort by it. In `exercise_muscles` it is the index in the whole
+`exercise_muscles.json` (the file isn't in exercise order). A new admin exercise gets max + 1. A saved mapping
+(under the `admin:exercises` lock) reuses the exercise's own positions, lowest first, in the order sent, so a
+seed exercise keeps its place and saving again never grows the numbers; only rows beyond the exercise's old
+count get max + 1, … (`int4`, so years of edits can't overflow it). The default only serves code from before
+`0022` during a rolling deploy. No index: these tables hold under 500 rows.
+
 ### `muscle_groups` §22 — seed `muscle_groups.json`
 | key | text UNIQUE | `chest`, `back`, … |
 |---|---|---|
 | display_name | text(60) UNIQUE | admin rename keeps it unique |
 | group_word | text(40) | |
+| icon, icon_label | text(300) NULL, text(80) NULL | the group's glyph described for whoever draws it (English only), and its screen-reader label (Hindi in `i18n`); `0023`, which also fills them from the seed files. NULL on a group made in the admin |
 | sort_order | int2 | `order` in JSON |
 | custom | bool DEFAULT false | created in the admin (only these can be deleted, and only when empty) |
 | updated_by, admin_edited_at | uuid NULL FK users SET NULL, ts NULL | see `exercises` (`0013`, `0015`) |
@@ -185,7 +203,7 @@ PK (muscle_id, related_muscle_id), both FK anatomical_muscles CASCADE; CHECK (mu
 | category | text | one of the exercise categories (`chest`, `back`, … ) |
 | description | text(600) | |
 | difficulty | text | CHECK in (`beginner`, `intermediate`, `advanced`) |
-| exercise_type | text | CHECK in (`compound`, `isolation`) |
+| exercise_type | text | CHECK in (`compound`, `isolation`, `stretching`, `cardio`) (`0026`). Only the first two are strength exercises (`STRENGTH_TYPES`): stretching and cardio add no volume, records, estimated 1RM, recovery load or coach training facts |
 | equipment_match | text | CHECK in (`all`, `any`) |
 | unlisted_equipment | text(120) NULL | |
 | starting_position, breathing | text(600) | |
@@ -197,7 +215,7 @@ PK (muscle_id, related_muscle_id), both FK anatomical_muscles CASCADE; CHECK (mu
 | archived_at | ts NULL | soft delete (§15): every admin delete |
 | i18n | jsonb | |
 Indexes: GIN `name gin_trgm_ops`; (status, category); (difficulty). Hindi name search
-(`i18n->'hi'->>'name'`) has no index: Alembic can't compare expression indexes, and 77 rows scan in well under
+(`i18n->'hi'->>'name'`) has no index: Alembic can't compare expression indexes, and a few hundred rows scan in well under
 a millisecond; add one in a hand-written migration if the catalogue grows a lot.
 
 ### `exercise_equipment` §22 — `exercises.json equipment_ids`
@@ -239,6 +257,7 @@ UNIQUE (exercise_media_id, version).
 ### `media_uploads` — staging for every upload (admin media, progress and profile photos)
 | user_id | uuid FK CASCADE | the uploader |
 |---|---|---|
+| client_uuid | uuid NULL | the phone's id of a progress photo (`0025`); null for the others |
 | purpose | text | CHECK in (`exercise_image`, `exercise_video`, `progress_photo`, `profile_photo`) (`anatomy_glb` dropped in `0021`) |
 | target_ref | jsonb | e.g. `{"exercise": "face_pull", "kind": "video"}` |
 | declared_type | text | only signs the presigned PUT; the bytes decide (ARCHITECTURE §11a). No file name is stored (`declared_name` dropped in `0007`) |
@@ -248,6 +267,7 @@ UNIQUE (exercise_media_id, version).
 | reason | text NULL | why it was rejected, an `ErrorCode` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `upload_failed`); was `failure_key`, whose `errors.` prefix `0007` strips |
 | result | jsonb NULL | checks done (type, size, pixels, length) |
 | expires_at | ts | 1 h for `awaiting_upload` |
+UNIQUE (user_id, client_uuid): one upload per photo at a time; deleting the photo or the avatar deletes its rows.
 Index (expires_at): the nightly purge deletes rows of any status `retention.staging_upload_hours` after it, with
 their staging files (`0017`; replaced the unused (status, expires_at)).
 
@@ -546,9 +566,10 @@ Index (user_id, eaten_on).
 CHECK at least one value is not NULL.
 
 ### `progress_photos` (+) — private (spec §18 "optional private progress photos"; pending.md #16)
-`user_id`, `taken_on date`, `object_key text`, `thumb_object_key text`, `width_px`, `height_px`, `size_bytes`.
-Index (user_id, taken_on, id) (keyset, newest first). Objects live in the private bucket under
-`users/{user_id}/photos/{uuid}.webp`. Built in phase 5 without the planned `file_id FK media_files`: that table's
+`user_id`, `client_uuid uuid` (the phone's id; `0025`, earlier photos took their own `id`), `taken_on date`, `object_key text`, `thumb_object_key text`, `width_px`, `height_px`, `size_bytes`.
+UNIQUE (user_id, client_uuid). Index (user_id, taken_on, id) (keyset, newest first). Objects live in the private
+bucket under `users/{user_id}/photos/{client_uuid}.webp` (earlier ones keep the keys on their row). `client_uuid`
+has a `gen_random_uuid()` default only for the release before `0025`, which runs next to it during a deploy. Built in phase 5 without the planned `file_id FK media_files`: that table's
 one-owner CHECK fits catalogue media, and a photo needs only its two keys.
 
 ---
@@ -731,7 +752,7 @@ a deleted row comes back on the next start; a new key gets its row on the next d
 | `client_names` | `{mobile, admin}`, each 1 to `client_name_max_chars` characters matching `client_name_pattern` (letters, marks, digits, space and `( ) ' ’ -`) | server only: the "new sign-in" email |
 | `limits` | `{workout: {max_kg, max_reps, max_duration_s, max_exercises, max_sets_per_exercise}, daily: {workouts, health_uploads, new_activity_sessions, new_meals, new_photos}}`, each inside `limits_ranges` (`0007` adds `new_meals` 200 and `new_photos` 20 to a saved row) | `workout`: server and phone; `daily`: server only, except `new_photos` (public, for the phone's photo check) |
 | `image_sizes` | `{photo_max_side, thumb_side, avatar_side, webp_quality}`, inside `limits_ranges.image_sizes`, thumb below photo; default 2048 / 400 / 512 px, quality 85 (60–95) | the upload worker (new uploads only) |
-| `plans` | `{free_routines, free_progress_ranges}`: `free_routines` inside `limits_ranges.plans` (default 3); `free_progress_ranges` a list of `week` / `month` / `year`, at least one, no repeats (default week, month) (D-19) | routines and progress; public |
+| `plans` | `{limits_enabled, free_routines, free_progress_ranges}`: `limits_enabled` bool (default false: the plan limits refuse nobody, D-24; a row saved before it existed reads as false); `free_routines` inside `limits_ranges.plans` (default 3); `free_progress_ranges` a list of `week` / `month` / `year`, at least one, no repeats (default week, month) (D-19) | premium programs, routines and progress; public |
 | `uploads` | `{photo_max_mb, max_photos_total}`, inside `limits_ranges.uploads` (1–10 MB, 100–2000 photos); default 10 / 1000 | upload start; public |
 | `coach` | `{daily_messages, fixed_replies_per_day, max_output_tokens, monthly_budget_inr, price_per_mtok_in_inr, price_per_mtok_out_inr}`, inside `limits_ranges.coach` (1–100, 10–200, 200–2000, 100–50,000, 1–5000, 1–5000); default 30 / 50 / 800 / 5000 / 60 / 80, the two prices placeholders (D-2; `0008` adds the key) | the coach; server only (the phone reads `/v1/ai-coach/usage`) |
 | `sandbox_purchase_accounts` | a list of user ids (lowercase uuid text), at most `sandbox_purchase_accounts_max` (50), no repeats; default `[]` (`0011` adds the key; user decision 2026-12-11) | the live server (ENV=prod): whose store sandbox purchases give Premium; ignored on dev and staging; server only; admin-editable |

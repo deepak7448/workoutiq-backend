@@ -45,6 +45,7 @@ class LoggedMeal(BaseModel):
     carbs_g: float
     fat_g: float
     logged_at: datetime | None
+    updated_at: datetime
 
 
 class DayTotals(BaseModel):
@@ -73,6 +74,7 @@ class WaterDay(BaseModel):
     glass_ml: int
     glasses: int
     water_ml: int
+    updated_at: datetime
 
 
 class NutritionSummary(BaseModel):

@@ -94,6 +94,9 @@ class Me(BaseModel):
     profile: Profile
     goals: "Goals | None"  # null until PUT /v1/me/goals
     settings: Settings
+    # When the server was last restored from an older backup; null: never. The phone keeps the last value it
+    # saw: another one means the account may lack newer data, so the phone sends its own again.
+    restored_at: datetime | None
 
 
 class Goals(BaseModel):

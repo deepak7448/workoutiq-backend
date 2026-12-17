@@ -70,6 +70,11 @@ class ImportsService:
         items = [imported_of(row, summary) for row, summary in rows.items]
         return KeysetPage(items=items, next_cursor=rows.next_cursor)
 
+    async def delete_one(self, user_id: uuid.UUID, platform: Platform, record_id: str) -> None:
+        """C10: one import, with the heart rate that came from it. Also when it is already gone."""
+        await imports.delete_one(self.session, user_id, platform, record_id, import_ref(platform, record_id))
+        await self.session.commit()
+
     async def delete_all(self, user_id: uuid.UUID) -> None:
         """C5: the imports, their notes and merge choices, and the heart rate that came from them."""
         await imports.delete_all(self.session, user_id)

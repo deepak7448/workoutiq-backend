@@ -19,7 +19,7 @@ from app.api.deps import (
 )
 from app.api.idempotency import remember_key, stored_status
 from app.core.instants import LoggedDay
-from app.core.pagination import CataloguePage
+from app.core.pagination import CataloguePage, KeysetPage, KeysetParams
 from app.schemas import catalogue as out
 from app.schemas.nutrition import (
     LoggedMeal,
@@ -69,17 +69,22 @@ log_router = APIRouter(prefix="/api/v1/nutrition", tags=["food log"], dependenci
 OneDay = Annotated[LoggedDay | None, Query(alias="date")]
 FromDay = Annotated[LoggedDay | None, Query(alias="from")]
 ToDay = Annotated[LoggedDay | None, Query(alias="to")]
+LogPage = Annotated[KeysetParams, Depends()]
 
 
 @log_router.get("/meals", dependencies=[personal_reads])
 async def list_meals(
     caller: CurrentUser,
     nutrition: NutritionServiceDep,
+    page: LogPage,
     on: OneDay = None,
     start: FromDay = None,
     end: ToDay = None,
-) -> MealList:
-    """`?date=` or `?from=&to=` (inclusive, at most 31 days), with each day's totals."""
+) -> MealList | KeysetPage[LoggedMeal]:
+    """`?date=` or `?from=&to=` (inclusive, at most 31 days), with each day's totals. Without dates: the whole
+    log, newest first, in pages (`limit` and `cursor` only count there)."""
+    if on is None and start is None and end is None:
+        return await nutrition.meal_page(caller.user.id, page)
     return await nutrition.meals(caller.user.id, on, start, end)
 
 
@@ -136,9 +141,16 @@ async def delete_meal(client_id: ClientId, caller: CurrentUser, nutrition: Nutri
 
 @log_router.get("/water", dependencies=[personal_reads])
 async def list_water(
-    caller: CurrentUser, nutrition: NutritionServiceDep, start: FromDay = None, end: ToDay = None
-) -> list[WaterDay]:
-    """Days with a log, `?from=&to=` (inclusive, at most 366 days)."""
+    caller: CurrentUser,
+    nutrition: NutritionServiceDep,
+    page: LogPage,
+    start: FromDay = None,
+    end: ToDay = None,
+) -> list[WaterDay] | KeysetPage[WaterDay]:
+    """Days with a log, `?from=&to=` (inclusive, at most 366 days). Without dates: the whole log, newest
+    first, in pages (`limit` and `cursor` only count there)."""
+    if start is None and end is None:
+        return await nutrition.water_page(caller.user.id, page)
     return await nutrition.water(caller.user.id, start, end)
 
 

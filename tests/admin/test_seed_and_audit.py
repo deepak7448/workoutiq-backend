@@ -46,7 +46,7 @@ async def reload_seed(api: Api, seed_data: SeedData) -> None:
 async def test_the_seed_keeps_admin_edits_even_after_the_editor_is_purged(
     edited_catalog: Api, seed_data: SeedData
 ) -> None:
-    """The four tables protected since 0013, through `admin_edited_at`: purging the staff account blanks
+    """The four protected tables, through `admin_edited_at`: purging the staff account blanks
     `updated_by` (ON DELETE SET NULL) and must not reopen the rows to the seed."""
     api = edited_catalog
     editor = await staff(api, "content_editor")

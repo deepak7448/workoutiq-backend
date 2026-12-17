@@ -43,3 +43,19 @@ async def test_readyz_stays_200_when_the_schema_is_not_this_releases(
 
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "db": "ok", "redis": "ok", "migrations": "fail"}
+
+
+# The load balancer's health check sends the target's private IP as Host.
+TARGET_IP_HOST = {"Host": "10.0.11.23:8000"}
+
+
+async def test_health_checks_answer_the_load_balancers_ip_host(
+    make_client: ClientFactory, settings: Settings
+) -> None:
+    async with make_client(settings) as client:
+        live = await client.get("/healthz", headers=TARGET_IP_HOST)
+        ready = await client.get("/readyz", headers=TARGET_IP_HOST)
+        other = await client.get("/api/v1/me", headers=TARGET_IP_HOST)
+
+    assert (live.status_code, ready.status_code) == (200, 200)
+    assert other.status_code == 400  # only the health checks skip the host check

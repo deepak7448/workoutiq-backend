@@ -1,9 +1,11 @@
 """NotificationPrefs (API.md §14, §20) against the phone: the six notifications.json types, copy_profile.json
-`notifications[]` (the settings rows) and `settings_defaults.new_user.notifications`, the demo account's
-demo.json `settings.notifications`, and the map the phone keeps (SettingsService.notifications, written by
-notifications_controller.dart). The phone has no client for these routes yet, so the documents it would send
-are built here the way its controller builds the map; phone gaps are strict xfails naming the owner."""
+`notifications[]` (the settings rows) and `settings_defaults.new_user.notifications`, the phone's own defaults
+(app_rules.json `notification_defaults`), the sample person's demo.json `settings.notifications`, and the map
+the phone keeps (SettingsService.notifications, written by notifications_controller.dart) and sends
+(ProfileSync, profile_sync.dart)."""
 
+import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +25,9 @@ pytestmark = pytest.mark.contract
 
 URL = "/api/v1/notifications/preferences"
 SWITCH_AND_TIME = {"enabled", "reminder_time"}
-PHONE_LIB = Path(__file__).resolve().parents[3] / "workoutiq-mobile" / "lib"
+PHONE = Path(__file__).resolve().parents[3] / "workoutiq-mobile"
+PHONE_LIB = PHONE / "lib"
+PHONE_RULES = json.loads((PHONE / "assets" / "data" / "app_rules.json").read_text())
 
 
 def seed(settings: Settings, name: str) -> Any:
@@ -39,18 +43,18 @@ def phone_map(settings: Settings, step: str) -> dict[str, Any]:
     """SettingsService.notifications after `step`, as notifications_controller.dart writes it:
     - `fresh`: nothing stored yet;
     - `off_first`: Allow notifications turned off (or refused because notifications failed) before it was
-      ever on: only `enabled: false` (setEnabled, :56-66);
-    - `on_first`: turned on the first time: every type missing gets types_when_enabled, then `enabled: true`;
-      `reminder_time` is not written (setEnabled :68-72; the screen falls back to "18:00", :50);
-    - `time_picked`: then a time picked, zero-padded "HH:MM" (setReminderTime :101-106);
-    - `demo`: the demo account (SettingsService.loadDemo with demo.json settings.notifications)."""
-    new_user = seed(settings, "copy_profile.json")["settings_defaults"]["new_user"]["notifications"]
+      ever on: only `enabled: false`;
+    - `on_first`: turned on the first time: every type missing gets its app_rules.json default, then
+      `enabled: true`; `reminder_time` is not written (the screen falls back to "18:00");
+    - `time_picked`: then a time picked, zero-padded "HH:MM" (setReminderTime);
+    - `demo`: the sample person's choices, a whole map with everything chosen."""
+    defaults = PHONE_RULES["notification_defaults"]
     maps: dict[str, dict[str, Any]] = {
         "demo": seed(settings, "demo.json")["settings"]["notifications"],
         "fresh": {},
         "off_first": {"enabled": False},
-        "on_first": {**new_user["types_when_enabled"], "enabled": True},
-        "time_picked": {**new_user["types_when_enabled"], "enabled": True, "reminder_time": "06:05"},
+        "on_first": {**defaults, "enabled": True},
+        "time_picked": {**defaults, "enabled": True, "reminder_time": "06:05"},
     }
     return maps[step]
 
@@ -132,31 +136,41 @@ async def test_a_new_phone_gets_what_it_would_have_chosen(api: Api, settings: Se
     assert {**got, "enabled": True} == {**phone_map(settings, "on_first"), "reminder_time": "18:00"}
 
 
-PART_MAP = (
-    "DRIFT: the phone's map ({}) lacks keys the server requires (API.md §14 'every key filled in'); "
-    "notifications_controller.dart setEnabled never writes reminder_time and the master switch alone writes "
-    "only `enabled`. The phone client must fill each missing key from settings_defaults.new_user before "
-    "the PUT; then build this body with that client and drop the xfail (flutter-engineer)"
-)
+PROFILE_SYNC = (PHONE_LIB / "app" / "data" / "services" / "profile_sync.dart").read_text()
 
 
-@pytest.mark.parametrize(
-    "step",
-    [
-        pytest.param(step, marks=pytest.mark.xfail(strict=True, reason=PART_MAP.format(step)))
-        for step in ("fresh", "off_first", "on_first")
-    ],
-)
+def sent_by_the_phone(stored: dict[str, Any]) -> dict[str, Any]:
+    """`ProfileSync._notifications()`: a key the phone never stored goes as off, the time as 18:00."""
+    types = set(NotificationPrefs.model_fields) - SWITCH_AND_TIME
+    switches = {name: stored.get(name) is True for name in {"enabled", *types}}
+    return switches | {"reminder_time": stored.get("reminder_time", "18:00")}
+
+
+def test_the_phone_fills_in_every_key() -> None:
+    body = re.search(r"Json\? _notifications\(\) \{(.*?)\n  \}", PROFILE_SYNC, re.DOTALL)
+    listed = re.search(r"_notificationTypes = [^\[{]*[\[{]([^\]}]*)[\]}]", PROFILE_SYNC)
+    assert body
+    assert listed
+
+    assert "if (n.isEmpty) return null" in body.group(1)  # nothing chosen yet: nothing is sent
+    assert "n['reminder_time'] as String? ?? '18:00'" in body.group(1)
+    assert set(re.findall(r"'(\w+)'", listed.group(1))) == (
+        set(NotificationPrefs.model_fields) - SWITCH_AND_TIME
+    )
+
+
+@pytest.mark.parametrize("step", ["off_first", "on_first"])
 async def test_a_partly_set_phone_map_is_accepted(api: Api, settings: Settings, step: str) -> None:
-    headers = await signed_in(api)
+    body = sent_by_the_phone(phone_map(settings, step))
 
-    response = await put(api, headers, phone_map(settings, step))
+    response = await put(api, await signed_in(api), body)
 
     assert response.status_code == 200, response.text
+    assert response.json() == {**body, "saved": True}
 
 
 async def test_a_partly_set_map_names_every_missing_key(api: Api, settings: Settings) -> None:
-    """Until the phone fills them in, the 422 names each missing key, so the client sees what it left out."""
+    """A client that leaves keys out sees which ones in the 422."""
     headers = await signed_in(api)
 
     error = assert_error(await put(api, headers, phone_map(settings, "off_first")), 422, "validation_failed")
@@ -165,11 +179,6 @@ async def test_a_partly_set_map_names_every_missing_key(api: Api, settings: Sett
     assert {field["key"] for field in error["fields"].values()} == {"errors.field_required"}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="DRIFT: the phone has no client for GET/PUT /v1/notifications/preferences, so preferences stay "
-    "on the phone and don't follow the person to a new phone (API.md §14; flutter-engineer)",
-)
 def test_the_phone_calls_the_preferences_routes() -> None:
     callers = [
         path for path in PHONE_LIB.rglob("*.dart") if "/v1/notifications/preferences" in path.read_text()

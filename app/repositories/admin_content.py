@@ -230,9 +230,27 @@ async def muscle_ids(session: AsyncSession, keys: list[str]) -> dict[str, uuid.U
     return {key: row_id for key, row_id in rows}
 
 
+async def next_position(session: AsyncSession, model: type[Exercise] | type[ExerciseMuscle]) -> int:
+    """After every row: admin-made rows go last (DECISIONS D-22). Callers hold the `admin:exercises` lock."""
+    last = await session.scalar(select(func.max(model.position)))
+    return 0 if last is None else last + 1
+
+
 async def set_mapping(session: AsyncSession, exercise_id: uuid.UUID, roles: dict[uuid.UUID, str]) -> None:
+    """`roles` in the order the admin sent them, which the snapshot keeps. The rows reuse the exercise's
+    positions, so a seed exercise keeps its place in the list and saving again never grows the numbers; only
+    rows beyond the old count get new positions after every row."""
+    query = select(ExerciseMuscle.position).where(ExerciseMuscle.exercise_id == exercise_id)
+    positions = sorted(await session.scalars(query))
+    extra = len(roles) - len(positions)
+    if extra > 0:
+        start = await next_position(session, ExerciseMuscle)
+        positions += range(start, start + extra)
     await session.execute(delete(ExerciseMuscle).where(ExerciseMuscle.exercise_id == exercise_id))
-    rows = [{"exercise_id": exercise_id, "muscle_id": m, "role": role} for m, role in roles.items()]
+    rows = [
+        {"exercise_id": exercise_id, "muscle_id": m, "role": role, "position": position}
+        for position, (m, role) in zip(positions, roles.items(), strict=False)
+    ]
     await session.execute(insert(ExerciseMuscle).values(rows))
 
 

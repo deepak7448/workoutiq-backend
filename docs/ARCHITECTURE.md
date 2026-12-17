@@ -166,6 +166,7 @@ workoutiq-backend/
       request_id.py        X-Request-ID in/out, bound to logs
       access_log.py        one structured line per request (no bodies)
       security_headers.py  HSTS, nosniff, frame-deny, CSP for JSON
+      trusted_host.py      Host must be in ALLOWED_HOSTS (400), except /healthz and /readyz
       maintenance.py  (+)  reads configuration (no blocking; just headers) — see §15
     seed/             (+)  loader for fitzone-design/data/*.json (see DATA_MODEL.md §17)
     worker/           (+)  arq WorkerSettings, jobs/, cron
@@ -202,8 +203,12 @@ client
 Uvicorn → middleware (outer → inner):
   1. request_id        take X-Request-ID if it is a UUID, else make one; bind to log context
   2. security_headers
-  3. CORS              admin origin only (credentials allowed); the phone needs no CORS
-  4. access_log        method, route template, status, duration, user_id (hashed), request_id. No bodies, no tokens.
+  3. trusted_host      Starlette's TrustedHostMiddleware: a Host outside ALLOWED_HOSTS → plain-text 400 (before
+                       the error handlers, so not the §12 body); /healthz and /readyz skip it (ALB health checks
+                       send the task's IP)
+  4. CORS              admin origin only (credentials allowed; may send If-None-Match, may read ETag); the phone
+                       needs no CORS
+  5. access_log        method, route template, status, duration, user_id (hashed), request_id. No bodies, no tokens.
   ▼
 router (path + Pydantic validation of params and body → 422 on failure)
   ▼
@@ -398,7 +403,7 @@ Heart rate goes separately (`PUT /v1/heart-rate/{kind}/{id}`) and only when "Sav
 
 | Rule | How |
 |---|---|
-| No duplicates | `user_workouts` has `UNIQUE (user_id, client_uuid)`; `workout_sets` has `UNIQUE (user_workout_id, client_uuid)`. `PUT` is create-or-replace on those keys inside one transaction. |
+| No duplicates | `user_workouts` and `progress_photos` have `UNIQUE (user_id, client_uuid)`; `workout_sets` has `UNIQUE (user_workout_id, client_uuid)`. `PUT` is create-or-replace on those keys inside one transaction. |
 | Same request twice | Returns the same record (200) — never a second copy (sync_privacy.json `idempotency.rule`). |
 | Edits | An edited workout is sent again with the **same** client_uuid (sync_privacy.json `edit_rule`). PUT replaces the workout and reconciles sets by set client_uuid (update, insert, delete missing). |
 | Conflicts | **Last write received wins** for the person's own workouts (sync_privacy.json `conflict.rule` "last edit on this phone wins"). Two phones on one account: **Open → D-10**. |
@@ -440,7 +445,7 @@ Two layers, because the PUT endpoints are also used for edits:
      ids) with status 200 (a repeated create existed by then). Nothing is written.
    - Different body → processed (an edit). Every processed write forgets **both** of the workout's hashes, so after
      a C2, an edit or a delete, an earlier body sent again is applied again rather than skipped.
-   - C5 to C9 (imports and heart rate, phase 4a) use neither the lock nor the replay cache: each is one upsert or
+   - C5 to C11 (imports and heart rate, phase 4a) use neither the lock nor the replay cache: each is one upsert or
      delete keyed by the path, which a repeat simply applies again, so nothing of theirs is kept in Redis.
    - Notification preferences (phase 7) use neither: `PUT /v1/notifications/preferences` replaces the
      person's one row (`INSERT … ON CONFLICT (user_id)`), so a repeat changes nothing and needs no key.
@@ -479,12 +484,13 @@ needs different numbers. Starting values:
 | `POST /auth/register`, `/auth/password/forgot` | 5 / hour per IP, plus the code send limits in §6.1 "OTP codes" (60 s cool-down per email + purpose, 5 / hour per email, 20 / hour per IP) |
 | `POST /auth/verify-email`, `/auth/password/reset` | 20 / hour per IP, 10 / hour and 30 / day per email (phase 1: 5 / hour per IP would lock out a whole mobile-carrier NAT after a few typos; each code also dies after 5 wrong tries) |
 | Sync writes (workouts, sets, heart rate, imports, activity, notification preferences) | 120 / min per user (a big backlog after a long offline trip still fits) |
-| Workout writes (C1 + C2) | `limits.daily.workouts` (default 50; §15) per user in any 24 h (user decision 2026-12-10; moving window). A backlog over the cap waits for Retry-After (up to a day) |
+| Workout writes (C1 + C2) | `limits.daily.workouts` (default 100; §15) per user in any 24 h (user decision 2026-12-16, was 50; moving window). A backlog over the cap waits for Retry-After (up to a day) |
 | Health uploads (C6 + C9 + `POST /v1/activity/sync`) | `limits.daily.health_uploads` (default 500; §15) per user in any 24 h (`health_day`; decided 2026-12-10, far above a first 30-day import). Counted in the service, only once the upload is valid and allowed (an activity sync: once per call, after the switch check, and only when it stores or deletes something), so a 422 or an all-rejected sync never uses it up |
 | New activity sessions | `limits.daily.new_activity_sessions` (default 1,000; §15) per user in any 24 h (`activity_sessions_day`; user decision 2026-12-10). Counts only newly inserted sessions (updates are free), with the `limits` cost of that sync, checked before commit: over it → 429 + `Retry-After` and that sync stores nothing. A first multi-year import fills in over a few days |
 | Coach | 10 model answers / min per user (`coach`; fixed replies have none, only `coach.fixed_replies_per_day` stored a day), plus the daily cap `coach.daily_messages` (default 30 model answers per UTC day; 429 `coach_daily_limit`, §16) |
 | Subscription verify + restore | 30 purchase checks / hour per user (`purchases`): verify counts one, restore one per distinct proof (each is a store API call) |
 | Store webhooks | only refused (401) calls count: 60 / min per IP (`webhooks_refused`). Google's hook checks the OIDC token first and answers 429 only to refused calls past the limit, so a genuine push (from Google's shared addresses, which anyone's Pub/Sub subscription can use) is never refused. Apple's hook answers 429 to every call from the address for the rest of the minute, before the signature check. Forged calls are refused before any store call or write. Best effort: the window is per IP and a forger with many addresses gets more tries, which only cost a signature check each |
+| Whole workouts (`GET /workouts?include=sets` and `GET /workouts/{client_uuid}` together) | 60 / min per user (`full_workouts`); heavy to build, so one large account can't slow the server for everyone |
 | Other reads | 300 / min per user |
 | Admin | 120 / min per staff member (`admin`); uploads 20 / hour |
 
@@ -567,6 +573,13 @@ Jobs:
      failed commit never leaves a row pointing at a deleted file. A temporary storage or database failure is
      retried (arq `Retry`, 10 s then 20 s); after the 3rd try the upload is `rejected` with `upload_failed`, so it
      never stays `pending`. `complete` again while `pending` queues the check again (one job id per upload).
+- **A progress photo is (user_id, `client_uuid`)**, like a workout (§7.2; API.md §11 has the answers). Starts of one
+  photo run one at a time (an advisory lock); a worker saving a photo holds its `media_uploads` row. So a start or
+  a delete takes that row **first** and only then looks for the photo: it either sees the photo, or the worker finds
+  its upload gone and keeps nothing. The files are named by the photo's `client_uuid`, so a new try writes
+  over what a failed one left and a delete always finds it, with or without a row; a start waits for a running delete. `DELETE /v1/me/avatar` and a new
+  avatar start delete the person's avatar uploads first for the same reason, so the last choice wins. A
+  file PUT through a link that outlived its upload is never read and goes with the bucket rule below.
 - **Bucket lifecycle:** the private bucket expires `staging/` objects after 1 day (`scripts/create_bucket.py`,
   checked by `tests/integration/test_storage_s3.py`), which removes any staging file the worker couldn't. Phase 11
   sets the same rule on the production bucket, with **S3 Block Public Access on and Object Ownership
@@ -577,7 +590,7 @@ Jobs:
   and the links in the catalogue come in phase 11. The 3D body is not served (D-22).
 - **Private** objects (progress photos, profile photos, exports): the private bucket, never public; read through
   **short presigned GET URLs** (5 min) issued only to the owner (spec §18 "private progress photos"); another
-  person gets 404. Keys are `users/{user_id}/photos/{uuid}.webp` (random, never a user-supplied name).
+  person gets 404. Keys are `users/{user_id}/photos/{client_uuid}.webp` (the phone's id, accepted only as a UUID; never a user-supplied name).
 - **Serving.** Stored objects get a fixed `Content-Type` (`image/webp`) and `Content-Disposition: inline;
   filename="file.webp"`; presigned GETs also fix both (`ResponseContentType`, `ResponseContentDisposition`). S3
   can't add `X-Content-Type-Options: nosniff` to a presigned GET: production adds it with a CloudFront response
@@ -778,7 +791,8 @@ for by the sources.
 
 - **Reading.** `ConfigCache` (`app/services/meta.py`, one per API process) reads every row at most once a minute
   and keeps the values checked and typed; requests don't touch the database for them. An admin change applies
-  at once in the process that saved it and within 60 s in the others.
+  at once in the process that saved it and within 60 s in the others. A saved object without a newer field reads
+  that field's default, so adding one needs no migration.
 - **Limits.** `limits.workout` (heaviest set, most reps or seconds, longest workout / import / activity
   session, most exercises, most sets per exercise) and `limits.daily` (workout writes, health uploads, new
   activity sessions per person per 24 h; §9; ceilings 2× the defaults, user decision 2026-12-10). Each value
@@ -810,7 +824,7 @@ for by the sources.
   | `workout.max_duration_s` | 3600 | 86400 | 86400 |
   | `workout.max_exercises` | 10 | 60 | 60 |
   | `workout.max_sets_per_exercise` | 10 | 100 | 100 |
-  | `daily.workouts` | 10 | 100 | 50 |
+  | `daily.workouts` | 10 | 100 | 100 |
   | `daily.health_uploads` | 50 | 1000 | 500 |
   | `daily.new_activity_sessions` | 100 | 2000 | 1000 |
 - **Text rules** (security review 2026-12-10): `min_app_version` matches `min_app_version_pattern`
@@ -859,7 +873,7 @@ phone ──POST /v1/ai-coach/chat (SSE, Idempotency-Key)──▶ api
    4. monthly budget: coach_spend_monthly.cost_inr for this UTC month ≥ coach.monthly_budget_inr → 503
       coach_quota_reached; the conversation (own only, locked FOR KEY SHARE until the commit) → 404; daily cap:
       one atomic upsert on coach_usage_daily (messages < coach.daily_messages) → else 429 coach_daily_limit
-   5. build context: ONLY experience, equipment, goal, active program name, last 4 weeks' workout counts per
+   5. build context: ONLY experience, equipment, goal, active program name, last 4 weeks' strength workouts per
       muscle group (no notes, no heart rate, no body measurements, no name, no email); plus the conversation's
       last 6 model messages (fixed replies and failed exchanges left out)
    6. save the question as kind `error` (it becomes `model` when its answer is kept, so a stream that never
@@ -981,7 +995,7 @@ deletes it. Heart rate is never part of it (D-16 governs heart rate).
 
 | Target (p95, server time) | How |
 |---|---|
-| Catalogue reads < 50 ms | Redis cache per (path, validated parameters, language, catalogue version), 1 h TTL; the ETag is a hash of the same, so a 304 needs one primary-key read. The key is built only from the validated filters and page in their fixed field order: unknown query parameters are ignored and can't create entries. Free-text searches (`q=`) aren't cached (they still get an ETag). No `If-None-Match: *`. The cache is its **own Redis** (`CACHE_REDIS_URL`; dev DB 3, tests DB 4): in production a separate instance with `maxmemory` + `allkeys-lru`, so evictions never touch sessions, rate limits or jobs; `Cache-Control: public, max-age=300` (`private` for a premium program body); 304s. Version bumps on every seed change and admin publish (`app/api/caching.py`, `app/services/catalogue.py`) |
+| Catalogue reads < 50 ms | Redis cache per (path, validated parameters, language, catalogue version, answer format), 1 h TTL; the ETag is a hash of the same, so a 304 needs one primary-key read. The key is built only from the validated filters and page in their fixed field order: unknown query parameters are ignored and can't create entries. Free-text searches (`q=`) aren't cached (they still get an ETag). No `If-None-Match: *`. The cache is its **own Redis** (`CACHE_REDIS_URL`; dev DB 3, tests DB 4): in production a separate instance with `maxmemory` + `allkeys-lru`, so evictions never touch sessions, rate limits or jobs; `Cache-Control: public, max-age=300` (`private` for a premium program body); 304s. Version bumps on every seed change and admin publish. Bodies are stored **gzipped** (compressed once per build, not per request) and sent gzipped to callers with `Accept-Encoding: gzip` (`Vary: Accept-Language, Accept-Encoding`, one ETag for both); only these public reads are compressed, since their bodies hold no secret and echo no input (BREACH) (`app/api/caching.py`, `app/services/catalogue.py`) |
 | Sync PUT < 150 ms for 40 sets | One transaction, bulk upsert of sets (`INSERT … ON CONFLICT`), PR/recovery refresh moved to the worker |
 | History page < 80 ms | Keyset pagination, index `(user_id, started_at DESC)` |
 | Admin lists < 200 ms | Indexed filters; dashboard KPIs precomputed by cron |

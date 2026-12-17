@@ -64,6 +64,13 @@ async def request_export(
     return started
 
 
+@router.get("/export", status_code=200)
+async def latest_export(caller: CurrentUser, exports: ExportServiceDep) -> DataExport | None:
+    """The caller's newest export, for a phone that doesn't know its id (a new log-in, another phone, a 409
+    `export_running`); null when there is none."""
+    return await exports.latest(caller.user.id)
+
+
 @router.get("/export/{export_id}", status_code=200)
 async def get_export(export_id: uuid.UUID, caller: CurrentUser, exports: ExportServiceDep) -> DataExport:
     """`ready`: `download_url` is a 5-minute link (ask again for a new one) until `expires_at`. Another

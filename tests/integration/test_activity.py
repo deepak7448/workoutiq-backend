@@ -33,8 +33,9 @@ from tests.helpers import (
     sync_activity,
     users_service,
     values,
+    wait_until_blocked_on,
 )
-from tests.integration.test_heart_rate import my_id, wait_until_blocked_on
+from tests.integration.test_heart_rate import my_id
 
 pytestmark = pytest.mark.integration
 

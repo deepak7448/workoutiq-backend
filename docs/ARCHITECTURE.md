@@ -506,7 +506,8 @@ Keys are `rlw:{bucket}:{who}`; the old limiter's `rl:*` sorted sets are simply i
 - It is **async** and runs the same async SQLAlchemy code as the API (Celery is sync-first; RQ is sync only).
 - It uses **Redis**, which we already run (spec §2); no RabbitMQ.
 - It is small (cron built in) — right size for one developer. Three worker processes: `WorkerSettings` (default
-  queue), `EmailWorkerSettings` (`arq:email`) and `VideoWorkerSettings` (`arq:video`, one job at a time).
+  queue), `EmailWorkerSettings` (`arq:email`) and `VideoWorkerSettings` (`arq:video`, one job at a time). On a
+  host that runs only the web app, the same workers run inside the API process instead (`JOBS_MODE=inline`, §10.2).
 - Trade-off: smaller community than Celery, no built-in canvas/chords. We don't need them. Jobs are written to be
   idempotent so a retry is safe.
 
@@ -552,6 +553,49 @@ Jobs:
 - **Logs:** `email_sent`, `email_failed` (error type, try), `email_rejected` (SMTP reply code), each with the
   template only. Never the address, code, body or the server's reply text (it can quote the address); the job's
   exception is re-raised without it.
+
+### 10.2 Jobs inside the API (`JOBS_MODE=inline`; user decision 2026-12-18)
+
+For FastAPI Cloud (DECISIONS D-1 note 2026-12-18), which runs only a web app: no worker process, no system
+packages, instances stopped when idle. `JOBS_MODE` is a deployment setting (env var; default `worker`, which is
+everything above, unchanged).
+
+- **How:** the API's lifespan starts the arq workers of `app/worker/main.py` inside its own process
+  (`app/worker/inline.py`): the default worker and the email worker, plus the video worker only when
+  `VIDEO_ENCODER_URL` is set. Same jobs, timeouts, retries (`max_tries`, `Retry` defers), `max_jobs` and
+  `keep_result = 0`; each runs its normal startup once, with the API's settings. Jobs still go through Redis, so
+  every call site queues as before and the de-duplication by job id is arq's, across instances. Each worker has
+  its own Redis client; arq's poll loop is started again 5 s after a Redis error (the arq command would exit).
+- **Timed jobs:** arq's cron doesn't run inline (no clock runs on a stopped instance). An outside scheduler
+  (cron-job.org or a GitHub Actions schedule) calls `POST /api/v1/internal/cron/{job}` with header
+  `X-Cron-Secret` = `CRON_SECRET` (API.md §17): `reconcile_subscriptions` hourly at minute 17, `purge_expired`
+  nightly at 21:41 UTC. The route queues the job with the fixed id `cron:{job}` (202 `{job, queued}`), so a call
+  while one is queued or running starts nothing. `report_queue_depth` (the metric and its alarm) doesn't run.
+  Staging and prod refuse `JOBS_MODE=inline` without a real `CRON_SECRET` (32+ bytes, no placeholder), and a
+  placeholder one in any mode.
+- **Videos:** the API process has no ffmpeg and not the memory of an encode (up to 1.5 GiB), so without
+  `VIDEO_ENCODER_URL` a video upload start answers 503 `video_uploads_off` (images are unaffected), and staging and
+  prod no longer require the encoder in this mode. With it, the in-process video worker sends the file to the
+  encoder as before (holding the upload and the clean MP4 in memory, up to `uploads.video_max_mb` each).
+- **Shutdown:** the workers stop taking jobs; running jobs get 20 s (`STOP_GRACE_S`) to finish; the rest are
+  cancelled and arq queues them again (a cancel is retried, §10 table).
+- **Known risks** (nothing is lost while Redis keeps the queue; work can be late):
+  - Jobs run only while some instance runs. One queued in a request (an email code) normally runs within a
+    second, but a retry due later (email 30 / 60 s, upload 10 / 20 s, export 30 / 60 s) waits for the next
+    instance; an email whose 10-minute `_expires` passes first is dropped (the person asks for a new code).
+    If the host throttles the CPU between requests, jobs slow down too: check on FastAPI Cloud.
+  - An instance stopped mid-job past the grace period: arq runs the job again (a hard kill: once its in-progress
+    key expires, the job's timeout + 10 s). What recovers what: an upload stays `pending` and its check runs again
+    (calling `complete` again also queues it); an export stays `building` and runs again, and the nightly sweep
+    fails an export running for over 1 h (a new request then works); an account purge runs again, and the nightly
+    sweep re-runs unfinished purges; the nightly purge and the hourly reconcile commit batch by batch, so a cut
+    run loses nothing and the next call goes on.
+  - A missed scheduler call isn't made up: the next hour or night runs as usual (GitHub Actions schedules can
+    be late or skipped under load; cron-job.org is more punctual).
+  - Each instance holds two more database pools (the default and video workers' engines: SQLAlchemy's 5 + 10
+    each) and three more Redis clients; the workers poll Redis 4 to 6 times a second. Size the Supabase and
+    Redis Cloud connection limits for that.
+  - No queue-depth metric, so no "queue stuck" alarm.
 
 ---
 
@@ -607,7 +651,7 @@ its own uploads (the uploader's, of that purpose).
 1. **Size**: the upload start refuses a `size` over the `uploads.photo_max_mb` setting (default 10 MB), the PUT is
    signed for that exact length, and the worker checks it again with a HEAD request against the 10 MB ceiling
    before downloading.
-2. **Real type from the bytes only.** `python-magic` (libmagic) sniffs the MIME type; allowed: `image/jpeg`,
+2. **Real type from the bytes only.** `puremagic` (pure Python, no system library; replaced python-magic 2026-12-18 for FastAPI Cloud) sniffs the MIME type; allowed: `image/jpeg`,
    `image/png`, `image/webp` (HEIC/HEIF would need `pillow-heif`; the phone converts to JPEG). The API never
    takes or stores a file name, and no code looks at one; the declared Content-Type only signs the PUT. Pillow
    may then read the file only as the sniffed format. Anything else → `file_type_not_allowed`.
@@ -748,7 +792,7 @@ Status codes: 400 malformed JSON · 401 · 403 · 404 · 405 · 409 · 413 · 41
   reporting, a failed weekly backup, database storage at 80 %, and the monthly budget.
 - **Log retention:** 30 days searchable in CloudWatch, plus a copy streamed to S3 and kept 1 year in Glacier
   (D-9, user 2026-12-12).
-- **Errors (D-13, decided 2026-12-12):** Sentry on staging and prod (`app/clients/error_tracker.py`, initialised in
+- **Errors (D-13):** no error tracker since 2026-12-18 (user): exceptions are logged only. Before: Sentry on staging and prod (`app/clients/error_tracker.py`, initialised in
   `create_app` and when the worker module loads). Only the exception type, the stack (no local variables), the
   route template (never the path) and the release are sent; bodies, headers, cookies, query strings, users, log
   lines and job arguments are never collected, and `scrubbed` keeps only an allow-list of event fields.
@@ -1027,6 +1071,6 @@ cursor pagination · Hindi via overlay JSONB · `/api` base URL so the Flutter `
 
 Open (DECISIONS.md, some since decided there): D-1 hosting/region (decided: AWS Mumbai) · D-2 AI provider and limits · D-4 payments · D-5 email provider and copy (SMTP decided) ·
 D-6 reset by code or link · D-7 Google/Apple accounts · D-8 activity data level · D-9 retention · D-10 two phones ·
-D-11 grievance contact · D-12 local object store · D-13 error tracker (decided: Sentry) · D-14 upload limits · D-15 field encryption ·
+D-11 grievance contact · D-12 local object store · D-13 error tracker (none since 2026-12-18) · D-14 upload limits · D-15 field encryption ·
 D-16 heart-rate switch final · D-17 catalogue ids · D-18 user reports from the app · D-19 free vs Premium ·
 D-20 code repo and GitHub (decided: own private repo). (D-21 decided: password set on the code screen. D-3 decided: no server push.)

@@ -50,6 +50,7 @@ filled from the error's `params`.
 | `purchase_invalid` | 422 | The store couldn't confirm this purchase. You haven't been given Premium. |
 | `purchase_linked_elsewhere` | 409 | This purchase belongs to another workoutIQ account. Sign in to that account to use it. |
 | `store_unavailable` | 503 | We can't check purchases with the store right now. Please try again in a moment. |
+| `video_uploads_off` | 503 | Video uploads are off on this server. |
 
 ## Field keys (`fields[path].key` = `errors.<key>`)
 

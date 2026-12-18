@@ -2,7 +2,7 @@
 kept: ffmpeg re-encodes every video to MP4 (H.264, AAC or no audio) with no metadata or encoder strings.
 Before that:
 
-1. the size, then the real type sniffed from the bytes (libmagic): MP4 or WebM only;
+1. the size, then the real type sniffed from the bytes (puremagic): MP4 or WebM only;
 2. no hidden content: the container's top-level structure must be an allowed one and end exactly at the end
    of the file (an appended file is refused), no script or executable markers in its padding boxes (its
    metadata tags are never read: the re-encode drops them);
@@ -27,17 +27,16 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
-import magic
 
 from app.clients.storage import Storage
 from app.clients.video_encoder import CleanVideo, EncoderRefused, clean_remotely
 from app.core.messages import ErrorCode
 from app.services.file_checks import (
-    SNIFF_BYTES,
     FileRefused,
     has_marker,
     log_refusal,
     read_upload,
+    sniff_type,
     unreadable,
 )
 
@@ -243,7 +242,7 @@ def encode_args(source: Path, demuxer: list[str], max_seconds: int) -> list[str]
 async def clean_video(data: bytes, max_bytes: int, max_seconds: int) -> CleanVideo:
     """Videos have a worker of their own that runs one job at a time (ARCHITECTURE §10), so one encode at a
     time per worker process holds the CPU and memory above."""
-    sniffed = magic.from_buffer(data[:SNIFF_BYTES], mime=True)
+    sniffed = sniff_type(data)
     if sniffed not in DEMUXERS:
         raise FileRefused(ErrorCode.FILE_TYPE_NOT_ALLOWED)
     CONTAINER_ENDS[sniffed](data)
@@ -260,7 +259,7 @@ async def clean_video(data: bytes, max_bytes: int, max_seconds: int) -> CleanVid
 def checked_answer(video: CleanVideo, max_seconds: int) -> CleanVideo:
     """The encoder's answer, trusted no more than an upload (it decodes hostile files): an MP4 by its bytes,
     with nothing after its last box, and sizes and a length within the ceilings the encoder enforces."""
-    sniffed = magic.from_buffer(video.data[:SNIFF_BYTES], mime=True)
+    sniffed = sniff_type(video.data)
     sizes_ok = video.width > 0 and video.height > 0 and video.width * video.height <= MAX_PIXELS
     if sniffed != STORED_TYPE or not sizes_ok or not 0 < video.duration_s <= max_seconds:
         raise FileRefused(ErrorCode.FILE_UNREADABLE)

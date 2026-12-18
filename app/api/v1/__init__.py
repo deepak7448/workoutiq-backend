@@ -20,6 +20,7 @@ from app.api.v1 import (
     exercises,
     heart_rate,
     imports,
+    internal,
     measurements,
     meta,
     muscles,
@@ -78,3 +79,4 @@ api_router.include_router(ai_coach.router)
 api_router.include_router(notifications.router)
 api_router.include_router(subscriptions.router)
 api_router.include_router(subscriptions.webhooks_router)
+api_router.include_router(internal.router)

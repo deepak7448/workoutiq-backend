@@ -333,6 +333,22 @@ async def test_a_worker_stopping_leaves_the_upload_pending_for_arqs_re_run(
     assert (await slot(api, editor))["status"] == "ready"
 
 
+async def test_videos_are_refused_where_jobs_run_in_the_api_without_an_encoder(edited_catalog: Api) -> None:
+    """JOBS_MODE=inline: the API process has no ffmpeg; images still go through (ARCHITECTURE §10.2)."""
+    api = edited_catalog
+    editor = await staff(api, "content_editor")
+    inline = api.app.state.settings.model_copy(update={"jobs_mode": "inline"})
+    api.app.state.settings = inline
+
+    refused = await start(api, editor, "video", b"x" * 100, "video/mp4")
+    image = await start(api, editor, "image", b"x" * 100, "image/png")
+    api.app.state.settings = inline.model_copy(update={"video_encoder_url": "http://encoder.internal:8080"})
+    with_encoder = await start(api, editor, "video", b"x" * 100, "video/mp4")
+
+    assert (refused.status_code, refused.json()["error"]["code"]) == (503, "video_uploads_off")
+    assert (image.status_code, with_encoder.status_code) == (201, 201)
+
+
 async def test_videos_are_checked_on_their_own_queue(edited_catalog: Api) -> None:
     api = edited_catalog
     editor = await staff(api, "content_editor")

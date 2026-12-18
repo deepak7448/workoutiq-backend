@@ -54,6 +54,7 @@ class ErrorCode(StrEnum):
     PURCHASE_INVALID = "purchase_invalid"
     PURCHASE_LINKED_ELSEWHERE = "purchase_linked_elsewhere"
     STORE_UNAVAILABLE = "store_unavailable"
+    VIDEO_UPLOADS_OFF = "video_uploads_off"
 
 
 @dataclass(frozen=True)
@@ -126,6 +127,8 @@ ERRORS: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.STORE_UNAVAILABLE: ErrorInfo(
         503, "We can't check purchases with the store right now. Please try again in a moment."
     ),
+    # Admin only: this server checks no videos (jobs inside the API and no video encoder, ARCHITECTURE §10.2).
+    ErrorCode.VIDEO_UPLOADS_OFF: ErrorInfo(503, "Video uploads are off on this server."),
 }
 
 

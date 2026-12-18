@@ -4,6 +4,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, Any
 
+from arq.connections import ArqRedis
 from fastapi import Depends, Header, Path, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -70,6 +71,12 @@ def get_redis(request: Request) -> Redis:
     return redis
 
 
+def get_queue(request: Request) -> ArqRedis:
+    # The same client as get_redis: an ArqRedis is a Redis client that also queues jobs.
+    queue: ArqRedis = request.app.state.redis
+    return queue
+
+
 def get_email(request: Request) -> EmailClient:
     email: EmailClient = request.app.state.email
     return email
@@ -88,6 +95,7 @@ def client_ip(request: Request) -> str:
 AppSettings = Annotated[Settings, Depends(app_settings)]
 Db = Annotated[AsyncSession, Depends(get_db)]
 RedisDep = Annotated[Redis, Depends(get_redis)]
+QueueDep = Annotated[ArqRedis, Depends(get_queue)]
 StorageDep = Annotated[Storage, Depends(get_storage)]
 ClientIp = Annotated[str, Depends(client_ip)]
 
@@ -226,8 +234,8 @@ NotificationsServiceDep = Annotated[NotificationsService, Depends(get_notificati
 SubscriptionsServiceDep = Annotated[SubscriptionsService, Depends(get_subscriptions_service)]
 
 
-def get_admin_media_service(uploads: UploadsServiceDep) -> AdminMediaService:
-    return AdminMediaService(uploads)
+def get_admin_media_service(uploads: UploadsServiceDep, settings: AppSettings) -> AdminMediaService:
+    return AdminMediaService(uploads, videos_on=settings.video_uploads_on)
 
 
 AdminMediaServiceDep = Annotated[AdminMediaService, Depends(get_admin_media_service)]
@@ -377,3 +385,11 @@ async def refused_webhooks_gate(redis: RedisDep, ip: ClientIp) -> None:
 
 webhook_refusals = Depends(count_refused_webhooks)
 webhook_gate = Depends(refused_webhooks_gate)
+
+
+def require_cron_secret(settings: AppSettings, x_cron_secret: Annotated[str | None, Header()] = None) -> None:
+    """The outside scheduler's key (JOBS_MODE=inline). Elsewhere the route answers as if it didn't exist."""
+    if settings.jobs_mode != "inline" or settings.cron_secret is None:
+        raise AppError(ErrorCode.NOT_FOUND)
+    if not same_secret(x_cron_secret or "", settings.cron_secret.get_secret_value()):
+        raise AppError(ErrorCode.UNAUTHENTICATED)

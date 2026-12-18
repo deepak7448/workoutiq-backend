@@ -8275,6 +8275,66 @@
         }
       }
     },
+    "/api/v1/internal/cron/{job}": {
+      "post": {
+        "tags": [
+          "internal"
+        ],
+        "summary": "Start Cron Job",
+        "description": "202 either way; the job runs in the background.",
+        "operationId": "start_cron_job_api_v1_internal_cron__job__post",
+        "parameters": [
+          {
+            "name": "job",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "title": "Job"
+            }
+          },
+          {
+            "name": "x-cron-secret",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Cron-Secret"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CronRun"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/healthz": {
       "get": {
         "summary": "Healthz",
@@ -10861,6 +10921,24 @@
           "updated_at"
         ],
         "title": "Conversation"
+      },
+      "CronRun": {
+        "properties": {
+          "job": {
+            "type": "string",
+            "title": "Job"
+          },
+          "queued": {
+            "type": "boolean",
+            "title": "Queued"
+          }
+        },
+        "type": "object",
+        "required": [
+          "job",
+          "queued"
+        ],
+        "title": "CronRun"
       },
       "CustomRoutine": {
         "properties": {

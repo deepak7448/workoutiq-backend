@@ -15,13 +15,22 @@ heart-rate straps and phone-on-arm curl counting stay (2026-12-10); 18+ only; Hi
 | D-20 | Where does the backend code live (git, GitHub)? | **Decided 2026-12-12: option A**, its own private GitHub repo; CI checks out `fitzone-design` at a pinned commit (the user creates both repos) | Phase 0 |
 | D-21 | Who sets the password of an unverified sign-up? | **Decided 2026-12-10: the code screen (option A, generalised)** | Phase 1 |
 | D-5 | Email provider for sign-up codes and resets | **SMTP, provider-neutral, decided 2026-12-10; provider and copy still open.** Amazon SES in Mumbai if hosting on AWS, else Resend or Postmark | Phase 1 (staging) |
-| D-1 | Hosting and data region | **Decided 2026-12-12: AWS Mumbai (ap-south-1)**, ECS Fargate + RDS + ElastiCache + S3/CloudFront, OpenTofu | Phase 11 |
+| D-1 | Hosting and data region | **Changed 2026-12-18: FastAPI Cloud + Supabase (Postgres, Storage) + Redis Cloud, jobs inside the API** (the AWS Mumbai plan of 2026-12-12 is on hold) | Phase 11 |
 | D-2 | AI provider, model and monthly budget for the coach | one provider behind our own interface; a hard monthly cap | Phase 6 |
 | D-4 | Payments | **Decided 2026-12-11:** Google Play Billing + App Store in-app purchase only | Phase 8 |
 
 ---
 
 ## D-1. Hosting and data region — **account**
+
+**Changed (user, 2026-12-18): FastAPI Cloud for the API, Supabase for PostgreSQL and file storage (its S3 API),
+Redis Cloud for Redis; the background jobs run inside the API process** (`JOBS_MODE=inline`, ARCHITECTURE §10.2),
+because FastAPI Cloud runs only a web app. The timed jobs are started by an outside scheduler through
+`POST /api/v1/internal/cron/{job}`; without a video encoder service, admin video uploads are refused. This
+supersedes the AWS plan below for now (`infra/` and docs/DEPLOY.md stay, unused). Still open: the data region
+of each service, and Supabase-specific settings. File types are sniffed by `puremagic` (pure Python) instead of
+python-magic, which needed the system's libmagic (user, 2026-12-18). Timed jobs: cron-job.org calls the cron route
+(user, 2026-12-18).
 
 **Decided (user, 2026-12-12): A, AWS Mumbai (ap-south-1).** ECS Fargate for the API, the workers and the video
 worker (plus the video encoder in its own isolated task); RDS PostgreSQL 16, ElastiCache Redis, S3 + CloudFront,
@@ -245,6 +254,9 @@ The app talks only the S3 API through `aioboto3`; production is AWS S3 in Mumbai
 Credentials are placeholders in `.env.example` only.
 
 ## D-13. Error tracker
+
+**Changed (user, 2026-12-18): no Sentry, no SENTRY_DSN.** `sentry-sdk` and `app/clients/error_tracker.py` are removed;
+errors are only in the logs (FastAPI Cloud's log view). The text below is the earlier decision.
 
 **Decided (user, 2026-12-12): Sentry on staging and prod**, with the official `sentry-sdk` (3.1) and its FastAPI
 and arq integrations, off when `SENTRY_DSN` is unset (dev, test); staging and prod refuse to start without it.

@@ -18,7 +18,6 @@ from app.api.v1 import MAX_JSON_BODY_BYTES, api_router, workouts
 from app.clients.ai import ai_client
 from app.clients.app_store import app_store_client
 from app.clients.email import QueuedEmailClient
-from app.clients.error_tracker import init_error_tracker
 from app.clients.play_billing import play_billing_client
 from app.clients.storage import s3_storage
 from app.core.config import Settings, get_settings
@@ -46,7 +45,6 @@ CHECK_TIMEOUT_S = 2
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
-    init_error_tracker(settings)
     # The head can't change while the process runs, so read it once.
     migrations_head = ScriptDirectory(str(MIGRATIONS_DIR)).get_current_head()
     admin_demo = read_seed_json(settings.seed_data_dir, "admin_demo.json")
@@ -76,6 +74,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             # The stores' servers (DECISIONS D-4); None where a store isn't set up.
             app.state.play_billing = await resources.enter_async_context(play_billing_client(settings))
             app.state.app_store = await resources.enter_async_context(app_store_client(settings))
+            if settings.jobs_mode == "inline":
+                # Imported only here: importing app.worker.main sets up a worker process (its error tracker).
+                from app.worker.inline import jobs_in_process
+
+                await resources.enter_async_context(jobs_in_process(settings))
             structlog.get_logger().info("app_started", env=settings.env)
             yield
         await app.state.redis.aclose()

@@ -79,8 +79,8 @@ jobs:
       - uses: astral-sh/setup-uv@v7 # TODO(pin): full commit SHA of the v7 release
         with:
           version: "0.13.5" # the uv that wrote uv.lock; Dependabot doesn't move it
-      # ffmpeg for the video tests, libmagic for the upload pipeline.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libmagic1
+      # ffmpeg for the video tests.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
       - run: uv sync --frozen
       - run: make lint
       - run: make type

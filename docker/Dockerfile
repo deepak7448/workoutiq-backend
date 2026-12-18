@@ -28,9 +28,7 @@ FROM scratch AS rds-ca
 ADD --chmod=644 https://truststore.pki.rds.amazonaws.com/ap-south-1/ap-south-1-bundle.pem /rds-ca.pem
 
 FROM python:3.12-slim AS runtime
-# libmagic for python-magic (the upload pipeline sniffs file types from their bytes).
-RUN apt-get update && apt-get install -y --no-install-recommends libmagic1 && rm -rf /var/lib/apt/lists/* \
- && useradd --system --uid 10001 --no-create-home app
+RUN useradd --system --uid 10001 --no-create-home app
 COPY --from=rds-ca /rds-ca.pem /etc/ssl/rds-ca.pem
 ENV PGSSLROOTCERT=/etc/ssl/rds-ca.pem
 WORKDIR /srv

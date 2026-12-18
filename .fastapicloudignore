@@ -1,0 +1,10 @@
+# Not uploaded by `fastapi deploy` (on top of .gitignore): only the app, its settings files and seed_data/ go.
+tests/
+docs/
+infra/
+loadtest/
+docker/
+build/
+.minio-data/
+minio.pid
+.github/

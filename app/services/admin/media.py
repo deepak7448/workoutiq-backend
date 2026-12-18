@@ -104,9 +104,10 @@ def media_row(row: Exercise) -> io.MediaRow:
 class AdminMediaService:
     """Builds on the shared upload steps (UploadsService)."""
 
-    def __init__(self, uploads: UploadsService) -> None:
+    def __init__(self, uploads: UploadsService, videos_on: bool) -> None:
         self.uploads = uploads
         self.session = uploads.session
+        self.videos_on = videos_on  # Settings.video_uploads_on
 
     async def rows(self, params: CatalogueParams) -> CataloguePage[io.MediaRow]:
         rows = await media.media_rows(self.session, params)
@@ -124,6 +125,8 @@ class AdminMediaService:
         self, caller: Caller, key: str, kind: io.MediaKind, body: io.MediaUploadRequest
     ) -> Upload:
         """The type must suit the slot and the size the `uploads` setting; the worker checks the bytes."""
+        if kind == "video" and not self.videos_on:
+            raise AppError(ErrorCode.VIDEO_UPLOADS_OFF)
         if await media.exercise_id(self.session, key) is None:
             raise AppError(ErrorCode.NOT_FOUND)
         if (body.content_type in get_args(ImageType)) != (kind == "image"):

@@ -6,6 +6,7 @@
   backlog of other jobs;
 - `uv run arq app.worker.main.VideoWorkerSettings`: video checks on their own queue, one at a time, so an
   encode never holds up the other jobs.
+With JOBS_MODE=inline the API runs these same workers in its own process instead (app/worker/inline.py).
 """
 
 import logging
@@ -28,10 +29,9 @@ from app.clients.email import (
     Template,
     email_client,
 )
-from app.clients.error_tracker import init_error_tracker
 from app.clients.play_billing import play_billing_client
 from app.clients.storage import s3_storage
-from app.core.config import get_settings
+from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.permissions import parse_matrix
 from app.core.seed_files import read_seed_json
@@ -78,21 +78,28 @@ async def send_email(ctx: dict[str, Any], to: str, template: Template, params: d
     log.info("email_sent", template=template)
 
 
-def start_logging() -> None:
-    configure_logging(get_settings().log_level)
+def settings_of(ctx: dict[str, Any]) -> Settings:
+    """The API passes its own settings when it runs the workers itself (JOBS_MODE=inline, inline.py)."""
+    settings: Settings = ctx.get("settings") or get_settings()
+    return settings
+
+
+def start_logging(settings: Settings) -> None:
+    configure_logging(settings.log_level)
     # arq logs every job's arguments at INFO, and send_email's are an address and a code.
     logging.getLogger("arq").setLevel(logging.WARNING)
 
 
 async def email_startup(ctx: dict[str, Any]) -> None:
     """The email worker needs no database: only the email client."""
-    start_logging()
-    ctx["email"] = email_client(get_settings())
+    settings = settings_of(ctx)
+    start_logging(settings)
+    ctx["email"] = email_client(settings)
 
 
 async def startup(ctx: dict[str, Any]) -> None:
-    settings = get_settings()
-    start_logging()
+    settings = settings_of(ctx)
+    start_logging(settings)
     ctx["engine"] = create_engine(settings.database_url)
     ctx["sessionmaker"] = async_sessionmaker(ctx["engine"], expire_on_commit=False)
     # The record rules come from seed_data/progress.json, like the seed.
@@ -113,7 +120,7 @@ async def startup(ctx: dict[str, Any]) -> None:
 async def video_startup(ctx: dict[str, Any]) -> None:
     await startup(ctx)
     ctx["upload_time_limit_s"] = VIDEO_JOB_TIMEOUT_S - CHECK_MARGIN_S
-    url = get_settings().video_encoder_url
+    url = settings_of(ctx).video_encoder_url
     if url:
         # Staging and prod: ffmpeg runs in the encoder's container (no network, no secrets).
         encoder = httpx.AsyncClient(base_url=url, timeout=VIDEO_JOB_TIMEOUT_S)
@@ -146,8 +153,6 @@ CHECK_MARGIN_S = 20
 # again after the restart (the upload is still pending).
 VIDEO_STOP_GRACE_S = 120
 REDIS_SETTINGS = RedisSettings.from_dsn(get_settings().redis_url)
-# Before arq builds its Worker: Sentry's arq integration wraps the job functions then.
-init_error_tracker(get_settings())
 
 
 class WorkerSettings:

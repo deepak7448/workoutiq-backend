@@ -48,6 +48,9 @@ PUBLIC = {
     # token; tests/integration/test_subscriptions.py checks that a forged one gets 401.
     "/api/v1/webhooks/google-play",
     "/api/v1/webhooks/app-store",
+    # Our scheduler's key instead of a token, and absent (404) unless JOBS_MODE=inline with a CRON_SECRET;
+    # tests/integration/test_inline_jobs.py checks both.
+    "/api/v1/internal/cron/{job}",
 }
 
 

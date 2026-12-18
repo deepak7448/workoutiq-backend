@@ -2,7 +2,7 @@
 in the worker, after the presigned PUT and `complete`, before anything of it is visible:
 
 1. size from a HEAD request, before downloading;
-2. the real MIME type sniffed from the bytes by libmagic, on an allow-list. Only the bytes decide: there is
+2. the real MIME type sniffed from the bytes (puremagic), on an allow-list. Only the bytes decide: there is
    no file name anywhere, and the declared Content-Type only signs the presigned PUT;
 3. no hidden content: nothing after the image's real end (an appended zip, script or executable), and no
    script, executable or test-virus marker in the places text can hide (metadata and text chunks);
@@ -24,7 +24,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
-import magic
+import puremagic
 import structlog
 from PIL import Image, ImageOps
 
@@ -36,8 +36,19 @@ log = structlog.get_logger()
 # Allowed sniffed MIME types, and the one Pillow decoder each may use. HEIC/HEIF isn't here: Pillow needs
 # the pillow-heif plugin for it, and the phone converts iPhone photos to JPEG before uploading.
 IMAGE_FORMATS = {"image/jpeg": "JPEG", "image/png": "PNG", "image/webp": "WEBP"}
-# libmagic decides from the start of a file.
+# The type is decided from the start of a file.
 SNIFF_BYTES = 64 * 1024
+
+
+def sniff_type(data: bytes) -> str | None:
+    """The MIME type the bytes look like, or None when unknown or empty (then refused). Pure Python, so it
+    runs where system libraries such as libmagic can't be installed (FastAPI Cloud)."""
+    try:
+        return puremagic.from_string(data[:SNIFF_BYTES], mime=True) or None
+    except (puremagic.PureError, ValueError):
+        return None
+
+
 # A decompression-bomb limit: 40 MP covers phone cameras. Checked before any pixel is decoded (Pillow itself
 # only warns up to twice its limit).
 MAX_PIXELS = 40_000_000
@@ -263,7 +274,7 @@ def decode(data: bytes, max_side: int, min_side: int) -> Any:
     """Steps 2 to 4, and the shorter side at least `min_side`. Raises FileRefused. A JPEG is decoded at the
     smallest scale still at least `max_side` (libjpeg's draft mode), which saves most of the memory of a big
     photo."""
-    image_format = IMAGE_FORMATS.get(magic.from_buffer(data[:SNIFF_BYTES], mime=True))
+    image_format = IMAGE_FORMATS.get(sniff_type(data) or "")
     if image_format is None:
         raise FileRefused(ErrorCode.FILE_TYPE_NOT_ALLOWED)  # SVG, HTML, PDF, archives, scripts, ...
     trailing = trailing_bytes(data, image_format)

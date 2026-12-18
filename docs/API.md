@@ -109,6 +109,7 @@ table and the enum differ.
 | 503 | `coach_disabled` | the coach is switched off (`coach_enabled` false) or the server has no AI key | — (the coach screen shows "unavailable") |
 | 503 | `coach_quota_reached` | the coach's monthly budget (`coach.monthly_budget_inr`, everyone together, UTC month) is used up; until the next month | — (the same) |
 | 503 | `store_unavailable` | a purchase or store notification can't be checked: the store's server failed or can't be reached, or that store isn't set up on this server (`Retry-After` when the store failed) | — (try again later; a store resends its notifications) |
+| 503 | `video_uploads_off` | admin only: a video upload started on a server that checks no videos (jobs run inside the API, `JOBS_MODE=inline`, and no `VIDEO_ENCODER_URL`; ARCHITECTURE §10.2) | — (admin) |
 | 503 | `upload_failed` | **never a response status**: an `Upload`'s `reason` when the worker couldn't check the file after 3 tries (storage or database down) | — (upload the photo again) |
 
 `message_key` is always `errors.<code>`. One `code_invalid` for every code failure, so the answer tells a
@@ -835,6 +836,13 @@ the rows still exist but nothing can read them: every token is refused and sign-
 | GET | `/v1/meta/catalog` | P | §6 |
 | GET | `/healthz`, `/readyz` | P | ok / per-dependency ok; `/readyz` is 503 only when the database or Redis fails (`migrations: fail` alone stays 200: old tasks serve a newer schema during a deploy) |
 
+**Internal** (`internal.py`; not for the apps): our outside scheduler starts the timed jobs when the jobs run inside
+the API (`JOBS_MODE=inline`, ARCHITECTURE §10.2).
+
+| Method | Path | Auth | Response |
+|---|---|---|---|
+| POST | `/v1/internal/cron/{job}` | header `X-Cron-Secret` = `CRON_SECRET` (constant-time) | `job` = `reconcile_subscriptions` (hourly at :17) or `purge_expired` (nightly 21:41 UTC) → 202 `{job, queued}`; `queued: false` while that job is already queued or running (nothing new starts). 401 `unauthenticated` without the right secret; 404 `not_found` for any other job, and for every call unless `JOBS_MODE=inline` and `CRON_SECRET` is set |
+
 ---
 
 ## 18. User reports (app side)
@@ -883,7 +891,7 @@ and return `total`. 409 `conflict` carries `details` for locked deletes and over
 | `mapping.save` | PUT `/v1/admin/mapping/{exercise_id}` `{primary: [], secondary: []}` | `mapping.edit` |
 | `mapping.exercisesFor` | GET `/v1/admin/muscles/{muscle_id}/exercises` | `mapping.view` |
 | `media.list` / `get` | GET `/v1/admin/media` (page of `MediaRow`, live exercises by name), GET `/v1/admin/media/{exercise_id}` → `MediaRow` | `media.view` |
-| `media.upload` | POST `/v1/admin/media/{exercise_id}/{kind}/uploads` `{content_type, size}` → 201 `Upload` (image: JPEG/PNG/WebP, video: MP4/WebM; 422 `content_type` when it doesn't suit `kind`, `size` over `uploads.image_max_mb` / `video_max_mb`); PUT the file; POST `/v1/admin/media/uploads/{upload_id}/complete` → 202; poll GET `/v1/admin/media/uploads/{upload_id}`: `ready` with `result` `{exercise_id, kind, version}`, or `rejected` with `reason` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `image_too_small`, `video_too_long`, `upload_failed`, `forbidden` when the uploader is no longer active staff with `media.create`, `not_found` when the exercise was deleted; a video with a codec off the list, or without a duration (a WebM recorded live), is `file_type_not_allowed` / `file_unreadable`; a video with a subtitle track or cover art is `file_unreadable`, since ffprobe won't open a decoder off the list); a refused file marks an empty slot `failed` | `media.create` |
+| `media.upload` | POST `/v1/admin/media/{exercise_id}/{kind}/uploads` `{content_type, size}` → 201 `Upload` (image: JPEG/PNG/WebP, video: MP4/WebM; 422 `content_type` when it doesn't suit `kind`, `size` over `uploads.image_max_mb` / `video_max_mb`); PUT the file; POST `/v1/admin/media/uploads/{upload_id}/complete` → 202; poll GET `/v1/admin/media/uploads/{upload_id}`: `ready` with `result` `{exercise_id, kind, version}`, or `rejected` with `reason` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `image_too_small`, `video_too_long`, `upload_failed`, `forbidden` when the uploader is no longer active staff with `media.create`, `not_found` when the exercise was deleted; a video with a codec off the list, or without a duration (a WebM recorded live), is `file_type_not_allowed` / `file_unreadable`; a video with a subtitle track or cover art is `file_unreadable`, since ffprobe won't open a decoder off the list); a refused file marks an empty slot `failed`; 503 `video_uploads_off` for a video where this server checks none (ARCHITECTURE §10.2) | `media.create` |
 | `media.remove` | DELETE `/v1/admin/media/{exercise_id}/{kind}` → `MediaRow` (slot back to pending, history kept) | `media.delete` |
 | `programs.list` | GET `/v1/admin/programs` | `programs.view` |
 | `programs.get` | GET `/v1/admin/programs/{program_id}` | `programs.view` |

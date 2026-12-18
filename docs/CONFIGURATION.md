@@ -119,7 +119,7 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `VERIFY_PER_EMAIL_PER_DAY` | `app/services/auth.py` | code | security: code-check rate limit |
 | `BODY_FORMAT` | `app/services/catalogue.py` | code | protocol: part of the catalogue ETags, raised when an answer gains or loses a field |
 | `CACHE_TTL_S` | `app/services/catalogue.py` | code | infrastructure: response cache lifetime |
-| `SNIFF_BYTES` | `app/services/file_checks.py` | code | upload pipeline: how much libmagic reads |
+| `SNIFF_BYTES` | `app/services/file_checks.py` | code | upload pipeline: how much the type sniffer reads |
 | `MAX_PIXELS` | `app/services/file_checks.py` | code | security: decompression-bomb limit |
 | `HISTORY_MESSAGES` | `app/services/coach/service.py` | code (ask) | earlier model messages sent with a follow-up (6 = 3 questions and answers); it bounds each answer's input tokens, i.e. the cost |
 | `MAX_CONTENT_CHARS` | `app/services/coach/service.py` | code | DB CHECK on `coach_messages.content` |
@@ -219,6 +219,8 @@ distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks)
 | `UPLOAD_MAX_TRIES`, `RETRY_STEP_S` | `app/worker/jobs/uploads.py` | infrastructure (upload check retries, then `upload_failed`) |
 | `UPLOAD_JOB_TIMEOUT_S`, `CHECK_MARGIN_S` | `app/worker/main.py` | infrastructure: the default worker's arq job timeout (300 s, arq's default spelled out); an upload check stops itself 20 s before its worker's job timeout and rejects the upload (`upload_failed`) |
 | `VIDEO_JOB_TIMEOUT_S` | `app/worker/main.py` | infrastructure: the video worker's arq job timeout (probe 30 s + encode 300 s + 60 s for storage = 390 s); the video worker runs one job at a time (`max_jobs = 1`) |
+| `STOP_GRACE_S`, `RESTART_DELAY_S` | `app/worker/inline.py` | infrastructure (`JOBS_MODE=inline`): running jobs get 20 s to finish when the API stops (arq queues the rest again); a worker loop ended by a Redis error starts again after 5 s |
+| `JOBS_MODE`, `CRON_SECRET` | env (`app/core/config.py`) | deployment: where jobs run (ARCHITECTURE §10.2) and the outside scheduler's key; not product settings |
 | JWT lifetimes (`ACCESS_TOKEN_TTL_S`, `REFRESH_TOKEN_TTL_DAYS`) | env (`app/core/config.py`) | security, per deploy |
 | `ALLOWED_HOSTS` (JSON list; dev/test default `localhost`, `127.0.0.1`, `testserver`) | env (`app/core/config.py`) | security, per deploy: the API domain (infra/ sets it); staging and prod refuse `*` and local names |
 | `HEALTH_PATHS` | `app/middleware/trusted_host.py` | protocol: `/healthz`, `/readyz` skip the Host check (the ALB's health check sends the task's IP) |

@@ -18,7 +18,6 @@ def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
     monkeypatch.setenv("JWT_KEYS", REAL_LOOKING_KEYS)
     monkeypatch.setenv("OTP_PEPPER", REAL_LOOKING_SECRET)
     monkeypatch.setenv("LOG_HASH_SALT", REAL_LOOKING_SECRET)
-    monkeypatch.setenv("SENTRY_DSN", "https://fake-test-key@o0.ingest.sentry.io/0")
     monkeypatch.setenv("VIDEO_ENCODER_URL", "http://encoder.workoutiq.internal:8080")
     monkeypatch.setenv("ADMIN_ORIGIN", "https://admin.example.com")
     monkeypatch.setenv("ALLOWED_HOSTS", '["api.example.com"]')
@@ -406,7 +405,7 @@ PLACEHOLDER_SECRETS = {
     "AI_API_KEY": "change-me",
     "PLAY_SERVICE_ACCOUNT_JSON": '{"private_key": "change-me"}',
     "APPSTORE_PRIVATE_KEY": "change-me",
-    "SENTRY_DSN": "https://change-me@o0.ingest.sentry.io/0",
+    "CRON_SECRET": "change-me-to-a-random-secret-of-32-bytes",
     "DATABASE_URL": "postgresql+asyncpg://app:change-me@db.example.com:5432/workoutiq",
     "REDIS_URL": "rediss://default:change-me@redis.example.com:6379/0",
     "CACHE_REDIS_URL": "rediss://default:change-me@cache.example.com:6379/0",
@@ -446,20 +445,39 @@ def test_a_placeholder_secret_is_refused_online(env: pytest.MonkeyPatch, stage: 
     assert "change-me" not in str(error.value).lower()
 
 
-@pytest.mark.parametrize("missing", ["SENTRY_DSN", "VIDEO_ENCODER_URL"])
-def test_prod_needs_error_reports_and_the_video_encoder(env: pytest.MonkeyPatch, missing: str) -> None:
+def test_prod_needs_the_video_encoder(env: pytest.MonkeyPatch) -> None:
     smtp(env).setenv("ENV", "prod")
-    env.delenv(missing)
+    env.delenv("VIDEO_ENCODER_URL")
 
-    with pytest.raises(ValidationError, match=missing):
+    with pytest.raises(ValidationError, match="VIDEO_ENCODER_URL"):
         load()
 
 
-def test_dev_needs_neither(env: pytest.MonkeyPatch) -> None:
-    env.delenv("SENTRY_DSN")
+def test_inline_jobs_in_prod_need_a_real_cron_secret_but_no_encoder(env: pytest.MonkeyPatch) -> None:
+    """Without the secret the nightly purge never runs; without an encoder videos are refused instead."""
+    smtp(env).setenv("ENV", "prod")
+    env.setenv("JOBS_MODE", "inline")
     env.delenv("VIDEO_ENCODER_URL")
 
-    assert (load().sentry_dsn, load().video_encoder_url) == (None, None)
+    with pytest.raises(ValidationError, match="CRON_SECRET"):
+        load()
+    env.setenv("CRON_SECRET", "change-me-to-a-random-secret-of-32-bytes")
+    with pytest.raises(ValidationError, match="CRON_SECRET"):
+        load()
+    env.setenv("CRON_SECRET", REAL_LOOKING_SECRET)
+    assert load().video_uploads_on is False
+
+
+def test_jobs_run_in_worker_processes_by_default(env: pytest.MonkeyPatch) -> None:
+    env.delenv("VIDEO_ENCODER_URL")
+
+    assert (load().jobs_mode, load().cron_secret, load().video_uploads_on) == ("worker", None, True)
+
+
+def test_dev_needs_no_video_encoder(env: pytest.MonkeyPatch) -> None:
+    env.delenv("VIDEO_ENCODER_URL")
+
+    assert load().video_encoder_url is None
 
 
 def test_trusting_every_proxy_is_refused_online(env: pytest.MonkeyPatch) -> None:

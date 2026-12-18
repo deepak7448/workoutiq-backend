@@ -28,13 +28,12 @@ dependencies = [
   "aiosmtplib>=5.1.3",
   "jinja2>=3.1.6",
   "regex>=2024.11.6",          # \p{L} etc. in the shared client_name_pattern (stdlib re has no \p)
-  "python-magic>=0.4.27",
   "langchain-groq>=1.2.1",     # the coach's model, Groq (DECISIONS D-2)
   "sse-starlette>=3.7.1",      # the coach's streamed answers (text/event-stream)
   "langsmith>=0.16.12",        # already in via langchain-core; imported to switch tracing off
   "app-store-server-library>=3.1.2",  # Apple's: signed transactions + notifications, App Store Server API
   "google-auth>=2.63.4",             # Google's: service-account token for the Android Publisher API
-  "sentry-sdk>=3.1.0",
+  "puremagic>=2.3",
 ]
 
 [dependency-groups]
@@ -90,3 +89,7 @@ addopts = "-ra --strict-markers"
 [tool.coverage.run]
 # SQLAlchemy's async layer runs DB code in greenlets; without this, lines after a query look uncovered.
 concurrency = ["greenlet", "thread"]
+
+[tool.fastapi]
+# FastAPI Cloud (`fastapi deploy`) starts this app object.
+entrypoint = "app.cloud:app"

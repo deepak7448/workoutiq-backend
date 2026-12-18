@@ -1,0 +1,4700 @@
+{
+  "version": "0.7",
+  "estimate": true,
+  "source_note": "Per-100 g values from USDA FoodData Central (SR Legacy 2018 and FNDDS) and the Norwegian Food Composition Table, copied as published and rounded to 1 decimal. IFCT 2017 (ICMR-NIN) is the preferred Indian source; it was not available to check, so Indian staples use the nearest USDA item and say so in note or flag. Household portions: katori = 150 ml and glass = 250 ml, converted to grams with the USDA cup weight for that food; piece and slice weights are USDA portion weights.",
+  "spec_line": "Values are estimates. Nutrition varies by preparation and portion.",
+  "diet_filter": {
+    "vegetarian": "foods tagged veg",
+    "vegan": "foods tagged vegan",
+    "non_vegetarian": "all foods",
+    "egg_note": "Eggs are tagged non_veg and egg. There is no Eggetarian option in onboarding yet, so vegetarians do not see eggs. Open question."
+  },
+  "display_rounding": {
+    "note": "One rule for every displayed nutrition number (food detail, per-100 g table, log entries, meal and day totals), so the same amount always shows the same value. Round half up, after summing unrounded values.",
+    "kcal": {
+      "step": 5
+    },
+    "macros_g": [
+      {
+        "min": 10,
+        "step": 1
+      },
+      {
+        "min": 0,
+        "step": 0.5
+      }
+    ],
+    "examples": {
+      "4.3 g": "4.5 g",
+      "4.2 g": "4 g",
+      "26.2 g": "26 g",
+      "131 kcal": "130 kcal",
+      "133 kcal": "135 kcal"
+    }
+  },
+  "portion_steps": {
+    "note": "Stepper limits for the food detail sheet.",
+    "grams": {
+      "step": 10,
+      "min": 10,
+      "max": 1000
+    },
+    "units": {
+      "step": 0.5,
+      "min": 0.5,
+      "max": 20,
+      "applies_to": "every portion except g"
+    }
+  },
+  "approx_note": "Portions with approx: true are converted or estimated (katori, glass, tablespoon, cube). The UI shows them with a ≈ sign. Their basis says how.",
+  "household_units": {
+    "katori_ml": 150,
+    "glass_ml": 250,
+    "tsp_ml": 5,
+    "tbsp_ml": 15,
+    "cup_ml_used_for_conversion": 236.6
+  },
+  "meals": [
+    "breakfast",
+    "lunch",
+    "snack",
+    "dinner"
+  ],
+  "foods": [
+    {
+      "id": "paneer",
+      "display_name": "Paneer",
+      "hindi_name": "paneer",
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "dairy",
+      "state": "raw (as sold)",
+      "per_100g": {
+        "kcal": 325,
+        "protein_g": 26.0,
+        "carbs_g": 0.0,
+        "fat_g": 24.5
+      },
+      "portions": [
+        {
+          "id": "cube",
+          "label": "Cube (2.5 cm)",
+          "grams": 16,
+          "approx": true,
+          "basis": "2.5 cm cube = 15.6 ml x 1.04 g/ml (USDA FNDDS 2705740 'Cheese, paneer': 1 cup = 246 g)",
+          "flag": "Density from FNDDS cup weight; real cubes vary with size and moisture."
+        },
+        {
+          "id": "katori",
+          "label": "Katori, cubed (150 ml)",
+          "grams": 155,
+          "approx": true,
+          "basis": "USDA FNDDS 2705740 'Cheese, paneer' 246 g per cup, scaled to 150 ml",
+          "flag": "FNDDS does not say whether its cup is cubed or crumbled. Cubes leave gaps, so a katori of cubes may weigh less."
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "Norwegian Food Composition Table (Matvaretabellen), food 01.301 \"Cheese, paneer\"; fat and protein from McCance and Widdowson's Composition of Foods Integrated Dataset (PHE/FDN 2021)",
+      "note": "Values vary a lot by brand and milk. Indian packaged paneer labels often show less protein (about 18 to 20 g per 100 g).",
+      "flag": "No IFCT 2017 value checked first-hand. USDA FNDDS 2705740 lists 22 g carbs per 100 g, which looks wrong for paneer, so it was not used. Verify against IFCT 2017 before launch."
+    },
+    {
+      "id": "egg_boiled",
+      "display_name": "Egg, whole (boiled)",
+      "hindi_name": "anda",
+      "diet_tags": [
+        "non_veg",
+        "egg"
+      ],
+      "category": "egg",
+      "state": "cooked, hard-boiled",
+      "per_100g": {
+        "kcal": 155,
+        "protein_g": 12.6,
+        "carbs_g": 1.1,
+        "fat_g": 10.6
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Egg (large)",
+          "grams": 50,
+          "approx": false,
+          "basis": "USDA: 1 large = 50 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173424: \"Egg, whole, cooked, hard-boiled\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "egg_white",
+      "display_name": "Egg white",
+      "hindi_name": "anda safedi",
+      "diet_tags": [
+        "non_veg",
+        "egg"
+      ],
+      "category": "egg",
+      "state": "raw weight",
+      "per_100g": {
+        "kcal": 52,
+        "protein_g": 10.9,
+        "carbs_g": 0.7,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "White of 1 large egg",
+          "grams": 33,
+          "approx": false,
+          "basis": "USDA: 1 large = 33 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172183: \"Egg, white, raw, fresh\"",
+      "note": "Raw values. Cooking without oil changes them very little.",
+      "flag": null
+    },
+    {
+      "id": "chicken_breast",
+      "display_name": "Chicken breast (roasted, no skin)",
+      "hindi_name": null,
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "meat",
+      "state": "cooked, roasted",
+      "per_100g": {
+        "kcal": 165,
+        "protein_g": 31.0,
+        "carbs_g": 0.0,
+        "fat_g": 3.6
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 90,
+          "approx": true,
+          "basis": "USDA chopped-cup weight 140 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 171477: \"Chicken, broilers or fryers, breast, meat only, cooked, roasted\"",
+      "note": "Plain cooked meat. Curry gravy and oil add more.",
+      "flag": null
+    },
+    {
+      "id": "fish_tilapia",
+      "display_name": "Fish, tilapia (cooked)",
+      "hindi_name": "machhli",
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "fish",
+      "state": "cooked, dry heat",
+      "per_100g": {
+        "kcal": 128,
+        "protein_g": 26.2,
+        "carbs_g": 0.0,
+        "fat_g": 2.7
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Fillet",
+          "grams": 87,
+          "approx": false,
+          "basis": "USDA: 1 fillet = 87 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 175177: \"Fish, tilapia, cooked, dry heat\"",
+      "note": null,
+      "flag": "Rohu, katla and Indian mackerel are not in USDA. Tilapia stands in for a lean freshwater fish. Add IFCT 2017 fish values later."
+    },
+    {
+      "id": "dal_cooked",
+      "display_name": "Dal (cooked, with tadka)",
+      "hindi_name": "dal",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "cooked dish",
+      "per_100g": {
+        "kcal": 145,
+        "protein_g": 8.6,
+        "carbs_g": 19.2,
+        "fat_g": 4.3
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 125,
+          "approx": true,
+          "basis": "Assumed same as boiled lentils: 198 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS (Survey), FDC 2707427: \"Dal\"",
+      "note": "A typical home-style recipe. Oil or ghee in the tadka changes the fat most.",
+      "flag": "FNDDS recipe; the fat used may be ghee (not vegan). Tagged vegan on the assumption of an oil tadka. Confirm."
+    },
+    {
+      "id": "masoor_dal_boiled",
+      "display_name": "Masoor dal (boiled, plain)",
+      "hindi_name": "masoor dal",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "cooked, boiled, no salt",
+      "per_100g": {
+        "kcal": 116,
+        "protein_g": 9.0,
+        "carbs_g": 20.1,
+        "fat_g": 0.4
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 125,
+          "approx": true,
+          "basis": "USDA cup weight 198 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172421: \"Lentils, mature seeds, cooked, boiled, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "toor_dal_boiled",
+      "display_name": "Toor dal (boiled, plain)",
+      "hindi_name": "arhar dal",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "cooked, boiled, no salt",
+      "per_100g": {
+        "kcal": 121,
+        "protein_g": 6.8,
+        "carbs_g": 23.3,
+        "fat_g": 0.4
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 105,
+          "approx": true,
+          "basis": "USDA cup weight 168 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172437: \"Pigeon peas (red gram), mature seeds, cooked, boiled, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "moong_dal_boiled",
+      "display_name": "Moong (boiled, plain)",
+      "hindi_name": "moong",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "cooked, boiled, no salt",
+      "per_100g": {
+        "kcal": 105,
+        "protein_g": 7.0,
+        "carbs_g": 19.2,
+        "fat_g": 0.4
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 130,
+          "approx": true,
+          "basis": "USDA cup weight 202 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 174257: \"Mung beans, mature seeds, cooked, boiled, without salt\"",
+      "note": "Whole mung beans. Split moong dal is similar per 100 g cooked.",
+      "flag": null
+    },
+    {
+      "id": "rajma_boiled",
+      "display_name": "Rajma (boiled)",
+      "hindi_name": "rajma",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "cooked, boiled, no salt",
+      "per_100g": {
+        "kcal": 127,
+        "protein_g": 8.7,
+        "carbs_g": 22.8,
+        "fat_g": 0.5
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 110,
+          "approx": true,
+          "basis": "USDA cup weight 177 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173740: \"Beans, kidney, all types, mature seeds, cooked, boiled, without salt\"",
+      "note": "Plain boiled beans. Rajma curry adds oil and gravy; log the oil separately.",
+      "flag": null
+    },
+    {
+      "id": "chole_boiled",
+      "display_name": "Chole (boiled chickpeas)",
+      "hindi_name": "kabuli chana",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "cooked, boiled, no salt",
+      "per_100g": {
+        "kcal": 164,
+        "protein_g": 8.9,
+        "carbs_g": 27.4,
+        "fat_g": 2.6
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 105,
+          "approx": true,
+          "basis": "USDA cup weight 164 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173757: \"Chickpeas (garbanzo beans, bengal gram), mature seeds, cooked, boiled, without salt\"",
+      "note": "Plain boiled chickpeas. Chole curry adds oil and gravy; log the oil separately.",
+      "flag": null
+    },
+    {
+      "id": "soya_chunks",
+      "display_name": "Soya chunks (dry)",
+      "hindi_name": "soya bari",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "dry, before soaking",
+      "per_100g": {
+        "kcal": 366,
+        "protein_g": 51.1,
+        "carbs_g": 32.9,
+        "fat_g": 3.3
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori, dry (150 ml)",
+          "grams": 45,
+          "approx": true,
+          "basis": "USDA FNDDS 2707451 coarse-grain cup weight 68 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS (Survey), FDC 2707451: \"Textured vegetable protein, dry\"",
+      "note": "Weigh dry. Soaking adds water, not nutrients.",
+      "flag": "No sourced weight for a katori of soaked or cooked chunks; only the dry katori is given."
+    },
+    {
+      "id": "tofu_firm",
+      "display_name": "Tofu, firm",
+      "hindi_name": "tofu",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "raw (as sold)",
+      "per_100g": {
+        "kcal": 78,
+        "protein_g": 9.0,
+        "carbs_g": 2.9,
+        "fat_g": 4.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 160,
+          "approx": true,
+          "basis": "USDA cup weight 252 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172448: \"Tofu, firm, prepared with calcium sulfate and magnesium chloride (nigari)\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "moong_sprouts",
+      "display_name": "Moong sprouts",
+      "hindi_name": "ankurit moong",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 30,
+        "protein_g": 3.0,
+        "carbs_g": 5.9,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 65,
+          "approx": true,
+          "basis": "USDA cup weight 104 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169957: \"Mung beans, mature seeds, sprouted, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "milk_toned",
+      "display_name": "Milk, toned (about 3% fat)",
+      "hindi_name": "doodh",
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "dairy",
+      "state": "liquid",
+      "per_100g": {
+        "kcal": 61,
+        "protein_g": 3.2,
+        "carbs_g": 4.8,
+        "fat_g": 3.3
+      },
+      "portions": [
+        {
+          "id": "glass",
+          "label": "Glass (250 ml)",
+          "grams": 258,
+          "approx": true,
+          "basis": "USDA cup weight 244 g per cup, scaled to 250 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172217: \"Milk, whole, 3.25% milkfat, without added vitamin A and vitamin D\"",
+      "note": "US whole milk (3.25% fat) is close to Indian toned milk (3%). Indian full-cream milk (about 6% fat) has more fat and calories.",
+      "flag": null
+    },
+    {
+      "id": "milk_double_toned",
+      "display_name": "Milk, double toned (about 1.5–2% fat)",
+      "hindi_name": "doodh",
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "dairy",
+      "state": "liquid",
+      "per_100g": {
+        "kcal": 50,
+        "protein_g": 3.3,
+        "carbs_g": 4.8,
+        "fat_g": 2.0
+      },
+      "portions": [
+        {
+          "id": "glass",
+          "label": "Glass (250 ml)",
+          "grams": 258,
+          "approx": true,
+          "basis": "USDA cup weight 244 g per cup, scaled to 250 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172205: \"Milk, reduced fat, fluid, 2% milkfat, without added vitamin A and vitamin D\"",
+      "note": "US 2% milk stands in for double toned milk (1.5% fat), so fat is slightly high.",
+      "flag": null
+    },
+    {
+      "id": "curd",
+      "display_name": "Curd (plain, whole milk)",
+      "hindi_name": "dahi",
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "dairy",
+      "state": "as eaten",
+      "per_100g": {
+        "kcal": 61,
+        "protein_g": 3.5,
+        "carbs_g": 4.7,
+        "fat_g": 3.3
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 155,
+          "approx": true,
+          "basis": "USDA cup weight 245 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 171284: \"Yogurt, plain, whole milk\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "soy_milk",
+      "display_name": "Soy milk (unsweetened)",
+      "hindi_name": null,
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "dairy_alternative",
+      "state": "liquid",
+      "per_100g": {
+        "kcal": 54,
+        "protein_g": 3.3,
+        "carbs_g": 6.3,
+        "fat_g": 1.8
+      },
+      "portions": [
+        {
+          "id": "glass",
+          "label": "Glass (250 ml)",
+          "grams": 257,
+          "approx": true,
+          "basis": "USDA cup weight 243 g per cup, scaled to 250 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172446: \"Soymilk, original and vanilla, unfortified\"",
+      "note": null,
+      "flag": "USDA item is 'original and vanilla', which can include some sugar. Check against a plain unsweetened product."
+    },
+    {
+      "id": "rice_white",
+      "display_name": "Rice, white (cooked)",
+      "hindi_name": "chawal",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "cooked",
+      "per_100g": {
+        "kcal": 130,
+        "protein_g": 2.7,
+        "carbs_g": 28.2,
+        "fat_g": 0.3
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 100,
+          "approx": true,
+          "basis": "USDA cup weight 158 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 168878: \"Rice, white, long-grain, regular, enriched, cooked\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "roti",
+      "display_name": "Roti (whole wheat)",
+      "hindi_name": "roti / chapati",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "cooked",
+      "per_100g": {
+        "kcal": 299,
+        "protein_g": 7.9,
+        "carbs_g": 46.1,
+        "fat_g": 9.2
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Roti (medium)",
+          "grams": 43,
+          "approx": false,
+          "basis": "USDA: 1 piece = 43 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 174075: \"Bread, chapati or roti, whole wheat, commercially prepared, frozen\"",
+      "note": "Commercial roti with fat in the dough. A home phulka without ghee has less fat.",
+      "flag": null
+    },
+    {
+      "id": "bread_whole_wheat",
+      "display_name": "Bread, whole wheat",
+      "hindi_name": "brown bread",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "as sold",
+      "per_100g": {
+        "kcal": 252,
+        "protein_g": 12.5,
+        "carbs_g": 42.7,
+        "fat_g": 3.5
+      },
+      "portions": [
+        {
+          "id": "slice",
+          "label": "Slice",
+          "grams": 32,
+          "approx": false,
+          "basis": "USDA: 1 slice = 32 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172688: \"Bread, whole-wheat, commercially prepared\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "oats_dry",
+      "display_name": "Oats (dry)",
+      "hindi_name": "oats",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "dry",
+      "per_100g": {
+        "kcal": 379,
+        "protein_g": 13.2,
+        "carbs_g": 67.7,
+        "fat_g": 6.5
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 5,
+          "approx": true,
+          "basis": "USDA cup 81 g / 16"
+        },
+        {
+          "id": "katori",
+          "label": "Katori, dry (150 ml)",
+          "grams": 50,
+          "approx": true,
+          "basis": "USDA cup weight 81 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173904: \"Cereals, oats, regular and quick, not fortified, dry\"",
+      "note": "Weigh dry. Milk or fruit added when cooking is logged separately.",
+      "flag": null
+    },
+    {
+      "id": "oats_cooked",
+      "display_name": "Oats, cooked in water",
+      "hindi_name": "oats",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "cooked in water, no salt",
+      "per_100g": {
+        "kcal": 71,
+        "protein_g": 2.5,
+        "carbs_g": 12.0,
+        "fat_g": 1.5
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 150,
+          "approx": true,
+          "basis": "USDA cup weight 234 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173905: \"Cereals, oats, regular and quick, unenriched, cooked with water (includes boiling and microwaving), without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "banana",
+      "display_name": "Banana",
+      "hindi_name": "kela",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 89,
+        "protein_g": 1.1,
+        "carbs_g": 22.8,
+        "fat_g": 0.3
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Banana (medium)",
+          "grams": 118,
+          "approx": false,
+          "basis": "USDA: medium, 7 to 7-7/8 in = 118 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173944: \"Bananas, raw\"",
+      "note": "Indian bananas vary in size; small ones are about 80 to 100 g.",
+      "flag": null
+    },
+    {
+      "id": "apple",
+      "display_name": "Apple",
+      "hindi_name": "seb",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw, with skin",
+      "per_100g": {
+        "kcal": 52,
+        "protein_g": 0.3,
+        "carbs_g": 13.8,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Apple (medium)",
+          "grams": 182,
+          "approx": false,
+          "basis": "USDA: medium, 3 in = 182 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 171688: \"Apples, raw, with skin\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "papaya",
+      "display_name": "Papaya",
+      "hindi_name": "papita",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 43,
+        "protein_g": 0.5,
+        "carbs_g": 10.8,
+        "fat_g": 0.3
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 90,
+          "approx": true,
+          "basis": "USDA 1-inch-pieces cup weight 145 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169926: \"Papayas, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "guava",
+      "display_name": "Guava",
+      "hindi_name": "amrood",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 68,
+        "protein_g": 2.6,
+        "carbs_g": 14.3,
+        "fat_g": 1.0
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Guava (whole fruit)",
+          "grams": 55,
+          "approx": false,
+          "basis": "USDA: 1 fruit without refuse = 55 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173044: \"Guavas, common, raw\"",
+      "note": "USDA's guava is small. Indian guavas are often 100 to 150 g.",
+      "flag": null
+    },
+    {
+      "id": "mango",
+      "display_name": "Mango",
+      "hindi_name": "aam",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 60,
+        "protein_g": 0.8,
+        "carbs_g": 15.0,
+        "fat_g": 0.4
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 105,
+          "approx": true,
+          "basis": "USDA pieces cup weight 165 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169910: \"Mangos, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "mixed_veg",
+      "display_name": "Mixed vegetables (boiled)",
+      "hindi_name": "mili-juli sabzi",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "cooked, boiled, no salt",
+      "per_100g": {
+        "kcal": 65,
+        "protein_g": 2.9,
+        "carbs_g": 13.1,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 115,
+          "approx": true,
+          "basis": "USDA cup weight 182 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170472: \"Vegetables, mixed, frozen, cooked, boiled, drained, without salt\"",
+      "note": "Boiled, no oil. A home sabzi cooked in oil has more fat; log the oil separately.",
+      "flag": "USDA mix (corn, peas, carrots, beans) is higher in carbs than a typical Indian sabzi."
+    },
+    {
+      "id": "spinach_cooked",
+      "display_name": "Spinach (cooked)",
+      "hindi_name": "palak",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "cooked, boiled, no salt",
+      "per_100g": {
+        "kcal": 23,
+        "protein_g": 3.0,
+        "carbs_g": 3.8,
+        "fat_g": 0.3
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 115,
+          "approx": true,
+          "basis": "USDA cup weight 180 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 168463: \"Spinach, cooked, boiled, drained, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "potato_boiled",
+      "display_name": "Potato (boiled)",
+      "hindi_name": "aloo",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "boiled, peeled, no salt",
+      "per_100g": {
+        "kcal": 86,
+        "protein_g": 1.7,
+        "carbs_g": 20.0,
+        "fat_g": 0.1
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 100,
+          "approx": true,
+          "basis": "USDA cup weight 156 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "piece",
+          "label": "Potato (medium)",
+          "grams": 167,
+          "approx": false,
+          "basis": "USDA: medium = 167 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170440: \"Potatoes, boiled, cooked without skin, flesh, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "cauliflower_cooked",
+      "display_name": "Cauliflower (cooked)",
+      "hindi_name": "gobhi",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "cooked, boiled, no salt",
+      "per_100g": {
+        "kcal": 23,
+        "protein_g": 1.8,
+        "carbs_g": 4.1,
+        "fat_g": 0.5
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 80,
+          "approx": true,
+          "basis": "USDA cup weight 124 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170397: \"Cauliflower, cooked, boiled, drained, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "okra_cooked",
+      "display_name": "Okra (cooked)",
+      "hindi_name": "bhindi",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "cooked, boiled, no salt",
+      "per_100g": {
+        "kcal": 22,
+        "protein_g": 1.9,
+        "carbs_g": 4.5,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 100,
+          "approx": true,
+          "basis": "USDA cup weight 160 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169261: \"Okra, cooked, boiled, drained, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "tomato",
+      "display_name": "Tomato",
+      "hindi_name": "tamatar",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 18,
+        "protein_g": 0.9,
+        "carbs_g": 3.9,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Tomato (medium)",
+          "grams": 123,
+          "approx": false,
+          "basis": "USDA: medium whole = 123 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170457: \"Tomatoes, red, ripe, raw, year round average\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "almonds",
+      "display_name": "Almonds",
+      "hindi_name": "badam",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 579,
+        "protein_g": 21.2,
+        "carbs_g": 21.6,
+        "fat_g": 49.9
+      },
+      "portions": [
+        {
+          "id": "ten",
+          "label": "10 almonds",
+          "grams": 12,
+          "approx": false,
+          "basis": "USDA: 1 almond = 1.2 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170567: \"Nuts, almonds\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "peanuts_roasted",
+      "display_name": "Peanuts (dry roasted)",
+      "hindi_name": "moongfali",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "dry roasted, no salt",
+      "per_100g": {
+        "kcal": 587,
+        "protein_g": 24.4,
+        "carbs_g": 21.3,
+        "fat_g": 49.7
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 9,
+          "approx": true,
+          "basis": "USDA cup 146 g / 16"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173806: \"Peanuts, all types, dry-roasted, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "cashews",
+      "display_name": "Cashews",
+      "hindi_name": "kaju",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 553,
+        "protein_g": 18.2,
+        "carbs_g": 30.2,
+        "fat_g": 43.9
+      },
+      "portions": [
+        {
+          "id": "ten",
+          "label": "10 cashews",
+          "grams": 15,
+          "approx": true,
+          "basis": "USDA FNDDS 2707493 'Cashews, NFS': 1 nut = 1.5 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170162: \"Nuts, cashew nuts, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "peanut_butter",
+      "display_name": "Peanut butter (unsweetened)",
+      "hindi_name": null,
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "smooth, no salt",
+      "per_100g": {
+        "kcal": 598,
+        "protein_g": 22.2,
+        "carbs_g": 22.3,
+        "fat_g": 51.4
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 16,
+          "approx": false,
+          "basis": "USDA: 2 tbsp = 32 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172470: \"Peanut butter, smooth style, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "ghee",
+      "display_name": "Ghee",
+      "hindi_name": "ghee",
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "fat",
+      "state": "as sold",
+      "per_100g": {
+        "kcal": 876,
+        "protein_g": 0.3,
+        "carbs_g": 0.0,
+        "fat_g": 99.5
+      },
+      "portions": [
+        {
+          "id": "tsp",
+          "label": "Teaspoon",
+          "grams": 4,
+          "approx": true,
+          "basis": "USDA tbsp 12.8 g / 3"
+        },
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 13,
+          "approx": false,
+          "basis": "USDA: 1 tbsp = 12.8 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173412: \"Butter oil, anhydrous\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "mustard_oil",
+      "display_name": "Mustard oil",
+      "hindi_name": "sarson ka tel",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fat",
+      "state": "as sold",
+      "per_100g": {
+        "kcal": 884,
+        "protein_g": 0.0,
+        "carbs_g": 0.0,
+        "fat_g": 100.0
+      },
+      "portions": [
+        {
+          "id": "tsp",
+          "label": "Teaspoon",
+          "grams": 5,
+          "approx": false,
+          "basis": "USDA: 1 tsp = 4.5 g"
+        },
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 14,
+          "approx": false,
+          "basis": "USDA: 1 tbsp = 14 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172337: \"Oil, mustard\"",
+      "note": "Other cooking oils have the same calories per gram.",
+      "flag": null
+    },
+    {
+      "id": "chicken_thigh",
+      "display_name": "Chicken thigh (roasted, no skin)",
+      "hindi_name": null,
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "meat",
+      "state": "cooked, roasted",
+      "per_100g": {
+        "kcal": 179,
+        "protein_g": 24.8,
+        "carbs_g": 0.0,
+        "fat_g": 8.2
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Thigh (no skin)",
+          "grams": 116,
+          "approx": false,
+          "basis": "USDA: 1 thigh without skin = 116 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172388: \"Chicken, broilers or fryers, thigh, meat only, cooked, roasted\"",
+      "note": "Plain cooked meat. Curry gravy and oil add more.",
+      "flag": null
+    },
+    {
+      "id": "chicken_curry",
+      "display_name": "Chicken curry",
+      "hindi_name": "murgh curry",
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "meat",
+      "state": "cooked, with gravy",
+      "per_100g": {
+        "kcal": 107,
+        "protein_g": 6.5,
+        "carbs_g": 6.5,
+        "fat_g": 6.5
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 152,
+          "approx": true,
+          "basis": "USDA cup weight 240 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS 2021-2023, FDC 2706437: \"Chicken curry\"",
+      "note": "Includes gravy and oil. Home recipes vary a lot.",
+      "flag": "A US survey recipe, not an Indian home recipe. Check against IFCT 2017 or a dietitian."
+    },
+    {
+      "id": "mutton_goat",
+      "display_name": "Mutton (goat, roasted)",
+      "hindi_name": "bakra gosht",
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "meat",
+      "state": "cooked, roasted",
+      "per_100g": {
+        "kcal": 143,
+        "protein_g": 27.1,
+        "carbs_g": 0.0,
+        "fat_g": 3.0
+      },
+      "portions": [
+        {
+          "id": "serving",
+          "label": "Serving",
+          "grams": 85,
+          "approx": false,
+          "basis": "USDA: 3 oz = 85 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 175304: \"Game meat, goat, cooked, roasted\"",
+      "note": "Plain cooked meat, no bone. Curry gravy and oil add more.",
+      "flag": null
+    },
+    {
+      "id": "egg_omelette",
+      "display_name": "Egg omelette (made with oil)",
+      "hindi_name": "anda omelette",
+      "diet_tags": [
+        "non_veg",
+        "egg"
+      ],
+      "category": "egg",
+      "state": "cooked, with oil",
+      "per_100g": {
+        "kcal": 192,
+        "protein_g": 11.6,
+        "carbs_g": 0.9,
+        "fat_g": 15.8
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Omelette (1 egg)",
+          "grams": 55,
+          "approx": false,
+          "basis": "USDA: 1 egg = 55 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS 2021-2023, FDC 2707200: \"Egg omelet or scrambled egg, made with oil\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "fish_curry",
+      "display_name": "Fish curry",
+      "hindi_name": "machhli curry",
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "fish",
+      "state": "cooked, with gravy",
+      "per_100g": {
+        "kcal": 93,
+        "protein_g": 4.9,
+        "carbs_g": 6.7,
+        "fat_g": 5.4
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 152,
+          "approx": true,
+          "basis": "USDA cup weight 240 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS 2021-2023, FDC 2706460: \"Fish curry\"",
+      "note": "Includes gravy and oil. Home recipes vary a lot.",
+      "flag": "A US survey recipe, not an Indian home recipe. Check against IFCT 2017 or a dietitian."
+    },
+    {
+      "id": "fish_carp",
+      "display_name": "Carp, like rohu or katla (cooked)",
+      "hindi_name": "rohu machhli",
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "fish",
+      "state": "cooked, dry heat",
+      "per_100g": {
+        "kcal": 162,
+        "protein_g": 22.9,
+        "carbs_g": 0.0,
+        "fat_g": 7.2
+      },
+      "portions": [
+        {
+          "id": "serving",
+          "label": "Serving",
+          "grams": 85,
+          "approx": false,
+          "basis": "USDA: 3 oz = 85 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 174185: \"Fish, carp, cooked, dry heat\"",
+      "note": null,
+      "flag": "Common carp stands in for rohu and katla, which are not in USDA. Replace with IFCT 2017 values later."
+    },
+    {
+      "id": "fish_mackerel",
+      "display_name": "Mackerel (cooked)",
+      "hindi_name": "bangda",
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "fish",
+      "state": "cooked, dry heat",
+      "per_100g": {
+        "kcal": 201,
+        "protein_g": 25.7,
+        "carbs_g": 0.0,
+        "fat_g": 10.1
+      },
+      "portions": [
+        {
+          "id": "serving",
+          "label": "Serving",
+          "grams": 85,
+          "approx": false,
+          "basis": "USDA: 3 oz = 85 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 171994: \"Fish, mackerel, Pacific and jack, mixed species, cooked, dry heat\"",
+      "note": null,
+      "flag": "Pacific and jack mackerel stand in for Indian mackerel, which is not in USDA."
+    },
+    {
+      "id": "fish_salmon",
+      "display_name": "Salmon (cooked)",
+      "hindi_name": null,
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "fish",
+      "state": "cooked, dry heat",
+      "per_100g": {
+        "kcal": 206,
+        "protein_g": 22.1,
+        "carbs_g": 0.0,
+        "fat_g": 12.4
+      },
+      "portions": [
+        {
+          "id": "serving",
+          "label": "Serving",
+          "grams": 85,
+          "approx": false,
+          "basis": "USDA: 3 oz = 85 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 175168: \"Fish, salmon, Atlantic, farmed, cooked, dry heat\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "tuna_canned",
+      "display_name": "Tuna (canned in water, drained)",
+      "hindi_name": null,
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "fish",
+      "state": "canned, drained",
+      "per_100g": {
+        "kcal": 116,
+        "protein_g": 25.5,
+        "carbs_g": 0.0,
+        "fat_g": 0.8
+      },
+      "portions": [
+        {
+          "id": "serving",
+          "label": "Serving",
+          "grams": 85,
+          "approx": false,
+          "basis": "USDA: 3 oz = 85 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 171986: \"Fish, tuna, light, canned in water, without salt, drained solids\"",
+      "note": "Without added salt. Tuna in oil has more kcal.",
+      "flag": null
+    },
+    {
+      "id": "prawns",
+      "display_name": "Prawns (cooked)",
+      "hindi_name": "jhinga",
+      "diet_tags": [
+        "non_veg"
+      ],
+      "category": "fish",
+      "state": "cooked",
+      "per_100g": {
+        "kcal": 99,
+        "protein_g": 24.0,
+        "carbs_g": 0.2,
+        "fat_g": 0.3
+      },
+      "portions": [
+        {
+          "id": "serving",
+          "label": "Serving",
+          "grams": 85,
+          "approx": false,
+          "basis": "USDA: 3 oz = 85 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 175180: \"Crustaceans, shrimp, cooked\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "greek_yogurt",
+      "display_name": "Greek yogurt (plain, low fat)",
+      "hindi_name": null,
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "dairy",
+      "state": "as eaten",
+      "per_100g": {
+        "kcal": 73,
+        "protein_g": 10.0,
+        "carbs_g": 3.9,
+        "fat_g": 1.9
+      },
+      "portions": [
+        {
+          "id": "tub",
+          "label": "Small tub",
+          "grams": 200,
+          "approx": false,
+          "basis": "USDA: 1 container (7 oz) = 200 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170903: \"Yogurt, Greek, plain, lowfat\"",
+      "note": "Hung curd made at home is similar, but its values differ.",
+      "flag": null
+    },
+    {
+      "id": "cottage_cheese",
+      "display_name": "Cottage cheese (low fat)",
+      "hindi_name": null,
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "dairy",
+      "state": "as eaten",
+      "per_100g": {
+        "kcal": 82,
+        "protein_g": 11.0,
+        "carbs_g": 4.3,
+        "fat_g": 2.3
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 143,
+          "approx": true,
+          "basis": "USDA cup weight 226 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS 2021-2023, FDC 2705756: \"Cheese, cottage, low fat\"",
+      "note": "Softer and lower in fat than paneer.",
+      "flag": null
+    },
+    {
+      "id": "milk_skimmed",
+      "display_name": "Milk, skimmed",
+      "hindi_name": null,
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "dairy",
+      "state": "as sold",
+      "per_100g": {
+        "kcal": 34,
+        "protein_g": 3.4,
+        "carbs_g": 5.0,
+        "fat_g": 0.1
+      },
+      "portions": [
+        {
+          "id": "glass",
+          "label": "Glass (250 ml)",
+          "grams": 259,
+          "approx": true,
+          "basis": "USDA cup weight 245 g per cup, scaled to 250 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 171269: \"Milk, nonfat, fluid, with added vitamin A and vitamin D (fat free or skim)\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "buttermilk",
+      "display_name": "Buttermilk (plain)",
+      "hindi_name": "chaas",
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "dairy",
+      "state": "as drunk",
+      "per_100g": {
+        "kcal": 40,
+        "protein_g": 3.3,
+        "carbs_g": 4.8,
+        "fat_g": 1.1
+      },
+      "portions": [
+        {
+          "id": "glass",
+          "label": "Glass (250 ml)",
+          "grams": 259,
+          "approx": true,
+          "basis": "USDA cup weight 245 g per cup, scaled to 250 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170874: \"Milk, buttermilk, fluid, cultured, lowfat\"",
+      "note": "Homemade chaas is curd thinned with water, so it has less of everything.",
+      "flag": "US cultured buttermilk stands in for chaas. Replace with IFCT 2017 or recipe values later."
+    },
+    {
+      "id": "whey_protein",
+      "display_name": "Whey protein powder",
+      "hindi_name": null,
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "dairy",
+      "state": "dry powder",
+      "per_100g": {
+        "kcal": 352,
+        "protein_g": 78.1,
+        "carbs_g": 6.3,
+        "fat_g": 1.6
+      },
+      "portions": [
+        {
+          "id": "scoop",
+          "label": "Scoop",
+          "grams": 32,
+          "approx": true,
+          "basis": "USDA: 1/3 cup = 32 g. Scoop size varies by brand"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173180: \"Beverages, Protein powder whey based\"",
+      "note": "Brands differ. Check the label on your pack.",
+      "flag": null
+    },
+    {
+      "id": "urad_dal_boiled",
+      "display_name": "Urad dal (boiled)",
+      "hindi_name": "urad dal",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "boiled, no salt or oil",
+      "per_100g": {
+        "kcal": 105,
+        "protein_g": 7.5,
+        "carbs_g": 18.3,
+        "fat_g": 0.6
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 114,
+          "approx": true,
+          "basis": "USDA cup weight 180 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 172427: \"Mungo beans, mature seeds, cooked, boiled, without salt\"",
+      "note": "Plain boiled. Tadka adds oil or ghee.",
+      "flag": null
+    },
+    {
+      "id": "lobia_boiled",
+      "display_name": "Lobia, black-eyed beans (boiled)",
+      "hindi_name": "lobia",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "boiled, no salt or oil",
+      "per_100g": {
+        "kcal": 116,
+        "protein_g": 7.7,
+        "carbs_g": 20.8,
+        "fat_g": 0.5
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 108,
+          "approx": true,
+          "basis": "USDA cup weight 171 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 173759: \"Cowpeas, common (blackeyes, crowder, southern), mature seeds, cooked, boiled, without salt\"",
+      "note": "Plain boiled. Curry gravy and oil add more.",
+      "flag": null
+    },
+    {
+      "id": "soybeans_boiled",
+      "display_name": "Soybeans (boiled)",
+      "hindi_name": "soyabean",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "boiled, no salt or oil",
+      "per_100g": {
+        "kcal": 172,
+        "protein_g": 18.2,
+        "carbs_g": 8.4,
+        "fat_g": 9.0
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 109,
+          "approx": true,
+          "basis": "USDA cup weight 172 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 174271: \"Soybeans, mature cooked, boiled, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "green_peas_boiled",
+      "display_name": "Green peas (boiled)",
+      "hindi_name": "matar",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "boiled, no salt or oil",
+      "per_100g": {
+        "kcal": 84,
+        "protein_g": 5.4,
+        "carbs_g": 15.6,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 101,
+          "approx": true,
+          "basis": "USDA cup weight 160 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170420: \"Peas, green, cooked, boiled, drained, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "besan",
+      "display_name": "Besan (chickpea flour)",
+      "hindi_name": "besan",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "dry flour",
+      "per_100g": {
+        "kcal": 387,
+        "protein_g": 22.4,
+        "carbs_g": 57.8,
+        "fat_g": 6.7
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 6,
+          "approx": true,
+          "basis": "USDA cup weight 92 g per cup, scaled to 15 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 174288: \"Chickpea flour (besan)\"",
+      "note": "Dry flour, for chilla and similar. Add the oil you cook with.",
+      "flag": null
+    },
+    {
+      "id": "sambar",
+      "display_name": "Sambar",
+      "hindi_name": "sambar",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "cooked",
+      "per_100g": {
+        "kcal": 86,
+        "protein_g": 4.3,
+        "carbs_g": 11.8,
+        "fat_g": 2.7
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 157,
+          "approx": true,
+          "basis": "USDA cup weight 248 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS 2021-2023, FDC 2707430: \"Sambar, vegetable stew\"",
+      "note": "Home recipes vary.",
+      "flag": "A US survey recipe. Check against IFCT 2017 or a dietitian."
+    },
+    {
+      "id": "palak_paneer",
+      "display_name": "Palak paneer",
+      "hindi_name": "palak paneer",
+      "diet_tags": [
+        "veg"
+      ],
+      "category": "vegetable",
+      "state": "cooked, with gravy",
+      "per_100g": {
+        "kcal": 101,
+        "protein_g": 5.4,
+        "carbs_g": 4.3,
+        "fat_g": 7.0
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 127,
+          "approx": true,
+          "basis": "USDA cup weight 200 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS 2021-2023, FDC 2709631: \"Palak Paneer\"",
+      "note": "Home and restaurant recipes vary a lot.",
+      "flag": "A US survey recipe. Check against IFCT 2017 or a dietitian."
+    },
+    {
+      "id": "chana_saag",
+      "display_name": "Chana saag",
+      "hindi_name": "chana saag",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "legume",
+      "state": "cooked, with gravy",
+      "per_100g": {
+        "kcal": 89,
+        "protein_g": 4.1,
+        "carbs_g": 8.8,
+        "fat_g": 4.3
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 155,
+          "approx": true,
+          "basis": "USDA cup weight 245 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS 2021-2023, FDC 2709632: \"Channa Saag\"",
+      "note": "Home recipes vary. Ghee or cream makes it not vegan.",
+      "flag": "A US survey recipe. Check against IFCT 2017 or a dietitian."
+    },
+    {
+      "id": "rice_brown",
+      "display_name": "Rice, brown (cooked)",
+      "hindi_name": "brown chawal",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "cooked, no salt or oil",
+      "per_100g": {
+        "kcal": 123,
+        "protein_g": 2.7,
+        "carbs_g": 25.6,
+        "fat_g": 1.0
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 128,
+          "approx": true,
+          "basis": "USDA cup weight 202 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169704: \"Rice, brown, long-grain, cooked (Includes foods for USDA's Food Distribution Program)\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "dalia_cooked",
+      "display_name": "Dalia, broken wheat (cooked)",
+      "hindi_name": "dalia",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "cooked in water",
+      "per_100g": {
+        "kcal": 83,
+        "protein_g": 3.1,
+        "carbs_g": 18.6,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 115,
+          "approx": true,
+          "basis": "USDA cup weight 182 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170287: \"Bulgur, cooked\"",
+      "note": "Cooked in water. Milk, ghee or sugar add more.",
+      "flag": "USDA bulgur stands in for dalia."
+    },
+    {
+      "id": "quinoa_cooked",
+      "display_name": "Quinoa (cooked)",
+      "hindi_name": null,
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "cooked, no salt or oil",
+      "per_100g": {
+        "kcal": 120,
+        "protein_g": 4.4,
+        "carbs_g": 21.3,
+        "fat_g": 1.9
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 117,
+          "approx": true,
+          "basis": "USDA cup weight 185 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 168917: \"Quinoa, cooked\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "millet_cooked",
+      "display_name": "Millet (cooked)",
+      "hindi_name": "bajra",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "cooked, no salt or oil",
+      "per_100g": {
+        "kcal": 119,
+        "protein_g": 3.5,
+        "carbs_g": 23.7,
+        "fat_g": 1.0
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 110,
+          "approx": true,
+          "basis": "USDA cup weight 174 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 168871: \"Millet, cooked\"",
+      "note": null,
+      "flag": "USDA does not say which millet this is. Bajra, ragi and foxtail millet need their own IFCT 2017 values."
+    },
+    {
+      "id": "jowar_flour",
+      "display_name": "Jowar flour (whole grain)",
+      "hindi_name": "jowar atta",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "dry flour",
+      "per_100g": {
+        "kcal": 359,
+        "protein_g": 8.4,
+        "carbs_g": 76.6,
+        "fat_g": 3.3
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 8,
+          "approx": true,
+          "basis": "USDA cup weight 121 g per cup, scaled to 15 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 168943: \"Sorghum flour, whole-grain\"",
+      "note": "Dry flour. Weigh it before making roti.",
+      "flag": null
+    },
+    {
+      "id": "rajgira_cooked",
+      "display_name": "Rajgira, amaranth (cooked)",
+      "hindi_name": "rajgira",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "cooked, no salt or oil",
+      "per_100g": {
+        "kcal": 102,
+        "protein_g": 3.8,
+        "carbs_g": 18.7,
+        "fat_g": 1.6
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 156,
+          "approx": true,
+          "basis": "USDA cup weight 246 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170683: \"Amaranth grain, cooked\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "idli",
+      "display_name": "Idli",
+      "hindi_name": "idli",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "steamed",
+      "per_100g": {
+        "kcal": 128,
+        "protein_g": 6.4,
+        "carbs_g": 25.0,
+        "fat_g": 0.4
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Idli",
+          "grams": 38,
+          "approx": false,
+          "basis": "USDA: 1 item = 38 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS 2021-2023, FDC 2708346: \"Idli\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "dosa_plain",
+      "display_name": "Dosa (plain)",
+      "hindi_name": "dosa",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "cooked",
+      "per_100g": {
+        "kcal": 210,
+        "protein_g": 5.7,
+        "carbs_g": 37.0,
+        "fat_g": 4.1
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Dosa (medium)",
+          "grams": 80,
+          "approx": false,
+          "basis": "USDA: 1 medium = 80 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS 2021-2023, FDC 2708347: \"Dosa, plain\"",
+      "note": "Restaurant dosas are larger and use more oil or ghee.",
+      "flag": null
+    },
+    {
+      "id": "corn_boiled",
+      "display_name": "Sweet corn (boiled)",
+      "hindi_name": "bhutta",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "grain",
+      "state": "boiled, no salt or butter",
+      "per_100g": {
+        "kcal": 96,
+        "protein_g": 3.4,
+        "carbs_g": 21.0,
+        "fat_g": 1.5
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Cob (medium)",
+          "grams": 103,
+          "approx": false,
+          "basis": "USDA: 1 medium ear = 103 g"
+        },
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 94,
+          "approx": true,
+          "basis": "USDA cut corn cup weight 149 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169999: \"Corn, sweet, yellow, cooked, boiled, drained, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "sweet_potato_boiled",
+      "display_name": "Sweet potato (boiled)",
+      "hindi_name": "shakarkandi",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "boiled, no skin",
+      "per_100g": {
+        "kcal": 76,
+        "protein_g": 1.4,
+        "carbs_g": 17.7,
+        "fat_g": 0.1
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Sweet potato (medium)",
+          "grams": 151,
+          "approx": false,
+          "basis": "USDA: 1 medium = 151 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 168484: \"Sweet potato, cooked, boiled, without skin\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "broccoli_boiled",
+      "display_name": "Broccoli (boiled)",
+      "hindi_name": "hari gobhi",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "boiled, drained",
+      "per_100g": {
+        "kcal": 35,
+        "protein_g": 2.4,
+        "carbs_g": 7.2,
+        "fat_g": 0.4
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 99,
+          "approx": true,
+          "basis": "USDA chopped-cup weight 156 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169967: \"Broccoli, cooked, boiled, drained, without salt\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "carrot",
+      "display_name": "Carrot",
+      "hindi_name": "gajar",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 41,
+        "protein_g": 0.9,
+        "carbs_g": 9.6,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Carrot (medium)",
+          "grams": 61,
+          "approx": false,
+          "basis": "USDA: 1 medium = 61 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170393: \"Carrots, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "cabbage_boiled",
+      "display_name": "Cabbage (boiled)",
+      "hindi_name": "patta gobhi",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "boiled, drained",
+      "per_100g": {
+        "kcal": 23,
+        "protein_g": 1.3,
+        "carbs_g": 5.5,
+        "fat_g": 0.1
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 95,
+          "approx": true,
+          "basis": "USDA shredded-cup weight 150 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169976: \"Cabbage, cooked, boiled, drained, without salt\"",
+      "note": "Plain. Oil for sabzi adds more.",
+      "flag": null
+    },
+    {
+      "id": "capsicum",
+      "display_name": "Capsicum, green",
+      "hindi_name": "shimla mirch",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 20,
+        "protein_g": 0.9,
+        "carbs_g": 4.6,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Capsicum (medium)",
+          "grams": 119,
+          "approx": false,
+          "basis": "USDA: 1 medium = 119 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170427: \"Peppers, sweet, green, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "french_beans_boiled",
+      "display_name": "French beans (boiled)",
+      "hindi_name": "beans",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "boiled, drained",
+      "per_100g": {
+        "kcal": 35,
+        "protein_g": 1.9,
+        "carbs_g": 7.9,
+        "fat_g": 0.3
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 79,
+          "approx": true,
+          "basis": "USDA cup weight 125 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169141: \"Beans, snap, green, cooked, boiled, drained, without salt\"",
+      "note": "Plain. Oil for sabzi adds more.",
+      "flag": null
+    },
+    {
+      "id": "cucumber",
+      "display_name": "Cucumber (with peel)",
+      "hindi_name": "kheera",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 15,
+        "protein_g": 0.7,
+        "carbs_g": 3.6,
+        "fat_g": 0.1
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 66,
+          "approx": true,
+          "basis": "USDA sliced-cup weight 104 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 168409: \"Cucumber, with peel, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "beetroot_boiled",
+      "display_name": "Beetroot (boiled)",
+      "hindi_name": "chukandar",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "boiled, drained",
+      "per_100g": {
+        "kcal": 44,
+        "protein_g": 1.7,
+        "carbs_g": 10.0,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Beetroot (small)",
+          "grams": 50,
+          "approx": false,
+          "basis": "USDA: 2 beets (2 in across) = 100 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169146: \"Beets, cooked, boiled, drained\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "mushrooms_cooked",
+      "display_name": "Mushrooms (cooked, no oil)",
+      "hindi_name": "khumb",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "cooked, no added fat",
+      "per_100g": {
+        "kcal": 39,
+        "protein_g": 3.6,
+        "carbs_g": 5.2,
+        "fat_g": 0.4
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 98,
+          "approx": true,
+          "basis": "USDA cup weight 155 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, FNDDS 2021-2023, FDC 2709937: \"Mushrooms, fresh, cooked, no added fat\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "lauki_boiled",
+      "display_name": "Lauki, bottle gourd (boiled)",
+      "hindi_name": "lauki",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "boiled, drained",
+      "per_100g": {
+        "kcal": 15,
+        "protein_g": 0.6,
+        "carbs_g": 3.7,
+        "fat_g": 0.0
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 93,
+          "approx": true,
+          "basis": "USDA cubed-cup weight 146 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169233: \"Gourd, white-flowered (calabash), cooked, boiled, drained, without salt\"",
+      "note": "Plain. Oil for sabzi adds more.",
+      "flag": null
+    },
+    {
+      "id": "karela_boiled",
+      "display_name": "Karela, bitter gourd (boiled)",
+      "hindi_name": "karela",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "boiled, drained",
+      "per_100g": {
+        "kcal": 19,
+        "protein_g": 0.8,
+        "carbs_g": 4.3,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 79,
+          "approx": true,
+          "basis": "USDA cup weight 124 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 168394: \"Balsam-pear (bitter gourd), pods, cooked, boiled, drained, without salt\"",
+      "note": "Plain. Oil for sabzi adds more.",
+      "flag": null
+    },
+    {
+      "id": "baingan_boiled",
+      "display_name": "Baingan, brinjal (boiled)",
+      "hindi_name": "baingan",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "boiled, drained",
+      "per_100g": {
+        "kcal": 35,
+        "protein_g": 0.8,
+        "carbs_g": 8.7,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 63,
+          "approx": true,
+          "basis": "USDA cubed-cup weight 99 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169229: \"Eggplant, cooked, boiled, drained, without salt\"",
+      "note": "Plain. Oil for sabzi adds more.",
+      "flag": null
+    },
+    {
+      "id": "sarson_saag_boiled",
+      "display_name": "Sarson greens (boiled)",
+      "hindi_name": "sarson ka saag",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "vegetable",
+      "state": "boiled, drained",
+      "per_100g": {
+        "kcal": 26,
+        "protein_g": 2.6,
+        "carbs_g": 4.5,
+        "fat_g": 0.5
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 89,
+          "approx": true,
+          "basis": "USDA chopped-cup weight 140 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169257: \"Mustard greens, cooked, boiled, drained, without salt\"",
+      "note": "Plain greens. Ghee or butter adds more.",
+      "flag": null
+    },
+    {
+      "id": "orange",
+      "display_name": "Orange",
+      "hindi_name": "santra",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 47,
+        "protein_g": 0.9,
+        "carbs_g": 11.8,
+        "fat_g": 0.1
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Orange (medium)",
+          "grams": 131,
+          "approx": false,
+          "basis": "USDA: 1 fruit = 131 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169097: \"Oranges, raw, all commercial varieties\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "watermelon",
+      "display_name": "Watermelon",
+      "hindi_name": "tarbooz",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 30,
+        "protein_g": 0.6,
+        "carbs_g": 7.6,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 96,
+          "approx": true,
+          "basis": "USDA diced-cup weight 152 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 167765: \"Watermelon, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "pomegranate",
+      "display_name": "Pomegranate seeds",
+      "hindi_name": "anar",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 83,
+        "protein_g": 1.7,
+        "carbs_g": 18.7,
+        "fat_g": 1.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 110,
+          "approx": true,
+          "basis": "USDA arils cup weight 174 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169134: \"Pomegranates, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "grapes",
+      "display_name": "Grapes",
+      "hindi_name": "angoor",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 69,
+        "protein_g": 0.7,
+        "carbs_g": 18.1,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 96,
+          "approx": true,
+          "basis": "USDA cup weight 151 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 174683: \"Grapes, red or green (European type, such as Thompson seedless), raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "pineapple",
+      "display_name": "Pineapple",
+      "hindi_name": "ananas",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 50,
+        "protein_g": 0.5,
+        "carbs_g": 13.1,
+        "fat_g": 0.1
+      },
+      "portions": [
+        {
+          "id": "katori",
+          "label": "Katori (150 ml)",
+          "grams": 105,
+          "approx": true,
+          "basis": "USDA chunks cup weight 165 g per cup, scaled to 150 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169124: \"Pineapple, raw, all varieties\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "kiwi",
+      "display_name": "Kiwi",
+      "hindi_name": "kiwi",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 61,
+        "protein_g": 1.1,
+        "carbs_g": 14.7,
+        "fat_g": 0.5
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Kiwi",
+          "grams": 69,
+          "approx": false,
+          "basis": "USDA: 1 fruit (2 in across) = 69 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 168153: \"Kiwifruit, green, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "pear",
+      "display_name": "Pear",
+      "hindi_name": "nashpati",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 57,
+        "protein_g": 0.4,
+        "carbs_g": 15.2,
+        "fat_g": 0.1
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Pear (medium)",
+          "grams": 178,
+          "approx": false,
+          "basis": "USDA: 1 medium = 178 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169118: \"Pears, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "dates",
+      "display_name": "Dates (dried)",
+      "hindi_name": "khajoor",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "dried, no stone",
+      "per_100g": {
+        "kcal": 282,
+        "protein_g": 2.5,
+        "carbs_g": 75.0,
+        "fat_g": 0.4
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Date",
+          "grams": 7,
+          "approx": true,
+          "basis": "USDA: 1 pitted date = 7.1 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 171726: \"Dates, deglet noor\"",
+      "note": "Large soft dates weigh more, up to about 24 g each.",
+      "flag": null
+    },
+    {
+      "id": "raisins",
+      "display_name": "Raisins",
+      "hindi_name": "kishmish",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "dried",
+      "per_100g": {
+        "kcal": 299,
+        "protein_g": 3.3,
+        "carbs_g": 79.3,
+        "fat_g": 0.3
+      },
+      "portions": [
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 168165: \"Raisins, dark, seedless (Includes foods for USDA's Food Distribution Program)\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "coconut_water",
+      "display_name": "Coconut water",
+      "hindi_name": "nariyal pani",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "fruit",
+      "state": "as drunk",
+      "per_100g": {
+        "kcal": 19,
+        "protein_g": 0.7,
+        "carbs_g": 3.7,
+        "fat_g": 0.2
+      },
+      "portions": [
+        {
+          "id": "glass",
+          "label": "Glass (250 ml)",
+          "grams": 254,
+          "approx": true,
+          "basis": "USDA cup weight 240 g per cup, scaled to 250 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170174: \"Nuts, coconut water (liquid from coconuts)\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "walnuts",
+      "display_name": "Walnuts",
+      "hindi_name": "akhrot",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 654,
+        "protein_g": 15.2,
+        "carbs_g": 13.7,
+        "fat_g": 65.2
+      },
+      "portions": [
+        {
+          "id": "piece",
+          "label": "Walnut half",
+          "grams": 2,
+          "approx": true,
+          "basis": "USDA: 14 halves = 28.35 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170187: \"Nuts, walnuts, english\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "pistachios",
+      "display_name": "Pistachios (no shell)",
+      "hindi_name": "pista",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "raw",
+      "per_100g": {
+        "kcal": 560,
+        "protein_g": 20.2,
+        "carbs_g": 27.2,
+        "fat_g": 45.3
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 8,
+          "approx": true,
+          "basis": "USDA cup weight 123 g per cup, scaled to 15 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170184: \"Nuts, pistachio nuts, raw\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "pumpkin_seeds",
+      "display_name": "Pumpkin seeds",
+      "hindi_name": "kaddu ke beej",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "dried, no shell",
+      "per_100g": {
+        "kcal": 559,
+        "protein_g": 30.2,
+        "carbs_g": 10.7,
+        "fat_g": 49.0
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 8,
+          "approx": true,
+          "basis": "USDA cup weight 129 g per cup, scaled to 15 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170556: \"Seeds, pumpkin and squash seed kernels, dried\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "sunflower_seeds",
+      "display_name": "Sunflower seeds",
+      "hindi_name": "surajmukhi ke beej",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "dried, no shell",
+      "per_100g": {
+        "kcal": 584,
+        "protein_g": 20.8,
+        "carbs_g": 20.0,
+        "fat_g": 51.5
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 9,
+          "approx": true,
+          "basis": "USDA cup weight 140 g per cup, scaled to 15 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170562: \"Seeds, sunflower seed kernels, dried\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "flaxseed",
+      "display_name": "Flaxseed (ground)",
+      "hindi_name": "alsi",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "ground",
+      "per_100g": {
+        "kcal": 534,
+        "protein_g": 18.3,
+        "carbs_g": 28.9,
+        "fat_g": 42.2
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 7,
+          "approx": false,
+          "basis": "USDA: 1 tbsp ground = 7 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 169414: \"Seeds, flaxseed\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "chia_seeds",
+      "display_name": "Chia seeds",
+      "hindi_name": null,
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "dried",
+      "per_100g": {
+        "kcal": 486,
+        "protein_g": 16.5,
+        "carbs_g": 42.1,
+        "fat_g": 30.7
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 11,
+          "approx": true,
+          "basis": "USDA cup weight 168 g per cup, scaled to 15 ml"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170554: \"Seeds, chia seeds, dried\"",
+      "note": null,
+      "flag": null
+    },
+    {
+      "id": "sesame_seeds",
+      "display_name": "Sesame seeds",
+      "hindi_name": "til",
+      "diet_tags": [
+        "veg",
+        "vegan"
+      ],
+      "category": "nuts",
+      "state": "whole, dried",
+      "per_100g": {
+        "kcal": 573,
+        "protein_g": 17.7,
+        "carbs_g": 23.4,
+        "fat_g": 49.7
+      },
+      "portions": [
+        {
+          "id": "tbsp",
+          "label": "Tablespoon",
+          "grams": 9,
+          "approx": false,
+          "basis": "USDA: 1 tbsp = 9 g"
+        },
+        {
+          "id": "g",
+          "label": "Grams",
+          "grams": 1,
+          "approx": false,
+          "basis": "1 g"
+        }
+      ],
+      "estimate": true,
+      "source": "USDA FoodData Central, SR Legacy (2018), FDC 170150: \"Seeds, sesame seeds, whole, dried\"",
+      "note": null,
+      "flag": null
+    }
+  ],
+  "meal_plans": {
+    "note": "Sample days, not prescriptions. Totals are computed from foods and portions (tools/check_foods.py), never typed. Cooking oil is listed as its own item.",
+    "plans": [
+      {
+        "id": "veg_day",
+        "diet_type": "vegetarian",
+        "modifiers": [],
+        "name": "Vegetarian day",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 50
+            },
+            {
+              "food_id": "milk_toned",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "dal_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mixed_veg",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 30
+            },
+            {
+              "food_id": "guava",
+              "portion_id": "piece",
+              "quantity": 2
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "paneer",
+              "portion_id": "g",
+              "quantity": 80
+            },
+            {
+              "food_id": "spinach_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "veg_high_protein_day",
+        "diet_type": "vegetarian",
+        "modifiers": [
+          "high_protein"
+        ],
+        "name": "Vegetarian day, high-protein",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 50
+            },
+            {
+              "food_id": "milk_toned",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "almonds",
+              "portion_id": "ten",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "dal_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "soya_chunks",
+              "portion_id": "g",
+              "quantity": 40
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "moong_sprouts",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "paneer",
+              "portion_id": "g",
+              "quantity": 120
+            },
+            {
+              "food_id": "spinach_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "veg_budget_day",
+        "diet_type": "vegetarian",
+        "modifiers": [
+          "budget_friendly"
+        ],
+        "name": "Vegetarian day, budget-friendly",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 50
+            },
+            {
+              "food_id": "milk_double_toned",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 1.5
+            },
+            {
+              "food_id": "chole_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 30
+            },
+            {
+              "food_id": "guava",
+              "portion_id": "piece",
+              "quantity": 2
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 3
+            },
+            {
+              "food_id": "toor_dal_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "potato_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "non_veg_day",
+        "diet_type": "non_vegetarian",
+        "modifiers": [],
+        "name": "Non-vegetarian day",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "egg_boiled",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "bread_whole_wheat",
+              "portion_id": "slice",
+              "quantity": 2
+            },
+            {
+              "food_id": "milk_toned",
+              "portion_id": "glass",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 1.5
+            },
+            {
+              "food_id": "chicken_breast",
+              "portion_id": "g",
+              "quantity": 100
+            },
+            {
+              "food_id": "dal_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mixed_veg",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 20
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "fish_tilapia",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "spinach_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "non_veg_high_protein_day",
+        "diet_type": "non_vegetarian",
+        "modifiers": [
+          "high_protein"
+        ],
+        "name": "Non-vegetarian day, high-protein",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "egg_boiled",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "egg_white",
+              "portion_id": "piece",
+              "quantity": 3
+            },
+            {
+              "food_id": "bread_whole_wheat",
+              "portion_id": "slice",
+              "quantity": 2
+            },
+            {
+              "food_id": "milk_toned",
+              "portion_id": "glass",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 1.5
+            },
+            {
+              "food_id": "chicken_breast",
+              "portion_id": "g",
+              "quantity": 150
+            },
+            {
+              "food_id": "dal_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mixed_veg",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "fish_tilapia",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "spinach_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "non_veg_budget_day",
+        "diet_type": "non_vegetarian",
+        "modifiers": [
+          "budget_friendly"
+        ],
+        "name": "Non-vegetarian day, budget-friendly",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "egg_boiled",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "milk_double_toned",
+              "portion_id": "glass",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 1.5
+            },
+            {
+              "food_id": "rajma_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 30
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "egg_boiled",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "potato_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "vegan_day",
+        "diet_type": "vegan",
+        "modifiers": [],
+        "name": "Vegan day",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 50
+            },
+            {
+              "food_id": "soy_milk",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "peanut_butter",
+              "portion_id": "tbsp",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 1.5
+            },
+            {
+              "food_id": "rajma_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mixed_veg",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 2
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 30
+            },
+            {
+              "food_id": "guava",
+              "portion_id": "piece",
+              "quantity": 2
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "tofu_firm",
+              "portion_id": "g",
+              "quantity": 100
+            },
+            {
+              "food_id": "spinach_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "vegan_high_protein_day",
+        "diet_type": "vegan",
+        "modifiers": [
+          "high_protein"
+        ],
+        "name": "Vegan day, high-protein",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 50
+            },
+            {
+              "food_id": "soy_milk",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "peanut_butter",
+              "portion_id": "tbsp",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "soya_chunks",
+              "portion_id": "g",
+              "quantity": 40
+            },
+            {
+              "food_id": "chole_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 2
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "moong_sprouts",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 20
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "tofu_firm",
+              "portion_id": "g",
+              "quantity": 150
+            },
+            {
+              "food_id": "masoor_dal_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "vegan_budget_day",
+        "diet_type": "vegan",
+        "modifiers": [
+          "budget_friendly"
+        ],
+        "name": "Vegan day, budget-friendly",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 50
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 20
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 1.5
+            },
+            {
+              "food_id": "chole_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "guava",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "moong_sprouts",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 3
+            },
+            {
+              "food_id": "soya_chunks",
+              "portion_id": "g",
+              "quantity": 30
+            },
+            {
+              "food_id": "masoor_dal_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "workout_timing": {
+    "note": "Foods the Add food screen shows under Before workout and After workout. Before: mostly carbs and low in fat (at least 65% of kcal from carbs, at most 4 g fat per 100 g); boiled beans and dals are left out because of their fibre. After: at least 6 g protein in the first portion, or 10 g per 100 g. A general guide, not medical advice; a dietitian should check it.",
+    "sources": [
+      "ACSM, ADA and DC joint position statement, Nutrition and athletic performance (2000): the meal before exercise is relatively high in carbohydrate and low in fat and fibre",
+      "ISSN position stand, nutrient timing (2017), doi 10.1186/s12970-017-0189-4: 20-40 g of protein per meal, including the meal after exercise"
+    ],
+    "before_workout": [
+      "banana",
+      "apple",
+      "papaya",
+      "mango",
+      "rice_white",
+      "bread_whole_wheat",
+      "oats_cooked",
+      "potato_boiled",
+      "idli",
+      "rice_brown",
+      "dalia_cooked",
+      "corn_boiled",
+      "sweet_potato_boiled",
+      "orange",
+      "watermelon",
+      "grapes",
+      "pineapple",
+      "dates",
+      "raisins"
+    ],
+    "after_workout": [
+      "paneer",
+      "egg_boiled",
+      "egg_white",
+      "chicken_breast",
+      "fish_tilapia",
+      "soya_chunks",
+      "tofu_firm",
+      "dal_cooked",
+      "masoor_dal_boiled",
+      "toor_dal_boiled",
+      "moong_dal_boiled",
+      "rajma_boiled",
+      "chole_boiled",
+      "milk_toned",
+      "milk_double_toned",
+      "soy_milk",
+      "chicken_thigh",
+      "chicken_curry",
+      "mutton_goat",
+      "egg_omelette",
+      "fish_curry",
+      "fish_carp",
+      "fish_mackerel",
+      "fish_salmon",
+      "tuna_canned",
+      "prawns",
+      "greek_yogurt",
+      "cottage_cheese",
+      "milk_skimmed",
+      "buttermilk",
+      "whey_protein",
+      "urad_dal_boiled",
+      "lobia_boiled",
+      "soybeans_boiled",
+      "palak_paneer"
+    ]
+  }
+}

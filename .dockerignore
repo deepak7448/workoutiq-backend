@@ -1,4 +1,4 @@
-# Only pyproject.toml, uv.lock, .python-version, alembic*, app/ and scripts/ go into the images.
+# Only pyproject.toml, uv.lock, .python-version, alembic*, app/, scripts/ and seed_data/ go into the images.
 .env
 .env.*
 .git

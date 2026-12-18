@@ -1,0 +1,82 @@
+[
+  {
+    "id": "full_body",
+    "name": "Full body",
+    "description": "Train every major muscle group in each session.",
+    "level": "all",
+    "days_per_week": 3,
+    "equipment_note": "Full gym. Barbell, dumbbells, cables and machines."
+  },
+  {
+    "id": "push_pull_legs",
+    "name": "Push pull legs",
+    "description": "Split sessions into pushing muscles, pulling muscles and legs.",
+    "level": "intermediate",
+    "days_per_week": 6,
+    "equipment_note": "Full gym. Also works as a 3-day week."
+  },
+  {
+    "id": "upper_body",
+    "name": "Upper body",
+    "description": "Sessions for the chest, back, shoulders and arms only.",
+    "level": "intermediate",
+    "days_per_week": 2,
+    "equipment_note": "Full gym. Pair with your own leg training."
+  },
+  {
+    "id": "lower_body",
+    "name": "Lower body",
+    "description": "Sessions for the thighs, glutes, calves and core only.",
+    "level": "intermediate",
+    "days_per_week": 2,
+    "equipment_note": "Full gym. Barbell, squat rack and leg machines."
+  },
+  {
+    "id": "bro_split",
+    "name": "Bro split",
+    "description": "Train one or two muscle groups per day across the week.",
+    "level": "intermediate",
+    "days_per_week": 5,
+    "equipment_note": "Full gym."
+  },
+  {
+    "id": "strength_training",
+    "name": "Strength training",
+    "description": "Build up heavy compound lifts with low reps and long rests.",
+    "level": "intermediate",
+    "days_per_week": 3,
+    "equipment_note": "Barbell, squat rack, bench and pull-up bar."
+  },
+  {
+    "id": "hypertrophy",
+    "name": "Hypertrophy",
+    "description": "Build muscle size with moderate reps and steady weekly volume.",
+    "level": "intermediate",
+    "days_per_week": 4,
+    "equipment_note": "Full gym."
+  },
+  {
+    "id": "fat_loss",
+    "name": "Fat loss",
+    "description": "Conditioning sessions with short rests and a higher training density.",
+    "level": "all",
+    "days_per_week": 3,
+    "equipment_note": "Dumbbells, cables and a few machines."
+  },
+  {
+    "id": "beginner",
+    "name": "Beginner",
+    "description": "Learn the basic movements with simple exercises three days a week.",
+    "level": "beginner",
+    "days_per_week": 3,
+    "equipment_note": "Dumbbells, cables and machines. No heavy barbell lifts."
+  },
+  {
+    "id": "home_workout",
+    "name": "Home workout",
+    "description": "Train at home with your bodyweight, with or without a pair of dumbbells.",
+    "level": "all",
+    "days_per_week": 3,
+    "equipment_note": "Bodyweight, plus dumbbells for some plans. No bench or pull-up bar needed."
+  }
+]

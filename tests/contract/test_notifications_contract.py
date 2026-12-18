@@ -27,6 +27,8 @@ URL = "/api/v1/notifications/preferences"
 SWITCH_AND_TIME = {"enabled", "reminder_time"}
 PHONE = Path(__file__).resolve().parents[3] / "workoutiq-mobile"
 PHONE_LIB = PHONE / "lib"
+# The phone's notification types: the server never reads them, so they are checked in the source.
+DESIGN_DATA = PHONE.parent / "fitzone-design" / "data"
 PHONE_RULES = json.loads((PHONE / "assets" / "data" / "app_rules.json").read_text())
 
 
@@ -67,7 +69,7 @@ async def put(api: Api, headers: dict[str, str], body: Any) -> Response:
 
 
 def test_one_switch_per_notification_type(settings: Settings) -> None:
-    types = {kind["id"] for kind in seed(settings, "notifications.json")["types"]}
+    types = {kind["id"] for kind in read_seed_json(DESIGN_DATA, "notifications.json")["types"]}
     rows = {row["id"] for row in seed(settings, "copy_profile.json")["notifications"]}
 
     assert set(NotificationPrefs.model_fields) - SWITCH_AND_TIME == types == rows
@@ -76,7 +78,7 @@ def test_one_switch_per_notification_type(settings: Settings) -> None:
 def test_the_only_time_setting_is_reminder_time(settings: Settings, new_user: NotificationPrefs) -> None:
     """A type with its own time reads it from the settings map (notification_plan.dart `time_setting`), so
     every such key must be in the document or it is lost on a new phone."""
-    types = seed(settings, "notifications.json")["types"]
+    types = read_seed_json(DESIGN_DATA, "notifications.json")["types"]
     time_settings = {kind["time_setting"] for kind in types if kind.get("time_setting")}
 
     assert time_settings == {"reminder_time"}

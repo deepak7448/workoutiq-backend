@@ -1,0 +1,12 @@
+[
+  { "id": "barbell", "display_name": "बारबेल" },
+  { "id": "dumbbells", "display_name": "डम्बल" },
+  { "id": "cable", "display_name": "केबल" },
+  { "id": "smith_machine", "display_name": "स्मिथ मशीन" },
+  { "id": "resistance_bands", "display_name": "रेज़िस्टेंस बैंड" },
+  { "id": "bodyweight", "display_name": "बॉडीवेट" },
+  { "id": "kettlebells", "display_name": "केटलबेल" },
+  { "id": "gym_machines", "display_name": "जिम मशीनें" },
+  { "id": "bench", "display_name": "बेंच" },
+  { "id": "pull_up_bar", "display_name": "पुल-अप बार" }
+]

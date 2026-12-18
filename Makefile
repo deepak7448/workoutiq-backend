@@ -1,4 +1,4 @@
-.PHONY: up down dev local worker minio bucket migrate seed revision lint fmt type test check messages email-previews openapi
+.PHONY: up down dev local worker minio bucket migrate seed seed-sync revision lint fmt type test check messages email-previews openapi
 
 # Postgres and Redis run natively on this machine for now (user decision 2026-12-10);
 # docker/docker-compose.yml is kept for later.
@@ -30,9 +30,13 @@ bucket:
 migrate:
 	uv run alembic upgrade head
 
-# Loads fitzone-design/data in place; safe to re-run. `make seed args=--check` only checks the files.
+# Loads seed_data/ (a copy of fitzone-design/data); safe to re-run. `make seed args=--check` only checks the files.
 seed:
 	uv run python -m app.seed $(args)
+
+# Copies fitzone-design/data into seed_data/ after a data change; `make seed-sync args=--check` only compares.
+seed-sync:
+	uv run python scripts/sync_seed.py $(args)
 
 revision:
 	uv run alembic revision --autogenerate -m "$(m)"

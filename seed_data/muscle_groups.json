@@ -1,0 +1,74 @@
+[
+  {
+    "id": "chest",
+    "display_name": "Chest",
+    "group_word": "chest",
+    "order": 1,
+    "icon": "Front view of an upper-torso outline with both chest plates (pectorals) filled.",
+    "icon_label": "Chest muscles"
+  },
+  {
+    "id": "back",
+    "display_name": "Back",
+    "group_word": "back",
+    "order": 2,
+    "icon": "Back view of an upper-torso outline with the V-shaped area from the armpits down to the waist (lats) filled; the spine is a thin gap down the middle.",
+    "icon_label": "Back muscles"
+  },
+  {
+    "id": "shoulders",
+    "display_name": "Shoulders",
+    "group_word": "shoulder",
+    "order": 3,
+    "icon": "Front view of the neck and shoulders outline with both rounded shoulder caps (deltoids) filled.",
+    "icon_label": "Shoulder muscles"
+  },
+  {
+    "id": "arms",
+    "display_name": "Arms",
+    "group_word": "arm",
+    "order": 4,
+    "icon": "Side view of an arm bent at the elbow (about 90°) with the upper arm filled, front and back (biceps and triceps).",
+    "icon_label": "Arm muscles"
+  },
+  {
+    "id": "forearms",
+    "display_name": "Forearms",
+    "group_word": "forearm",
+    "order": 5,
+    "icon": "Side view of a forearm ending in a closed fist, with the part between elbow and wrist filled.",
+    "icon_label": "Forearm muscles"
+  },
+  {
+    "id": "core",
+    "display_name": "Core",
+    "group_word": "core",
+    "order": 6,
+    "icon": "Front view of a torso outline with the stomach filled as a grid of 6 blocks (abs) and both sides of the waist filled (obliques).",
+    "icon_label": "Core muscles"
+  },
+  {
+    "id": "glutes",
+    "display_name": "Glutes",
+    "group_word": "glute",
+    "order": 7,
+    "icon": "Back view of a hips outline with both buttocks filled.",
+    "icon_label": "Glute muscles"
+  },
+  {
+    "id": "legs",
+    "display_name": "Legs",
+    "group_word": "leg",
+    "order": 8,
+    "icon": "Side view of one leg from hip to knee with the whole thigh filled, front (quadriceps) and back (hamstrings); the lower leg is outline only.",
+    "icon_label": "Leg muscles"
+  },
+  {
+    "id": "calves",
+    "display_name": "Calves",
+    "group_word": "calf",
+    "order": 9,
+    "icon": "Back view of both lower legs with the bulge below each knee (calves) filled; the thighs are outline only.",
+    "icon_label": "Calf muscles"
+  }
+]

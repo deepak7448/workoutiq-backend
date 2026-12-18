@@ -1,0 +1,2420 @@
+{
+  "version": "0.3",
+  "source_note": "workoutIQ content team draft (v0.3). Sets, reps and rest start from the recommended_* fields in exercises.json; deviations are noted per exercise.",
+  "estimated_minutes_note": "Rough: sets × (about 40 s of work, or the middle of a timed target, twice for per-side sets, + rest), rounded up to 5 min. Warm-up not included.",
+  "access_note": "Proposed free/premium split per spec §26 (Free: 'Limited workout plans'; Premium: 'Advanced workout plans', 'Additional training programs'). Not a final product decision.",
+  "programs": [
+    {
+      "id": "full_body_3day",
+      "name": "Full body, 3 days",
+      "category_id": "full_body",
+      "level": "intermediate",
+      "weeks": null,
+      "days_per_week": 3,
+      "access": "free",
+      "description": "Three full-body sessions a week, each with a squat or hinge, a press and a pull.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "fb_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": null
+        },
+        {
+          "day": "wed",
+          "routine_id": "fb_b"
+        },
+        {
+          "day": "thu",
+          "routine_id": null
+        },
+        {
+          "day": "fri",
+          "routine_id": "fb_c"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "fb_a",
+          "name": "Full body A",
+          "focus": "Full body",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "sets": 3,
+              "reps": "5–8",
+              "rest_s": 180,
+              "notes": null
+            },
+            {
+              "exercise_id": "flat_bench_press",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "barbell_row",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "lateral_raise",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "plank",
+              "sets": 3,
+              "reps": "20–45 s",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "fb_b",
+          "name": "Full body B",
+          "focus": "Full body",
+          "estimated_minutes": 45,
+          "exercises": [
+            {
+              "exercise_id": "romanian_deadlift",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "overhead_press",
+              "sets": 3,
+              "reps": "5–8",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "lat_pulldown",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "incline_dumbbell_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "hammer_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "captains_chair_leg_raise",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "fb_c",
+          "name": "Full body C",
+          "focus": "Full body",
+          "estimated_minutes": 45,
+          "exercises": [
+            {
+              "exercise_id": "leg_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "incline_bench_press",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "seated_cable_row",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "walking_lunge",
+              "sets": 3,
+              "reps": "10–12 per leg",
+              "rest_s": 75,
+              "notes": null
+            },
+            {
+              "exercise_id": "cable_pushdown",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "face_pull",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ppl_3day",
+      "name": "Push pull legs, 3 days",
+      "category_id": "push_pull_legs",
+      "level": "intermediate",
+      "weeks": null,
+      "days_per_week": 3,
+      "access": "free",
+      "description": "One push, one pull and one leg session a week.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "ppl3_push"
+        },
+        {
+          "day": "tue",
+          "routine_id": null
+        },
+        {
+          "day": "wed",
+          "routine_id": "ppl3_pull"
+        },
+        {
+          "day": "thu",
+          "routine_id": null
+        },
+        {
+          "day": "fri",
+          "routine_id": "ppl3_legs"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "ppl3_push",
+          "name": "Push",
+          "focus": "Push",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "flat_bench_press",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "overhead_press",
+              "sets": 3,
+              "reps": "5–8",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "incline_dumbbell_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "lateral_raise",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "rope_pushdown",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ppl3_pull",
+          "name": "Pull",
+          "focus": "Pull",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "barbell_row",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "lat_pulldown",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "seated_cable_row",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "face_pull",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "barbell_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "hammer_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ppl3_legs",
+          "name": "Legs",
+          "focus": "Legs",
+          "estimated_minutes": 45,
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "sets": 4,
+              "reps": "5–8",
+              "rest_s": 180,
+              "notes": null
+            },
+            {
+              "exercise_id": "romanian_deadlift",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_curl",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "calf_raise",
+              "sets": 4,
+              "reps": "12–20",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ppl_6day",
+      "name": "Push pull legs, 6 days",
+      "category_id": "push_pull_legs",
+      "level": "advanced",
+      "weeks": null,
+      "days_per_week": 6,
+      "access": "premium",
+      "description": "Each muscle group twice a week across six sessions, with Sunday off.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "ppl6_push_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": "ppl6_pull_a"
+        },
+        {
+          "day": "wed",
+          "routine_id": "ppl6_legs_a"
+        },
+        {
+          "day": "thu",
+          "routine_id": "ppl6_push_b"
+        },
+        {
+          "day": "fri",
+          "routine_id": "ppl6_pull_b"
+        },
+        {
+          "day": "sat",
+          "routine_id": "ppl6_legs_b"
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "ppl6_push_a",
+          "name": "Push A",
+          "focus": "Push",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "flat_bench_press",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "overhead_press",
+              "sets": 3,
+              "reps": "5–8",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "cable_fly",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "lateral_raise",
+              "sets": 4,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "skull_crusher",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 75,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ppl6_pull_a",
+          "name": "Pull A",
+          "focus": "Pull",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "deadlift",
+              "sets": 3,
+              "reps": "3–6",
+              "rest_s": 180,
+              "notes": null
+            },
+            {
+              "exercise_id": "pull_up",
+              "sets": 3,
+              "reps": "5–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "seated_cable_row",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "face_pull",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "barbell_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ppl6_legs_a",
+          "name": "Legs A",
+          "focus": "Legs",
+          "estimated_minutes": 45,
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "sets": 4,
+              "reps": "5–8",
+              "rest_s": 180,
+              "notes": null
+            },
+            {
+              "exercise_id": "romanian_deadlift",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_extension",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_curl",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "calf_raise",
+              "sets": 4,
+              "reps": "12–20",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ppl6_push_b",
+          "name": "Push B",
+          "focus": "Push",
+          "estimated_minutes": 45,
+          "exercises": [
+            {
+              "exercise_id": "incline_bench_press",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "dumbbell_shoulder_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "pec_deck",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "cable_lateral_raise",
+              "sets": 3,
+              "reps": "12–15 per side",
+              "rest_s": 45,
+              "notes": null
+            },
+            {
+              "exercise_id": "rope_pushdown",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "overhead_extension",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ppl6_pull_b",
+          "name": "Pull B",
+          "focus": "Pull",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "barbell_row",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "lat_pulldown",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "dumbbell_row",
+              "sets": 3,
+              "reps": "8–12 per side",
+              "rest_s": 75,
+              "notes": null
+            },
+            {
+              "exercise_id": "reverse_pec_deck",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "incline_dumbbell_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "hammer_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ppl6_legs_b",
+          "name": "Legs B",
+          "focus": "Legs",
+          "estimated_minutes": 45,
+          "exercises": [
+            {
+              "exercise_id": "leg_press",
+              "sets": 4,
+              "reps": "8–12",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "bulgarian_split_squat",
+              "sets": 3,
+              "reps": "8–12 per leg",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "hip_thrust",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_curl",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "seated_calf_raise",
+              "sets": 4,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": null
+            },
+            {
+              "exercise_id": "hanging_leg_raise",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "upper_body_2day",
+      "name": "Upper body, 2 days",
+      "category_id": "upper_body",
+      "level": "intermediate",
+      "weeks": null,
+      "days_per_week": 2,
+      "access": "premium",
+      "description": "Two upper-body sessions a week. Pair it with your own leg training or the lower body program.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "ub_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": null
+        },
+        {
+          "day": "wed",
+          "routine_id": null
+        },
+        {
+          "day": "thu",
+          "routine_id": "ub_b"
+        },
+        {
+          "day": "fri",
+          "routine_id": null
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "ub_a",
+          "name": "Upper A",
+          "focus": "Upper",
+          "estimated_minutes": 50,
+          "exercises": [
+            {
+              "exercise_id": "flat_bench_press",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "barbell_row",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "overhead_press",
+              "sets": 3,
+              "reps": "5–8",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "lat_pulldown",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "barbell_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "cable_pushdown",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ub_b",
+          "name": "Upper B",
+          "focus": "Upper",
+          "estimated_minutes": 45,
+          "exercises": [
+            {
+              "exercise_id": "incline_dumbbell_press",
+              "sets": 4,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "chin_up",
+              "sets": 3,
+              "reps": "5–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "seated_cable_row",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "lateral_raise",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "face_pull",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "hammer_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "overhead_extension",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lower_body_2day",
+      "name": "Lower body, 2 days",
+      "category_id": "lower_body",
+      "level": "intermediate",
+      "weeks": null,
+      "days_per_week": 2,
+      "access": "premium",
+      "description": "Two leg and glute sessions a week, one squat-led and one deadlift-led.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": null
+        },
+        {
+          "day": "tue",
+          "routine_id": "lb_a"
+        },
+        {
+          "day": "wed",
+          "routine_id": null
+        },
+        {
+          "day": "thu",
+          "routine_id": null
+        },
+        {
+          "day": "fri",
+          "routine_id": "lb_b"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "lb_a",
+          "name": "Lower A",
+          "focus": "Lower",
+          "estimated_minutes": 50,
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "sets": 4,
+              "reps": "5–8",
+              "rest_s": 180,
+              "notes": null
+            },
+            {
+              "exercise_id": "romanian_deadlift",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "walking_lunge",
+              "sets": 3,
+              "reps": "10–12 per leg",
+              "rest_s": 75,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_curl",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "calf_raise",
+              "sets": 4,
+              "reps": "12–20",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "plank",
+              "sets": 3,
+              "reps": "20–45 s",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "lb_b",
+          "name": "Lower B",
+          "focus": "Lower",
+          "estimated_minutes": 45,
+          "exercises": [
+            {
+              "exercise_id": "deadlift",
+              "sets": 3,
+              "reps": "3–6",
+              "rest_s": 210,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "hip_thrust",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_extension",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "seated_calf_raise",
+              "sets": 4,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": null
+            },
+            {
+              "exercise_id": "reverse_crunch",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bro_split_5day",
+      "name": "Bro split, 5 days",
+      "category_id": "bro_split",
+      "level": "intermediate",
+      "weeks": null,
+      "days_per_week": 5,
+      "access": "premium",
+      "description": "One muscle group per day: chest, back, shoulders, arms, then legs.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "bro_chest"
+        },
+        {
+          "day": "tue",
+          "routine_id": "bro_back"
+        },
+        {
+          "day": "wed",
+          "routine_id": "bro_shoulders"
+        },
+        {
+          "day": "thu",
+          "routine_id": "bro_arms"
+        },
+        {
+          "day": "fri",
+          "routine_id": "bro_legs"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "bro_chest",
+          "name": "Chest",
+          "focus": "Chest",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "flat_bench_press",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "incline_dumbbell_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "chest_dip",
+              "sets": 3,
+              "reps": "6–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "cable_fly",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "pec_deck",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "bro_back",
+          "name": "Back",
+          "focus": "Back",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "deadlift",
+              "sets": 3,
+              "reps": "3–6",
+              "rest_s": 210,
+              "notes": null
+            },
+            {
+              "exercise_id": "pull_up",
+              "sets": 3,
+              "reps": "5–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "barbell_row",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "close_grip_pulldown",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "straight_arm_pulldown",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "bro_shoulders",
+          "name": "Shoulders",
+          "focus": "Shoulders",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "overhead_press",
+              "sets": 4,
+              "reps": "5–8",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "arnold_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "lateral_raise",
+              "sets": 4,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "reverse_pec_deck",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "front_raise",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "bro_arms",
+          "name": "Arms",
+          "focus": "Arms",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "close_grip_bench_press",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "barbell_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 75,
+              "notes": null
+            },
+            {
+              "exercise_id": "skull_crusher",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 75,
+              "notes": null
+            },
+            {
+              "exercise_id": "preacher_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "rope_pushdown",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "hammer_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "wrist_curl",
+              "sets": 2,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "bro_legs",
+          "name": "Legs",
+          "focus": "Legs",
+          "estimated_minutes": 50,
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "sets": 4,
+              "reps": "5–8",
+              "rest_s": 180,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "romanian_deadlift",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_extension",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_curl",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "calf_raise",
+              "sets": 4,
+              "reps": "12–20",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "strength_3day",
+      "name": "Strength base, 3 days",
+      "category_id": "strength_training",
+      "level": "intermediate",
+      "weeks": null,
+      "days_per_week": 3,
+      "access": "premium",
+      "description": "Three sessions built around the squat, bench press, deadlift and overhead press, with long rests.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "str_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": null
+        },
+        {
+          "day": "wed",
+          "routine_id": "str_b"
+        },
+        {
+          "day": "thu",
+          "routine_id": null
+        },
+        {
+          "day": "fri",
+          "routine_id": "str_c"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "str_a",
+          "name": "Squat and bench",
+          "focus": "Strength",
+          "estimated_minutes": 55,
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "sets": 5,
+              "reps": "3–5",
+              "rest_s": 210,
+              "notes": "Lower reps than the library default for strength. Leave 1–2 reps in reserve."
+            },
+            {
+              "exercise_id": "flat_bench_press",
+              "sets": 5,
+              "reps": "3–5",
+              "rest_s": 180,
+              "notes": "Lower reps than the library default for strength. Leave 1–2 reps in reserve."
+            },
+            {
+              "exercise_id": "barbell_row",
+              "sets": 3,
+              "reps": "6–8",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "plank",
+              "sets": 3,
+              "reps": "20–45 s",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "str_b",
+          "name": "Deadlift and press",
+          "focus": "Strength",
+          "estimated_minutes": 50,
+          "exercises": [
+            {
+              "exercise_id": "deadlift",
+              "sets": 3,
+              "reps": "3–5",
+              "rest_s": 240,
+              "notes": "Lower reps than the library default for strength. Leave 1–2 reps in reserve."
+            },
+            {
+              "exercise_id": "overhead_press",
+              "sets": 5,
+              "reps": "3–5",
+              "rest_s": 180,
+              "notes": "Lower reps than the library default for strength. Leave 1–2 reps in reserve."
+            },
+            {
+              "exercise_id": "pull_up",
+              "sets": 3,
+              "reps": "5–8",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "hanging_leg_raise",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "str_c",
+          "name": "Squat and close-grip bench",
+          "focus": "Strength",
+          "estimated_minutes": 50,
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "sets": 3,
+              "reps": "5–6",
+              "rest_s": 180,
+              "notes": "Lighter than Monday."
+            },
+            {
+              "exercise_id": "close_grip_bench_press",
+              "sets": 4,
+              "reps": "4–6",
+              "rest_s": 150,
+              "notes": "Lower reps than the library default for strength. Leave 1–2 reps in reserve."
+            },
+            {
+              "exercise_id": "romanian_deadlift",
+              "sets": 3,
+              "reps": "6–8",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "chin_up",
+              "sets": 3,
+              "reps": "5–8",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "farmers_walk",
+              "sets": 3,
+              "reps": "30–45 s",
+              "rest_s": 90,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "upper_lower_4day",
+      "name": "Upper/lower, 4 days",
+      "category_id": "hypertrophy",
+      "level": "intermediate",
+      "weeks": null,
+      "days_per_week": 4,
+      "access": "free",
+      "description": "Two upper and two lower sessions a week, with moderate reps for muscle size.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "ul_upper_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": "ul_lower_a"
+        },
+        {
+          "day": "wed",
+          "routine_id": null
+        },
+        {
+          "day": "thu",
+          "routine_id": "ul_upper_b"
+        },
+        {
+          "day": "fri",
+          "routine_id": "ul_lower_b"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "ul_upper_a",
+          "name": "Upper A",
+          "focus": "Upper",
+          "estimated_minutes": 55,
+          "exercises": [
+            {
+              "exercise_id": "flat_bench_press",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "barbell_row",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "incline_dumbbell_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "lat_pulldown",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "lateral_raise",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "barbell_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "rope_pushdown",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ul_lower_a",
+          "name": "Lower A",
+          "focus": "Lower",
+          "estimated_minutes": 45,
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "sets": 4,
+              "reps": "5–8",
+              "rest_s": 180,
+              "notes": null
+            },
+            {
+              "exercise_id": "romanian_deadlift",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_curl",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "calf_raise",
+              "sets": 4,
+              "reps": "12–20",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ul_upper_b",
+          "name": "Upper B",
+          "focus": "Upper",
+          "estimated_minutes": 55,
+          "exercises": [
+            {
+              "exercise_id": "overhead_press",
+              "sets": 4,
+              "reps": "5–8",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "pull_up",
+              "sets": 4,
+              "reps": "5–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "dumbbell_bench_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "seated_cable_row",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "face_pull",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "hammer_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "overhead_extension",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ul_lower_b",
+          "name": "Lower B",
+          "focus": "Lower",
+          "estimated_minutes": 45,
+          "exercises": [
+            {
+              "exercise_id": "deadlift",
+              "sets": 3,
+              "reps": "3–6",
+              "rest_s": 210,
+              "notes": null
+            },
+            {
+              "exercise_id": "bulgarian_split_squat",
+              "sets": 3,
+              "reps": "8–12 per leg",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "hip_thrust",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_extension",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "seated_calf_raise",
+              "sets": 4,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": null
+            },
+            {
+              "exercise_id": "hanging_leg_raise",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "conditioning_3day",
+      "name": "Conditioning circuits, 3 days",
+      "category_id": "fat_loss",
+      "level": "intermediate",
+      "weeks": null,
+      "days_per_week": 3,
+      "access": "premium",
+      "description": "Three full-body sessions with short rests, for conditioning and a higher training density.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "cond_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": null
+        },
+        {
+          "day": "wed",
+          "routine_id": "cond_b"
+        },
+        {
+          "day": "thu",
+          "routine_id": null
+        },
+        {
+          "day": "fri",
+          "routine_id": "cond_c"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "cond_a",
+          "name": "Conditioning A",
+          "focus": "Full body",
+          "estimated_minutes": 30,
+          "exercises": [
+            {
+              "exercise_id": "goblet_squat",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "push_up",
+              "sets": 3,
+              "reps": "8–15",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "dumbbell_row",
+              "sets": 3,
+              "reps": "10–12 per side",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "walking_lunge",
+              "sets": 3,
+              "reps": "10–12 per leg",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "plank",
+              "sets": 3,
+              "reps": "20–45 s",
+              "rest_s": 30,
+              "notes": null
+            },
+            {
+              "exercise_id": "farmers_walk",
+              "sets": 3,
+              "reps": "30–45 s",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "cond_b",
+          "name": "Conditioning B",
+          "focus": "Full body",
+          "estimated_minutes": 30,
+          "exercises": [
+            {
+              "exercise_id": "leg_press",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "lat_pulldown",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "dumbbell_shoulder_press",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "glute_bridge",
+              "sets": 3,
+              "reps": "12–20",
+              "rest_s": 30,
+              "notes": null
+            },
+            {
+              "exercise_id": "bicycle_crunch",
+              "sets": 3,
+              "reps": "10–20 per side",
+              "rest_s": 30,
+              "notes": null
+            },
+            {
+              "exercise_id": "calf_raise",
+              "sets": 3,
+              "reps": "12–20",
+              "rest_s": 30,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "cond_c",
+          "name": "Conditioning C",
+          "focus": "Full body",
+          "estimated_minutes": 30,
+          "exercises": [
+            {
+              "exercise_id": "lunge",
+              "sets": 3,
+              "reps": "8–12 per leg",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "dumbbell_bench_press",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "seated_cable_row",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "goblet_squat",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 45,
+              "notes": "Short rest on purpose. Use a weight you can control when breathing hard."
+            },
+            {
+              "exercise_id": "russian_twist",
+              "sets": 3,
+              "reps": "10–20 per side",
+              "rest_s": 30,
+              "notes": null
+            },
+            {
+              "exercise_id": "farmers_walk",
+              "sets": 3,
+              "reps": "30–45 s",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beginner_3day",
+      "name": "Beginner full body, 3 days",
+      "category_id": "beginner",
+      "level": "beginner",
+      "weeks": null,
+      "days_per_week": 3,
+      "access": "free",
+      "description": "Two simple full-body sessions, alternated over three days a week.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "beg_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": null
+        },
+        {
+          "day": "wed",
+          "routine_id": "beg_b"
+        },
+        {
+          "day": "thu",
+          "routine_id": null
+        },
+        {
+          "day": "fri",
+          "routine_id": "beg_a"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "beg_a",
+          "name": "Beginner A",
+          "focus": "Full body",
+          "estimated_minutes": 30,
+          "exercises": [
+            {
+              "exercise_id": "goblet_squat",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 75,
+              "notes": "Start light. Pick a weight you can lift for every rep with good form."
+            },
+            {
+              "exercise_id": "dumbbell_bench_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": "Start light. Pick a weight you can lift for every rep with good form."
+            },
+            {
+              "exercise_id": "lat_pulldown",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_curl",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "plank",
+              "sets": 3,
+              "reps": "20–45 s",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "beg_b",
+          "name": "Beginner B",
+          "focus": "Full body",
+          "estimated_minutes": 35,
+          "exercises": [
+            {
+              "exercise_id": "leg_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": "Start light. Pick a weight you can lift for every rep with good form."
+            },
+            {
+              "exercise_id": "seated_cable_row",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "dumbbell_shoulder_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": "Start light. Pick a weight you can lift for every rep with good form."
+            },
+            {
+              "exercise_id": "glute_bridge",
+              "sets": 3,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": null
+            },
+            {
+              "exercise_id": "dumbbell_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "crunch",
+              "sets": 3,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home_3day",
+      "name": "Home dumbbell and bodyweight, 3 days",
+      "category_id": "home_workout",
+      "level": "beginner",
+      "weeks": null,
+      "days_per_week": 3,
+      "access": "free",
+      "description": "Three sessions at home with your bodyweight and a pair of dumbbells. No bench needed.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "home_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": null
+        },
+        {
+          "day": "wed",
+          "routine_id": "home_b"
+        },
+        {
+          "day": "thu",
+          "routine_id": null
+        },
+        {
+          "day": "fri",
+          "routine_id": "home_a"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "home_a",
+          "name": "Home A",
+          "focus": "Full body",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "goblet_squat",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 75,
+              "notes": "Hold one dumbbell at your chest."
+            },
+            {
+              "exercise_id": "push_up",
+              "sets": 3,
+              "reps": "8–15",
+              "rest_s": 75,
+              "notes": "Hands on a raised surface makes it easier."
+            },
+            {
+              "exercise_id": "split_stance_dumbbell_row",
+              "sets": 3,
+              "reps": "8–12 per side",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "lunge",
+              "sets": 3,
+              "reps": "8–12 per leg",
+              "rest_s": 75,
+              "notes": null
+            },
+            {
+              "exercise_id": "lateral_raise",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "glute_bridge",
+              "sets": 3,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": null
+            },
+            {
+              "exercise_id": "plank",
+              "sets": 3,
+              "reps": "20–45 s",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "home_b",
+          "name": "Home B",
+          "focus": "Full body",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "lunge",
+              "sets": 3,
+              "reps": "8–12 per leg",
+              "rest_s": 75,
+              "notes": null
+            },
+            {
+              "exercise_id": "push_up",
+              "sets": 3,
+              "reps": "8–15",
+              "rest_s": 75,
+              "notes": null
+            },
+            {
+              "exercise_id": "split_stance_dumbbell_row",
+              "sets": 3,
+              "reps": "8–12 per side",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "overhead_extension",
+              "sets": 3,
+              "reps": "10–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "farmers_walk",
+              "sets": 3,
+              "reps": "30–45 s",
+              "rest_s": 75,
+              "notes": null
+            },
+            {
+              "exercise_id": "calf_raise",
+              "sets": 3,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": "Stand on a step for more range."
+            },
+            {
+              "exercise_id": "side_plank",
+              "sets": 2,
+              "reps": "15–30 s hold per side",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "full_body_2day",
+      "name": "Full body, 2 days",
+      "category_id": "full_body",
+      "level": "beginner",
+      "weeks": null,
+      "days_per_week": 2,
+      "access": "free",
+      "description": "Two full-body sessions a week with machines, cables and dumbbells. For beginners, and for anyone who can only train twice a week.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "fb2_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": null
+        },
+        {
+          "day": "wed",
+          "routine_id": null
+        },
+        {
+          "day": "thu",
+          "routine_id": "fb2_b"
+        },
+        {
+          "day": "fri",
+          "routine_id": null
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "fb2_a",
+          "name": "Full body A",
+          "focus": "Full body",
+          "estimated_minutes": 35,
+          "exercises": [
+            {
+              "exercise_id": "goblet_squat",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 75,
+              "notes": "Start light. Pick a weight you can lift for every rep with good form."
+            },
+            {
+              "exercise_id": "dumbbell_bench_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": "Start light. Pick a weight you can lift for every rep with good form."
+            },
+            {
+              "exercise_id": "lat_pulldown",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_curl",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "face_pull",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "plank",
+              "sets": 3,
+              "reps": "20–45 s",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "fb2_b",
+          "name": "Full body B",
+          "focus": "Full body",
+          "estimated_minutes": 40,
+          "exercises": [
+            {
+              "exercise_id": "leg_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": "Start light. Pick a weight you can lift for every rep with good form."
+            },
+            {
+              "exercise_id": "seated_cable_row",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "dumbbell_shoulder_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": "Start light. Pick a weight you can lift for every rep with good form."
+            },
+            {
+              "exercise_id": "glute_bridge",
+              "sets": 3,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": null
+            },
+            {
+              "exercise_id": "cable_pushdown",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "dumbbell_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "crunch",
+              "sets": 3,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bodyweight_3day",
+      "name": "Bodyweight full body, 3 days",
+      "category_id": "home_workout",
+      "level": "beginner",
+      "weeks": null,
+      "days_per_week": 3,
+      "access": "free",
+      "description": "Two full-body sessions with no equipment, alternated over three days a week. No pulling exercise: every pull in the library needs a bar, a sturdy table, a cable or weights.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "bw_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": null
+        },
+        {
+          "day": "wed",
+          "routine_id": "bw_b"
+        },
+        {
+          "day": "thu",
+          "routine_id": null
+        },
+        {
+          "day": "fri",
+          "routine_id": "bw_a"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "bw_a",
+          "name": "Bodyweight A",
+          "focus": "Full body",
+          "estimated_minutes": 20,
+          "exercises": [
+            {
+              "exercise_id": "bodyweight_squat",
+              "sets": 3,
+              "reps": "10–20",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "push_up",
+              "sets": 3,
+              "reps": "8–15",
+              "rest_s": 75,
+              "notes": "Hands on a raised surface makes it easier."
+            },
+            {
+              "exercise_id": "glute_bridge",
+              "sets": 3,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": null
+            },
+            {
+              "exercise_id": "plank",
+              "sets": 3,
+              "reps": "20–45 s",
+              "rest_s": 45,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "bw_b",
+          "name": "Bodyweight B",
+          "focus": "Full body",
+          "estimated_minutes": 25,
+          "exercises": [
+            {
+              "exercise_id": "lunge",
+              "sets": 3,
+              "reps": "8–12 per leg",
+              "rest_s": 75,
+              "notes": null
+            },
+            {
+              "exercise_id": "push_up",
+              "sets": 3,
+              "reps": "8–15",
+              "rest_s": 75,
+              "notes": "Hands on a raised surface makes it easier."
+            },
+            {
+              "exercise_id": "reverse_crunch",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 45,
+              "notes": null
+            },
+            {
+              "exercise_id": "side_plank",
+              "sets": 2,
+              "reps": "15–30 s hold per side",
+              "rest_s": 45,
+              "notes": null
+            },
+            {
+              "exercise_id": "calf_raise",
+              "sets": 3,
+              "reps": "12–20",
+              "rest_s": 45,
+              "notes": "Stand on a step for more range."
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

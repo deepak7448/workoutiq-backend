@@ -43,8 +43,8 @@ class Settings(BaseSettings):
     # Catalogue response cache: a separate Redis DB (production: its own instance with maxmemory +
     # allkeys-lru), so evictions never touch sessions, rate limits or jobs (ARCHITECTURE §19).
     cache_redis_url: str
-    # Seed files are read in place, never copied (DATA_MODEL §17).
-    seed_data_dir: Path = BACKEND_DIR.parent / "fitzone-design" / "data"
+    # The backend's copy of fitzone-design/data (`make seed-sync`; DATA_MODEL §17).
+    seed_data_dir: Path = BACKEND_DIR / "seed_data"
     # Only `python -m app.seed --with-demo` reads it (dev and staging); never taken from demo.json.
     demo_password: str | None = None
 

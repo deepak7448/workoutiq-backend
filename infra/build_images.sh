@@ -27,7 +27,7 @@ for image in api worker backup; do
     continue
   fi
   # --provenance=false: one image manifest, so the digest buildx reports is the one ECR lists.
-  docker buildx build --target "$image" --build-context seed=../fitzone-design/data -f docker/Dockerfile \
+  docker buildx build --target "$image" -f docker/Dockerfile \
     --provenance=false --metadata-file "$digests/$image.json" -t "$REGISTRY/$repo:$sha" --push .
   jq -r '."containerimage.digest"' "$digests/$image.json" > "$digests/$image"
   rm "$digests/$image.json"

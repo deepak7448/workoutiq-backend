@@ -1,0 +1,531 @@
+{
+  "programs": [
+    {
+      "id": "full_body_3day",
+      "description": "हफ़्ते में तीन फ़ुल-बॉडी सेशन, हर एक में एक स्क्वॉट या हिंज, एक प्रेस और एक पुल।",
+      "routines": [
+        {
+          "id": "fb_a",
+          "focus": "फ़ुल बॉडी"
+        },
+        {
+          "id": "fb_b",
+          "focus": "फ़ुल बॉडी"
+        },
+        {
+          "id": "fb_c",
+          "focus": "फ़ुल बॉडी"
+        }
+      ]
+    },
+    {
+      "id": "ppl_3day",
+      "description": "हफ़्ते में एक पुश, एक पुल और एक लेग सेशन।",
+      "routines": [
+        {
+          "id": "ppl3_push",
+          "focus": "पुश"
+        },
+        {
+          "id": "ppl3_pull",
+          "focus": "पुल"
+        },
+        {
+          "id": "ppl3_legs",
+          "focus": "लेग्स"
+        }
+      ]
+    },
+    {
+      "id": "ppl_6day",
+      "description": "छह सेशन में हर मांसपेशी समूह हफ़्ते में दो बार, रविवार को छुट्टी।",
+      "routines": [
+        {
+          "id": "ppl6_push_a",
+          "focus": "पुश"
+        },
+        {
+          "id": "ppl6_pull_a",
+          "focus": "पुल"
+        },
+        {
+          "id": "ppl6_legs_a",
+          "focus": "लेग्स"
+        },
+        {
+          "id": "ppl6_push_b",
+          "focus": "पुश"
+        },
+        {
+          "id": "ppl6_pull_b",
+          "focus": "पुल"
+        },
+        {
+          "id": "ppl6_legs_b",
+          "focus": "लेग्स"
+        }
+      ]
+    },
+    {
+      "id": "upper_body_2day",
+      "description": "हफ़्ते में दो अपर-बॉडी सेशन। इसके साथ पैरों की अपनी ट्रेनिंग या लोअर बॉडी प्रोग्राम करें।",
+      "routines": [
+        {
+          "id": "ub_a",
+          "focus": "अपर"
+        },
+        {
+          "id": "ub_b",
+          "focus": "अपर"
+        }
+      ]
+    },
+    {
+      "id": "lower_body_2day",
+      "description": "हफ़्ते में पैरों और ग्लूट्स के दो सेशन, एक squat पर आधारित और एक deadlift पर।",
+      "routines": [
+        {
+          "id": "lb_a",
+          "focus": "लोअर"
+        },
+        {
+          "id": "lb_b",
+          "focus": "लोअर"
+        }
+      ]
+    },
+    {
+      "id": "bro_split_5day",
+      "description": "हर दिन एक मांसपेशी समूह: छाती, पीठ, कंधे, बाँहें, फिर पैर।",
+      "routines": [
+        {
+          "id": "bro_chest",
+          "focus": "छाती"
+        },
+        {
+          "id": "bro_back",
+          "focus": "पीठ"
+        },
+        {
+          "id": "bro_shoulders",
+          "focus": "कंधे"
+        },
+        {
+          "id": "bro_arms",
+          "focus": "बाँहें"
+        },
+        {
+          "id": "bro_legs",
+          "focus": "पैर"
+        }
+      ]
+    },
+    {
+      "id": "strength_3day",
+      "description": "Squat, bench press, deadlift और overhead press पर आधारित तीन सेशन, लंबे आराम के साथ।",
+      "routines": [
+        {
+          "id": "str_a",
+          "focus": "स्ट्रेंथ",
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "notes": "स्ट्रेंथ के लिए लाइब्रेरी के डिफ़ॉल्ट से कम रेप्स। 1–2 रेप्स बाकी रखें।"
+            },
+            {
+              "exercise_id": "flat_bench_press",
+              "notes": "स्ट्रेंथ के लिए लाइब्रेरी के डिफ़ॉल्ट से कम रेप्स। 1–2 रेप्स बाकी रखें।"
+            },
+            {
+              "exercise_id": "barbell_row"
+            },
+            {
+              "exercise_id": "plank"
+            }
+          ]
+        },
+        {
+          "id": "str_b",
+          "focus": "स्ट्रेंथ",
+          "exercises": [
+            {
+              "exercise_id": "deadlift",
+              "notes": "स्ट्रेंथ के लिए लाइब्रेरी के डिफ़ॉल्ट से कम रेप्स। 1–2 रेप्स बाकी रखें।"
+            },
+            {
+              "exercise_id": "overhead_press",
+              "notes": "स्ट्रेंथ के लिए लाइब्रेरी के डिफ़ॉल्ट से कम रेप्स। 1–2 रेप्स बाकी रखें।"
+            },
+            {
+              "exercise_id": "pull_up"
+            },
+            {
+              "exercise_id": "hanging_leg_raise"
+            }
+          ]
+        },
+        {
+          "id": "str_c",
+          "focus": "स्ट्रेंथ",
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "notes": "सोमवार से हल्का।"
+            },
+            {
+              "exercise_id": "close_grip_bench_press",
+              "notes": "स्ट्रेंथ के लिए लाइब्रेरी के डिफ़ॉल्ट से कम रेप्स। 1–2 रेप्स बाकी रखें।"
+            },
+            {
+              "exercise_id": "romanian_deadlift"
+            },
+            {
+              "exercise_id": "chin_up"
+            },
+            {
+              "exercise_id": "farmers_walk"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "upper_lower_4day",
+      "description": "हफ़्ते में दो अपर और दो लोअर सेशन, मांसपेशियों का आकार बढ़ाने के लिए मध्यम रेप्स के साथ।",
+      "routines": [
+        {
+          "id": "ul_upper_a",
+          "focus": "अपर"
+        },
+        {
+          "id": "ul_lower_a",
+          "focus": "लोअर"
+        },
+        {
+          "id": "ul_upper_b",
+          "focus": "अपर"
+        },
+        {
+          "id": "ul_lower_b",
+          "focus": "लोअर"
+        }
+      ]
+    },
+    {
+      "id": "conditioning_3day",
+      "description": "कम आराम वाले तीन फ़ुल-बॉडी सेशन, कंडीशनिंग और ज़्यादा ट्रेनिंग डेंसिटी के लिए।",
+      "routines": [
+        {
+          "id": "cond_a",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "goblet_squat",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "push_up",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "dumbbell_row",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "walking_lunge",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "plank"
+            },
+            {
+              "exercise_id": "farmers_walk"
+            }
+          ]
+        },
+        {
+          "id": "cond_b",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "leg_press",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "lat_pulldown",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "dumbbell_shoulder_press",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "glute_bridge"
+            },
+            {
+              "exercise_id": "bicycle_crunch"
+            },
+            {
+              "exercise_id": "calf_raise"
+            }
+          ]
+        },
+        {
+          "id": "cond_c",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "lunge",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "dumbbell_bench_press",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "seated_cable_row",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "goblet_squat",
+              "notes": "आराम जान-बूझकर कम है। ऐसा वज़न लें जिसे तेज़ साँस चलते हुए भी कंट्रोल कर सकें।"
+            },
+            {
+              "exercise_id": "russian_twist"
+            },
+            {
+              "exercise_id": "farmers_walk"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "beginner_3day",
+      "description": "दो आसान फ़ुल-बॉडी सेशन, हफ़्ते के तीन दिनों में बारी-बारी से।",
+      "routines": [
+        {
+          "id": "beg_a",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "goblet_squat",
+              "notes": "हल्के वज़न से शुरू करें। ऐसा वज़न चुनें जिसे हर रेप में सही फ़ॉर्म से उठा सकें।"
+            },
+            {
+              "exercise_id": "dumbbell_bench_press",
+              "notes": "हल्के वज़न से शुरू करें। ऐसा वज़न चुनें जिसे हर रेप में सही फ़ॉर्म से उठा सकें।"
+            },
+            {
+              "exercise_id": "lat_pulldown"
+            },
+            {
+              "exercise_id": "leg_curl"
+            },
+            {
+              "exercise_id": "plank"
+            }
+          ]
+        },
+        {
+          "id": "beg_b",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "leg_press",
+              "notes": "हल्के वज़न से शुरू करें। ऐसा वज़न चुनें जिसे हर रेप में सही फ़ॉर्म से उठा सकें।"
+            },
+            {
+              "exercise_id": "seated_cable_row"
+            },
+            {
+              "exercise_id": "dumbbell_shoulder_press",
+              "notes": "हल्के वज़न से शुरू करें। ऐसा वज़न चुनें जिसे हर रेप में सही फ़ॉर्म से उठा सकें।"
+            },
+            {
+              "exercise_id": "glute_bridge"
+            },
+            {
+              "exercise_id": "dumbbell_curl"
+            },
+            {
+              "exercise_id": "crunch"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "home_3day",
+      "description": "घर पर बॉडीवेट और डम्बल की एक जोड़ी के साथ तीन सेशन। बेंच की ज़रूरत नहीं।",
+      "routines": [
+        {
+          "id": "home_a",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "goblet_squat",
+              "notes": "एक डम्बल छाती के पास पकड़ें।"
+            },
+            {
+              "exercise_id": "push_up",
+              "notes": "हाथ किसी ऊँची सतह पर रखने से यह आसान हो जाता है।"
+            },
+            {
+              "exercise_id": "split_stance_dumbbell_row"
+            },
+            {
+              "exercise_id": "lunge"
+            },
+            {
+              "exercise_id": "lateral_raise"
+            },
+            {
+              "exercise_id": "glute_bridge"
+            },
+            {
+              "exercise_id": "plank"
+            }
+          ]
+        },
+        {
+          "id": "home_b",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "lunge"
+            },
+            {
+              "exercise_id": "push_up"
+            },
+            {
+              "exercise_id": "split_stance_dumbbell_row"
+            },
+            {
+              "exercise_id": "overhead_extension"
+            },
+            {
+              "exercise_id": "farmers_walk"
+            },
+            {
+              "exercise_id": "calf_raise",
+              "notes": "ज़्यादा रेंज के लिए किसी सीढ़ी पर खड़े हों।"
+            },
+            {
+              "exercise_id": "side_plank"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "full_body_2day",
+      "description": "मशीन, केबल और डम्बल के साथ हफ़्ते में दो फ़ुल-बॉडी सेशन। शुरुआती लोगों के लिए, और उनके लिए जो हफ़्ते में सिर्फ़ दो बार ट्रेनिंग कर सकते हैं।",
+      "routines": [
+        {
+          "id": "fb2_a",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "goblet_squat",
+              "notes": "हल्के वज़न से शुरू करें। ऐसा वज़न चुनें जिसे हर रेप में सही फ़ॉर्म से उठा सकें।"
+            },
+            {
+              "exercise_id": "dumbbell_bench_press",
+              "notes": "हल्के वज़न से शुरू करें। ऐसा वज़न चुनें जिसे हर रेप में सही फ़ॉर्म से उठा सकें।"
+            },
+            {
+              "exercise_id": "lat_pulldown"
+            },
+            {
+              "exercise_id": "leg_curl"
+            },
+            {
+              "exercise_id": "face_pull"
+            },
+            {
+              "exercise_id": "plank"
+            }
+          ]
+        },
+        {
+          "id": "fb2_b",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "leg_press",
+              "notes": "हल्के वज़न से शुरू करें। ऐसा वज़न चुनें जिसे हर रेप में सही फ़ॉर्म से उठा सकें।"
+            },
+            {
+              "exercise_id": "seated_cable_row"
+            },
+            {
+              "exercise_id": "dumbbell_shoulder_press",
+              "notes": "हल्के वज़न से शुरू करें। ऐसा वज़न चुनें जिसे हर रेप में सही फ़ॉर्म से उठा सकें।"
+            },
+            {
+              "exercise_id": "glute_bridge"
+            },
+            {
+              "exercise_id": "cable_pushdown"
+            },
+            {
+              "exercise_id": "dumbbell_curl"
+            },
+            {
+              "exercise_id": "crunch"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bodyweight_3day",
+      "description": "बिना उपकरण दो फ़ुल-बॉडी सेशन, हफ़्ते के तीन दिनों में बारी-बारी से। कोई पुलिंग एक्सरसाइज़ नहीं: लाइब्रेरी की हर पुल एक्सरसाइज़ के लिए बार, मज़बूत टेबल, केबल या वज़न चाहिए।",
+      "routines": [
+        {
+          "id": "bw_a",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "bodyweight_squat"
+            },
+            {
+              "exercise_id": "push_up",
+              "notes": "हाथ किसी ऊँची सतह पर रखने से यह आसान हो जाता है।"
+            },
+            {
+              "exercise_id": "glute_bridge"
+            },
+            {
+              "exercise_id": "plank"
+            }
+          ]
+        },
+        {
+          "id": "bw_b",
+          "focus": "फ़ुल बॉडी",
+          "exercises": [
+            {
+              "exercise_id": "lunge"
+            },
+            {
+              "exercise_id": "push_up",
+              "notes": "हाथ किसी ऊँची सतह पर रखने से यह आसान हो जाता है।"
+            },
+            {
+              "exercise_id": "reverse_crunch"
+            },
+            {
+              "exercise_id": "side_plank"
+            },
+            {
+              "exercise_id": "calf_raise",
+              "notes": "ज़्यादा रेंज के लिए किसी सीढ़ी पर खड़े हों।"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

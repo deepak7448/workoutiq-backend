@@ -1,0 +1,177 @@
+{
+  "version": "0.6",
+  "note": "Rules for the Progress tab. Everything here is computed from logged data. Recovery and estimated 1RM are estimates and are labelled so everywhere. Reference implementation: tools/check_progress.py.",
+  "recovery": {
+    "estimate": true,
+    "label_key": "copy_progress.recovery_disclaimer",
+    "note": "Deterministic and deliberately simple. The thresholds are judgement calls based on the common 48 to 72 hour guidance between hard sessions for the same muscle. They are not a physiological measurement.",
+    "as_of": "The current time. The demo uses demo.json progress.as_of.",
+    "inputs": "history (done sets only), exercise_muscles.json (role), muscles.json (group)",
+    "session_end": "started_at + duration_s",
+    "role_weight": {
+      "primary": 1.0,
+      "secondary": 0.5
+    },
+    "per_muscle": {
+      "last_trained": "The latest session_end with a done set of an exercise that works the muscle (primary or secondary).",
+      "hours_since": "as_of − last_trained, in hours",
+      "load_72h": "Sum over sessions that ended in the 72 h before as_of: done sets of each exercise × role_weight for this muscle."
+    },
+    "status_rules": {
+      "order": [
+        "no_data",
+        "fatigued",
+        "recovering",
+        "ready"
+      ],
+      "no_data": "The muscle has never been trained in history.",
+      "fatigued": "hours_since < 48 and load_72h >= 6",
+      "recovering": "hours_since < 72, and not fatigued",
+      "ready": "hours_since >= 72"
+    },
+    "thresholds": {
+      "fatigued_hours": 48,
+      "fatigued_min_load": 6,
+      "recovering_hours": 72,
+      "load_window_hours": 72
+    },
+    "per_group": {
+      "status": "The least recovered status among the group's muscles that have data (fatigued, then recovering, then ready). no_data if none of its muscles have data.",
+      "last_trained": "The latest last_trained among its muscles.",
+      "sessions_14d": "Sessions that started in the 14 days before as_of and had a done set working any of the group's muscles (primary or secondary)."
+    },
+    "suggested_next": "Groups with status ready, ordered by most hours since trained, then muscle_groups.json order. Each links to that group's exercises. Hidden when there's no history.",
+    "statuses": {
+      "ready": {
+        "label": "Ready",
+        "stage_token": "--stage-rec-ready",
+        "page_token": "--rec-ready"
+      },
+      "recovering": {
+        "label": "Recovering",
+        "stage_token": "--stage-rec-recovering",
+        "page_token": "--rec-recovering"
+      },
+      "fatigued": {
+        "label": "Fatigued",
+        "stage_token": "--stage-rec-fatigued",
+        "page_token": "--rec-fatigued"
+      },
+      "no_data": {
+        "label": "No data",
+        "pattern": "hatched",
+        "note": "Hatched on the stage. Off the stage the hatch is too faint in light (about 1.1:1 on --plate), so chips always carry the label."
+      }
+    },
+    "tokens_note": "stage_token (--stage-rec-*) colours the 3D recovery map and its legend, which stay on the dark --stage in both themes. page_token (--rec-*) colours status chips and swatches on cards; it is themed. The lightness order flips in light (fatigued is the palest on the stage, the darkest on a light page), so the same status can look different on the map and in the list: always show the status label, never colour alone."
+  },
+  "strength": {
+    "estimated_1rm": {
+      "estimate": true,
+      "formula": "Epley: e1rm = kg × (1 + reps / 30). For reps = 1, e1rm = kg.",
+      "valid_reps": [
+        1,
+        12
+      ],
+      "rule": "Only done sets with kg > 0 and reps from 1 to 12. Higher-rep sets give no estimate.",
+      "rounding": "nearest 0.5 kg",
+      "source": "Epley B. Poundage chart. Boyd Epley Workout. Lincoln, NE: Body Enterprises, 1985."
+    },
+    "heaviest_set": "The done set with the most kg. Ties: more reps, then the earlier date.",
+    "bodyweight_exercises": "If every done set has kg 0 (bodyweight, per demo.json conventions), track the most reps in one set instead of kg and e1RM.",
+    "dumbbell_note": "Dumbbell weights are per dumbbell (demo.json conventions).",
+    "personal_records": {
+      "types": [
+        "heaviest_set",
+        "best_e1rm",
+        "most_reps_bodyweight"
+      ],
+      "rule": "Walk sessions in date order. A set is a PR when it beats the best value of that type from all earlier sessions. The first session of an exercise sets the baseline and is not marked as a PR.",
+      "list": "Per exercise: the current best of each type with its date, plus records_sessions_4w and latest_record.",
+      "records_sessions_4w": "The number of sessions in the 28 days before as_of in which this exercise set at least one record of any type. A session that sets two record types counts once.",
+      "latest_record": "The most recent session that set a record for this exercise, with every record type it set, for copy_progress.strength_latest_record."
+    },
+    "chart": "Per exercise: best e1RM per session over time (labelled Estimate), and heaviest set per session."
+  },
+  "aggregation": {
+    "timezone": "Local time (IST for the demo)",
+    "week": "Monday to Sunday",
+    "month": "Calendar month",
+    "volume_kg": "Sum of kg × reps over done sets. Bodyweight sets add 0.",
+    "sets": "Count of done sets",
+    "workouts": "Count of sessions",
+    "time_min": "Sum of duration_s / 60",
+    "weekly_chart": "The last 8 full weeks plus the current week, marked 'so far'. Weeks with no sessions show 0, except weeks before the first logged session, which are not shown.",
+    "monthly_chart": "The last 3 calendar months plus the current month, marked 'so far'."
+  },
+  "consistency": {
+    "planned_days": "For a week: the active program's days_per_week, plus custom routines with a scheduled_day that existed on that week's Monday.",
+    "consistent_week": "A finished week with workouts >= planned_days.",
+    "rate": "Consistent weeks / finished weeks, over the last 8 finished weeks that start on or after the first logged session's week.",
+    "current_week": "Not counted until it ends."
+  },
+  "body": {
+    "weight_change": "Latest weight − the latest entry at least 28 days before it. Hidden if there is no such entry.",
+    "weight_rounding": "1 decimal kg",
+    "measurement_change": "Latest entry − the previous entry, per field. Fields left empty are skipped.",
+    "measurement_fields": [
+      {
+        "id": "chest_cm",
+        "label": "Chest",
+        "min": 50,
+        "max": 200,
+        "step": 0.5
+      },
+      {
+        "id": "waist_cm",
+        "label": "Waist",
+        "min": 40,
+        "max": 200,
+        "step": 0.5
+      },
+      {
+        "id": "arm_cm",
+        "label": "Arm",
+        "min": 15,
+        "max": 70,
+        "step": 0.5
+      },
+      {
+        "id": "thigh_cm",
+        "label": "Thigh",
+        "min": 25,
+        "max": 110,
+        "step": 0.5
+      },
+      {
+        "id": "hip_cm",
+        "label": "Hip",
+        "min": 50,
+        "max": 200,
+        "step": 0.5
+      }
+    ],
+    "sign_up_weigh_in": {
+      "rule": "At sign-up, onboarding weight_kg becomes the first weight_log entry, dated the sign-up day, with source: \"sign_up\". Logged entries have source: \"log\". Entries with no source (as in the demo log) count as \"log\".",
+      "display": "Entries with source sign_up show copy_progress.weight_from_sign_up as their label. With only this one entry, show copy_progress.weight_one_point instead of a chart.",
+      "editing": "Not editable from Progress in v0.6. A same-day Log weight adds a second entry; the latest entry of a day is the one charted."
+    },
+    "measurement_validation": {
+      "note": "Wide adult ranges in cm, to catch typos rather than judge bodies. Every field is optional, but at least one is needed to save.",
+      "errors": {
+        "not_a_number": "copy_progress.meas_not_a_number",
+        "out_of_range": "copy_progress.meas_out_of_range",
+        "none": "copy_progress.meas_none"
+      },
+      "field_label_in_errors": "the field label, lower-cased (chest, waist, arm, thigh, hip)"
+    }
+  },
+  "nutrition": {
+    "estimate": true,
+    "daily_target": "calculators.json daily_calories target for the user's inputs. Protein target is the low end of the protein calculator range.",
+    "entry_grams": "portion grams × quantity",
+    "entry_values": "per_100g × entry_grams / 100, per nutrient",
+    "rounding": "foods.json display_rounding, for every displayed value. Sum unrounded values first, round once for display.",
+    "water": "glasses × glass_ml"
+  }
+}

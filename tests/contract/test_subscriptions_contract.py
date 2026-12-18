@@ -46,6 +46,8 @@ PLAY_RESTORE = {"store": "google_play", "purchase_tokens": [TOKEN]}
 APPLE_JWS = "eyJhbGciOiJFUzI1NiIsIng1YyI6WyJ" + "A" * 7_000 + "." + "B" * 1_200 + "." + "C" * 86
 PHONE = Path(__file__).resolve().parents[3] / "workoutiq-mobile"
 ADMIN_DATA_TS = PHONE.parent / "workoutiq-admin" / "src" / "shared" / "types" / "data.ts"
+# Copy the server never reads (it sends keys, not text): checked in the source, fitzone-design/data.
+DESIGN_DATA = PHONE.parent / "fitzone-design" / "data"
 
 
 def premium_prices(settings: Settings) -> list[dict[str, Any]]:
@@ -75,9 +77,9 @@ async def test_subscription_has_exactly_the_documented_keys(store_api: Api) -> N
 
 
 @pytest.mark.parametrize("code", NEW_CODES)
-def test_every_new_error_code_has_copy_in_both_languages(settings: Settings, code: str) -> None:
-    english = read_seed_json(settings.seed_data_dir, "copy_states.json")["errors"]
-    hindi = read_seed_json(settings.seed_data_dir, "i18n/hi_IN/copy_states.json")["errors"]
+def test_every_new_error_code_has_copy_in_both_languages(code: str) -> None:
+    english = read_seed_json(DESIGN_DATA, "copy_states.json")["errors"]
+    hindi = read_seed_json(DESIGN_DATA, "i18n/hi_IN/copy_states.json")["errors"]
 
     assert english[code]
     assert hindi[code]
@@ -379,9 +381,9 @@ def test_the_phone_buys_through_the_server() -> None:
 
 
 @pytest.mark.parametrize("status", get_args(SubscriptionStatus))
-def test_the_seed_has_copy_for_each_store_status(settings: Settings, status: str) -> None:
+def test_the_seed_has_copy_for_each_store_status(status: str) -> None:
     for doc in ("subscription.json", "i18n/hi_IN/subscription.json"):
-        assert status in read_seed_json(settings.seed_data_dir, doc)["status"], doc
+        assert status in read_seed_json(DESIGN_DATA, doc)["status"], doc
 
 
 async def test_started_at_is_the_stores_first_purchase_as_a_utc_instant(store_api: Api) -> None:

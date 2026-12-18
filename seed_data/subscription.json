@@ -1,0 +1,144 @@
+{
+  "version": "0.7",
+  "note": "Freemium structure from spec §26. Purchases are a labelled mock in the prototype and never end in success (spec §26: do not simulate successful payments). In the app, billing goes through Google Play Billing and the App Store.",
+  "locked_in_prototype": {
+    "decided": "2026-12-03, by the user (PLAN.md v0.7)",
+    "features": [
+      "ai_coach"
+    ],
+    "programs_rule": "Every program in programs.json with access: premium",
+    "not_locked": "Everything else already built, including the deep anatomy layer, charts and meal plans."
+  },
+  "plans": [
+    {
+      "id": "free",
+      "name": "Free",
+      "price": null
+    },
+    {
+      "id": "premium",
+      "name": "Premium",
+      "prices": [
+        {
+          "id": "monthly",
+          "label": "Monthly",
+          "amount_inr": 299,
+          "period": "month",
+          "example": true
+        },
+        {
+          "id": "yearly",
+          "label": "Yearly",
+          "amount_inr": 2499,
+          "period": "year",
+          "example": true,
+          "per_month_inr_computed": "round(2499 / 12) = 208"
+        }
+      ],
+      "price_note": "Example prices, placeholders only. Real prices are set in the stores and shown from them."
+    }
+  ],
+  "comparison": {
+    "note": "Shown to users. Only what the prototype really locks: the AI coach and the Premium programs. No row promises a future lock.",
+    "rows": [
+      {
+        "id": "plans",
+        "label": "Workout programs",
+        "free": "Free programs",
+        "premium": "All programs",
+        "locked_ids_rule": "programs.json access: premium"
+      },
+      {
+        "id": "ai_coach",
+        "label": "AI coach",
+        "free": null,
+        "premium": "Included"
+      }
+    ],
+    "empty_cell_key": "copy.not_included"
+  },
+  "purchase_mock": {
+    "label": "Mock: purchases aren't available in the prototype",
+    "body": "In the app, the Google Play or App Store payment sheet opens here. In this prototype nothing is charged and your plan doesn't change.",
+    "close": "Close",
+    "ends_with": "The sheet closes back to the subscription screen. There is no success state and the plan stays as it was."
+  },
+  "restore": {
+    "action": "Restore purchases",
+    "prototype_message": "Prototype: there's nothing to restore here. In the app, this checks your Google Play or App Store account for an active subscription."
+  },
+  "status": {
+    "free": "Free plan",
+    "premium_demo": "Premium (demo)",
+    "premium_demo_renewal": "Renews on {date} (demo)",
+    "premium_demo_note": "Demo plan from the prototype sidebar. No payment was made.",
+    "active": "Premium, renews on {date}",
+    "in_grace": "Payment failed. You keep Premium until {date}. Fix your payment in Google Play or App Store.",
+    "on_hold": "Premium is paused because the payment failed. Fix your payment in Google Play or App Store to get it back.",
+    "cancelled": "Premium until {date}. It won't renew.",
+    "expired": "Premium ended",
+    "refunded": "Refunded. Premium ended.",
+    "revoked": "Premium was removed by the store."
+  },
+  "legal": {
+    "needs_legal_review": true,
+    "lines": [
+      "Premium renews automatically at the end of each period unless you cancel before it renews.",
+      "Cancel any time in your Google Play or App Store subscription settings. You keep Premium until the end of the period you paid for."
+    ]
+  },
+  "copy_note": "All subscription UI strings live in this file (copy, plus purchase_mock, restore, status, legal). copy_profile.json has none.",
+  "copy": {
+    "title": "Premium",
+    "upgrade_title": "Upgrade to Premium",
+    "intro": "Premium adds the AI coach and the Premium programs.",
+    "compare_title": "Compare plans",
+    "col_free": "Free",
+    "col_premium": "Premium",
+    "locked_tag": "Premium",
+    "lock_name": "{feature}, Premium",
+    "price_monthly": "₹{amount} a month",
+    "price_yearly": "₹{amount} a year",
+    "price_yearly_per_month": "About ₹{amount} a month, billed yearly",
+    "example_price_label": "Example price",
+    "choose_plan_name": "{plan}, {price}, example price",
+    "upgrade": "Upgrade",
+    "locked_program_title": "Part of Premium",
+    "locked_program_body": "You can see what's in this program. Upgrade to start it.",
+    "locked_coach_title": "AI coach is part of Premium",
+    "locked_coach_body": "Ask for workouts, alternatives and explanations built from your training.",
+    "status_title": "Subscription",
+    "manage": "Manage subscription",
+    "manage_prototype": "Prototype: there's no store account to manage. In the app, this opens your Google Play or App Store subscriptions.",
+    "legal_review_tag": "Draft wording, needs legal review",
+    "not_included": "Not included",
+    "billing_period_legend": "Billing period",
+    "continue_with": "Continue with {period}",
+    "period_yearly": "yearly",
+    "period_monthly": "monthly",
+    "started_on": "Started on {date} (demo)"
+  },
+  "spec_reference": {
+    "not_shown": true,
+    "note": "Internal only. The spec §26 Free and Premium lists, kept for later product decisions. The user decided the prototype's locks on 2026-12-03 (PLAN.md v0.7, Premium scope). Don't show these rows or promise them as future Premium features.",
+    "free": [
+      "Basic exercise library",
+      "Basic anatomy exploration",
+      "Basic workout tracking",
+      "Limited workout plans"
+    ],
+    "premium": [
+      "Advanced anatomy",
+      "AI personal coach",
+      "Advanced workout plans",
+      "Detailed analytics",
+      "Personalized nutrition",
+      "Additional training programs"
+    ]
+  },
+  "renewal_rule": "renews_on = started_on + 1 period of the chosen price (month or year), same day of month.",
+  "copy_v1_0_note": "Naming: every action that opens this screen for a Free user says copy.upgrade ('Upgrade'), and the screen title is copy.upgrade_title ('Upgrade to Premium'). copy.title ('Premium') is used only when the user already has Premium (demo), where 'Upgrade' would be wrong. Comparison values changed in v1.0: 'Free and Premium programs' -> 'All programs', compare_title 'Free and Premium' -> 'Compare plans'.",
+  "strings": {
+    "upgrade_with": "Upgrade {period}"
+  }
+}

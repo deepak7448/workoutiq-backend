@@ -1,4 +1,4 @@
-"""coach.json, read once at startup from fitzone-design/data (never copied): the fixed-reply groups
+"""coach.json, read once at startup from seed_data/ (a copy of fitzone-design/data): the fixed-reply groups
 (self_harm, red_flag, safety, checked in `fixed_reply_order`) with their patterns and replies
 (ARCHITECTURE §16 step 3), and the suggested prompts' labels. Hindi replies and labels come from the
 `i18n/hi_IN/coach.json` overlay."""

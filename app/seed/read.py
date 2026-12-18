@@ -1,5 +1,5 @@
-"""Reads and checks every seed file in place (fitzone-design/data, never copied). Any problem stops the load
-before anything is written, and every problem names its file and id."""
+"""Reads and checks every seed file in seed_data/ (the copy of fitzone-design/data). Any problem stops the
+load before anything is written, and every problem names its file and id."""
 
 from collections import Counter
 from collections.abc import Iterable

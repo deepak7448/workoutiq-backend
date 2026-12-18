@@ -1,0 +1,833 @@
+[
+  {
+    "id": "pectoralis_major_clavicular",
+    "display_name": "Pectoralis major (clavicular head)",
+    "common_name": "Upper chest",
+    "group": "chest",
+    "location": "Upper part of the chest, running from the inner half of the collarbone to the front of the upper arm.",
+    "primary_function": "Raises the arm forward and upward (shoulder flexion).",
+    "secondary_function": "Helps bring the arm across the body (horizontal adduction).",
+    "related": [
+      "pectoralis_major_sternal",
+      "deltoid_anterior",
+      "pectoralis_minor"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "pectoralis_major_sternal",
+    "display_name": "Pectoralis major (sternal head)",
+    "common_name": "Mid and lower chest",
+    "group": "chest",
+    "location": "Larger lower part of the chest, running from the breastbone and upper ribs to the front of the upper arm.",
+    "primary_function": "Brings the arm across the body and down toward the side (horizontal adduction and adduction).",
+    "secondary_function": "Rotates the upper arm inward and helps pull the arm down from overhead.",
+    "related": [
+      "pectoralis_major_clavicular",
+      "deltoid_anterior",
+      "triceps_lateral_head"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "pectoralis_minor",
+    "display_name": "Pectoralis minor",
+    "common_name": "Deep chest",
+    "group": "chest",
+    "location": "Under the pectoralis major, running from the 3rd to 5th ribs to the front of the shoulder blade (coracoid process).",
+    "primary_function": "Pulls the shoulder blade forward and down.",
+    "secondary_function": "Can help lift the ribs during hard breathing.",
+    "related": [
+      "pectoralis_major_sternal",
+      "pectoralis_major_clavicular",
+      "trapezius"
+    ],
+    "layer": "deep",
+    "views": []
+  },
+  {
+    "id": "latissimus_dorsi",
+    "display_name": "Latissimus dorsi",
+    "common_name": "Lats",
+    "group": "back",
+    "location": "Broad, flat muscle across the mid and lower back, running from the spine and pelvis to the front of the upper arm.",
+    "primary_function": "Pulls the arm down and back toward the body (shoulder extension and adduction).",
+    "secondary_function": "Rotates the upper arm inward.",
+    "related": [
+      "teres_major",
+      "rhomboid_major",
+      "trapezius",
+      "biceps_long_head"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "trapezius",
+    "display_name": "Trapezius",
+    "common_name": "Traps",
+    "group": "back",
+    "location": "Large diamond-shaped muscle from the base of the skull and neck down to the mid back, attaching to the collarbones and shoulder blades.",
+    "primary_function": "Moves and steadies the shoulder blades: the upper part lifts them, the middle part pulls them together, the lower part pulls them down.",
+    "secondary_function": "The upper part helps tilt and turn the head.",
+    "related": [
+      "rhomboid_major",
+      "rhomboid_minor",
+      "deltoid_posterior",
+      "latissimus_dorsi"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "rhomboid_major",
+    "display_name": "Rhomboid major",
+    "common_name": "Lower rhomboid",
+    "group": "back",
+    "location": "Under the trapezius, between the upper spine (2nd to 5th thoracic vertebrae) and the inner edge of the shoulder blade.",
+    "primary_function": "Pulls the shoulder blades toward the spine (retraction).",
+    "secondary_function": "Helps rotate the shoulder blade downward and hold it against the ribcage.",
+    "related": [
+      "rhomboid_minor",
+      "trapezius",
+      "latissimus_dorsi"
+    ],
+    "layer": "deep",
+    "views": []
+  },
+  {
+    "id": "rhomboid_minor",
+    "display_name": "Rhomboid minor",
+    "common_name": "Upper rhomboid",
+    "group": "back",
+    "location": "Under the trapezius, just above the rhomboid major, between the lowest neck and highest chest vertebrae and the shoulder blade.",
+    "primary_function": "Pulls the shoulder blades toward the spine (retraction).",
+    "secondary_function": "Helps rotate the shoulder blade downward and hold it against the ribcage.",
+    "related": [
+      "rhomboid_major",
+      "trapezius"
+    ],
+    "layer": "deep",
+    "views": []
+  },
+  {
+    "id": "teres_major",
+    "display_name": "Teres major",
+    "common_name": "Lower shoulder blade",
+    "group": "back",
+    "location": "Runs from the lower outer corner of the shoulder blade to the front of the upper arm, just above the lats.",
+    "primary_function": "Pulls the arm down and back, working with the lats.",
+    "secondary_function": "Rotates the upper arm inward.",
+    "related": [
+      "latissimus_dorsi",
+      "teres_minor",
+      "triceps_long_head"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "erector_spinae",
+    "display_name": "Erector spinae",
+    "common_name": "Lower back",
+    "group": "back",
+    "location": "Columns of muscle running along both sides of the spine, from the pelvis up to the base of the skull; most visible in the lower back.",
+    "primary_function": "Straightens and extends the spine.",
+    "secondary_function": "Bends the spine to the side and holds the trunk upright against gravity.",
+    "related": [
+      "gluteus_maximus",
+      "latissimus_dorsi",
+      "biceps_femoris"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back"
+    ]
+  },
+  {
+    "id": "deltoid_anterior",
+    "display_name": "Deltoid (anterior)",
+    "common_name": "Front shoulder",
+    "group": "shoulders",
+    "location": "Front of the shoulder, running from the outer collarbone to the outer upper arm.",
+    "primary_function": "Raises the arm forward (shoulder flexion).",
+    "secondary_function": "Rotates the upper arm inward and helps bring the arm across the body.",
+    "related": [
+      "deltoid_lateral",
+      "pectoralis_major_clavicular",
+      "triceps_lateral_head"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "deltoid_lateral",
+    "display_name": "Deltoid (lateral)",
+    "common_name": "Side shoulder",
+    "group": "shoulders",
+    "location": "Outer side of the shoulder, running from the top of the shoulder blade (acromion) to the outer upper arm.",
+    "primary_function": "Raises the arm out to the side (abduction).",
+    "secondary_function": null,
+    "related": [
+      "deltoid_anterior",
+      "deltoid_posterior",
+      "trapezius"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "deltoid_posterior",
+    "display_name": "Deltoid (posterior)",
+    "common_name": "Rear shoulder",
+    "group": "shoulders",
+    "location": "Back of the shoulder, running from the ridge of the shoulder blade to the outer upper arm.",
+    "primary_function": "Moves the arm backward and out to the side (horizontal abduction).",
+    "secondary_function": "Helps extend the shoulder and rotate the upper arm outward.",
+    "related": [
+      "deltoid_lateral",
+      "teres_minor",
+      "rhomboid_major",
+      "trapezius"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "teres_minor",
+    "display_name": "Teres minor",
+    "common_name": "Rotator cuff (teres minor)",
+    "group": "shoulders",
+    "location": "Small muscle along the outer edge of the shoulder blade, running to the back of the upper arm. One of the four rotator cuff muscles.",
+    "primary_function": "Rotates the upper arm outward.",
+    "secondary_function": "Helps keep the head of the upper arm centred in the shoulder socket.",
+    "related": [
+      "teres_major",
+      "deltoid_posterior",
+      "trapezius"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back"
+    ]
+  },
+  {
+    "id": "biceps_long_head",
+    "display_name": "Biceps brachii (long head)",
+    "common_name": "Biceps (outer)",
+    "group": "arms",
+    "location": "Outer part of the biceps at the front of the upper arm; its tendon starts just above the shoulder socket.",
+    "primary_function": "Bends the elbow and turns the palm up (supination).",
+    "secondary_function": "Helps raise the arm forward at the shoulder.",
+    "related": [
+      "biceps_short_head",
+      "brachialis",
+      "brachioradialis"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "biceps_short_head",
+    "display_name": "Biceps brachii (short head)",
+    "common_name": "Biceps (inner)",
+    "group": "arms",
+    "location": "Inner part of the biceps at the front of the upper arm, starting at the front of the shoulder blade (coracoid process).",
+    "primary_function": "Bends the elbow and turns the palm up (supination).",
+    "secondary_function": "Helps raise the arm forward at the shoulder.",
+    "related": [
+      "biceps_long_head",
+      "brachialis",
+      "pectoralis_minor"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "brachialis",
+    "display_name": "Brachialis",
+    "common_name": "Deep upper arm",
+    "group": "arms",
+    "location": "Under the biceps on the lower front of the upper arm, attaching to the ulna just below the elbow; a strip shows at the sides of the arm.",
+    "primary_function": "Bends the elbow, whatever the forearm position.",
+    "secondary_function": null,
+    "related": [
+      "biceps_long_head",
+      "biceps_short_head",
+      "brachioradialis"
+    ],
+    "layer": "superficial",
+    "views": [
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "triceps_long_head",
+    "display_name": "Triceps brachii (long head)",
+    "common_name": "Triceps (inner back)",
+    "group": "arms",
+    "location": "Inner back of the upper arm. The only triceps head that crosses the shoulder, starting just below the shoulder socket.",
+    "primary_function": "Straightens the elbow.",
+    "secondary_function": "Helps bring the arm down and back at the shoulder.",
+    "related": [
+      "triceps_lateral_head",
+      "triceps_medial_head",
+      "teres_major"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "triceps_lateral_head",
+    "display_name": "Triceps brachii (lateral head)",
+    "common_name": "Triceps (outer)",
+    "group": "arms",
+    "location": "Outer back of the upper arm, forming the outer part of the horseshoe shape.",
+    "primary_function": "Straightens the elbow.",
+    "secondary_function": null,
+    "related": [
+      "triceps_long_head",
+      "triceps_medial_head",
+      "deltoid_posterior"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "triceps_medial_head",
+    "display_name": "Triceps brachii (medial head)",
+    "common_name": "Triceps (deep)",
+    "group": "arms",
+    "location": "Deep part of the back of the upper arm, mostly under the long and lateral heads; it shows near the elbow.",
+    "primary_function": "Straightens the elbow.",
+    "secondary_function": null,
+    "related": [
+      "triceps_long_head",
+      "triceps_lateral_head"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back"
+    ]
+  },
+  {
+    "id": "wrist_flexors",
+    "display_name": "Wrist flexors",
+    "common_name": "Forearm (palm side)",
+    "group": "forearms",
+    "location": "Group of muscles on the palm side of the forearm, starting near the inner elbow and running to the wrist and hand.",
+    "primary_function": "Bends the wrist toward the palm (wrist flexion).",
+    "secondary_function": "Helps tilt the wrist toward the thumb or little-finger side.",
+    "related": [
+      "wrist_extensors",
+      "pronators",
+      "brachioradialis"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "wrist_extensors",
+    "display_name": "Wrist extensors",
+    "common_name": "Forearm (back side)",
+    "group": "forearms",
+    "location": "Group of muscles on the back of the forearm, starting near the outer elbow and running to the wrist and hand.",
+    "primary_function": "Bends the wrist backward (wrist extension).",
+    "secondary_function": "Steadies the wrist when you grip.",
+    "related": [
+      "wrist_flexors",
+      "brachioradialis",
+      "supinator"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "brachioradialis",
+    "display_name": "Brachioradialis",
+    "common_name": "Forearm (thumb side)",
+    "group": "forearms",
+    "location": "Along the thumb side of the forearm, from the lower outer upper arm to just above the wrist.",
+    "primary_function": "Bends the elbow, most strongly with the thumb pointing up (neutral grip).",
+    "secondary_function": "Helps turn the forearm back toward a neutral position from palm-up or palm-down.",
+    "related": [
+      "brachialis",
+      "biceps_long_head",
+      "wrist_extensors"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "pronators",
+    "display_name": "Pronators",
+    "common_name": "Forearm rotators (palm down)",
+    "group": "forearms",
+    "location": "Pronator teres, on the palm side just below the inner elbow, and pronator quadratus, deep just above the wrist.",
+    "primary_function": "Turns the palm down (pronation).",
+    "secondary_function": "Pronator teres also helps bend the elbow slightly.",
+    "related": [
+      "supinator",
+      "wrist_flexors",
+      "brachioradialis"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front"
+    ]
+  },
+  {
+    "id": "supinator",
+    "display_name": "Supinator",
+    "common_name": "Forearm rotator (palm up)",
+    "group": "forearms",
+    "location": "Deep in the upper back of the forearm, wrapping around the radius just below the elbow.",
+    "primary_function": "Turns the palm up (supination), especially when the elbow is straight.",
+    "secondary_function": null,
+    "related": [
+      "pronators",
+      "biceps_long_head",
+      "wrist_extensors"
+    ],
+    "layer": "deep",
+    "views": []
+  },
+  {
+    "id": "rectus_abdominis",
+    "display_name": "Rectus abdominis",
+    "common_name": "Abs",
+    "group": "core",
+    "location": "Front of the abdomen, running from the lower ribs and breastbone down to the pubic bone.",
+    "primary_function": "Bends the trunk forward (spinal flexion).",
+    "secondary_function": "Helps tilt the pelvis backward and keep the trunk stable.",
+    "related": [
+      "external_oblique",
+      "internal_oblique",
+      "transverse_abdominis",
+      "hip_flexors"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front"
+    ]
+  },
+  {
+    "id": "external_oblique",
+    "display_name": "External oblique",
+    "common_name": "Obliques",
+    "group": "core",
+    "location": "Outermost layer on the sides and front of the abdomen, running from the lower ribs down and inward to the pelvis and midline.",
+    "primary_function": "Rotates the trunk to the opposite side and bends it to the same side.",
+    "secondary_function": "Helps bend the trunk forward and press the abdomen in.",
+    "related": [
+      "internal_oblique",
+      "rectus_abdominis",
+      "transverse_abdominis"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "internal_oblique",
+    "display_name": "Internal oblique",
+    "common_name": "Inner obliques",
+    "group": "core",
+    "location": "Under the external oblique on the sides of the abdomen, with fibres running roughly at right angles to it.",
+    "primary_function": "Rotates the trunk to the same side and bends it to the same side.",
+    "secondary_function": "Helps bend the trunk forward and press the abdomen in.",
+    "related": [
+      "external_oblique",
+      "transverse_abdominis",
+      "rectus_abdominis"
+    ],
+    "layer": "deep",
+    "views": []
+  },
+  {
+    "id": "transverse_abdominis",
+    "display_name": "Transverse abdominis",
+    "common_name": "Deep core",
+    "group": "core",
+    "location": "Deepest abdominal layer, wrapping around the abdomen horizontally like a belt.",
+    "primary_function": "Draws in and compresses the abdomen, helping brace the trunk.",
+    "secondary_function": "Helps push air out during forced breathing.",
+    "related": [
+      "internal_oblique",
+      "external_oblique",
+      "rectus_abdominis"
+    ],
+    "layer": "deep",
+    "views": []
+  },
+  {
+    "id": "gluteus_maximus",
+    "display_name": "Gluteus maximus",
+    "common_name": "Glutes",
+    "group": "glutes",
+    "location": "Largest muscle of the buttock, running from the back of the pelvis and sacrum to the upper thighbone and the IT band.",
+    "primary_function": "Extends the hip, driving the thigh back (as when standing up from a squat).",
+    "secondary_function": "Rotates the thigh outward.",
+    "related": [
+      "gluteus_medius",
+      "biceps_femoris",
+      "erector_spinae",
+      "adductors"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "gluteus_medius",
+    "display_name": "Gluteus medius",
+    "common_name": "Side glutes",
+    "group": "glutes",
+    "location": "Upper outer buttock, partly under the gluteus maximus, running from the outer pelvis to the top of the thighbone.",
+    "primary_function": "Moves the thigh out to the side (abduction).",
+    "secondary_function": "Keeps the pelvis level when you stand on one leg.",
+    "related": [
+      "gluteus_minimus",
+      "gluteus_maximus",
+      "external_oblique"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "gluteus_minimus",
+    "display_name": "Gluteus minimus",
+    "common_name": "Deep side glutes",
+    "group": "glutes",
+    "location": "Under the gluteus medius on the outer pelvis; the smallest and deepest gluteal muscle.",
+    "primary_function": "Moves the thigh out to the side, working with the gluteus medius.",
+    "secondary_function": "Helps keep the pelvis level when you stand on one leg.",
+    "related": [
+      "gluteus_medius",
+      "gluteus_maximus"
+    ],
+    "layer": "deep",
+    "views": []
+  },
+  {
+    "id": "rectus_femoris",
+    "display_name": "Rectus femoris",
+    "common_name": "Quads (middle)",
+    "group": "legs",
+    "location": "Down the middle of the front thigh; the only quadriceps muscle that crosses the hip.",
+    "primary_function": "Straightens the knee.",
+    "secondary_function": "Helps lift the thigh forward (hip flexion).",
+    "related": [
+      "vastus_lateralis",
+      "vastus_medialis",
+      "vastus_intermedius",
+      "hip_flexors"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "vastus_lateralis",
+    "display_name": "Vastus lateralis",
+    "common_name": "Outer quad",
+    "group": "legs",
+    "location": "Outer side of the front thigh; the largest of the quadriceps.",
+    "primary_function": "Straightens the knee.",
+    "secondary_function": null,
+    "related": [
+      "rectus_femoris",
+      "vastus_intermedius",
+      "vastus_medialis"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "vastus_medialis",
+    "display_name": "Vastus medialis",
+    "common_name": "Inner quad (teardrop)",
+    "group": "legs",
+    "location": "Inner lower front thigh, forming the teardrop shape just above the knee.",
+    "primary_function": "Straightens the knee.",
+    "secondary_function": null,
+    "related": [
+      "rectus_femoris",
+      "vastus_lateralis",
+      "adductors"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front"
+    ]
+  },
+  {
+    "id": "vastus_intermedius",
+    "display_name": "Vastus intermedius",
+    "common_name": "Deep quad",
+    "group": "legs",
+    "location": "Under the rectus femoris in the middle of the front thigh, lying directly on the thighbone.",
+    "primary_function": "Straightens the knee.",
+    "secondary_function": null,
+    "related": [
+      "rectus_femoris",
+      "vastus_lateralis",
+      "vastus_medialis"
+    ],
+    "layer": "deep",
+    "views": []
+  },
+  {
+    "id": "biceps_femoris",
+    "display_name": "Biceps femoris",
+    "common_name": "Outer hamstring",
+    "group": "legs",
+    "location": "Outer back of the thigh, with a long head from the sitting bone and a short head from the thighbone, joining near the outer knee.",
+    "primary_function": "Bends the knee.",
+    "secondary_function": "The long head also extends the hip.",
+    "related": [
+      "semitendinosus",
+      "semimembranosus",
+      "gluteus_maximus"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "semitendinosus",
+    "display_name": "Semitendinosus",
+    "common_name": "Inner hamstring (surface)",
+    "group": "legs",
+    "location": "Inner back of the thigh, from the sitting bone to the inner shin, ending in a long cord-like tendon.",
+    "primary_function": "Bends the knee and extends the hip.",
+    "secondary_function": "Rotates the bent knee inward.",
+    "related": [
+      "semimembranosus",
+      "biceps_femoris",
+      "adductors"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back"
+    ]
+  },
+  {
+    "id": "semimembranosus",
+    "display_name": "Semimembranosus",
+    "common_name": "Inner hamstring (underneath)",
+    "group": "legs",
+    "location": "Inner back of the thigh, largely under the semitendinosus, from the sitting bone to the back of the inner shin.",
+    "primary_function": "Bends the knee and extends the hip.",
+    "secondary_function": "Rotates the bent knee inward.",
+    "related": [
+      "semitendinosus",
+      "biceps_femoris",
+      "adductors"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back"
+    ]
+  },
+  {
+    "id": "sartorius",
+    "display_name": "Sartorius",
+    "common_name": "Tailor's muscle",
+    "group": "legs",
+    "location": "Long strap-like muscle crossing the front of the thigh diagonally, from the outer front of the pelvis to the inner knee.",
+    "primary_function": "Helps bend the hip and the knee.",
+    "secondary_function": "Helps rotate the thigh outward and move it out to the side.",
+    "related": [
+      "rectus_femoris",
+      "hip_flexors",
+      "adductors"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "adductors",
+    "display_name": "Adductors",
+    "common_name": "Inner thigh",
+    "group": "legs",
+    "location": "Group on the inner thigh (adductor longus, brevis and magnus, plus gracilis and pectineus), running from the pelvis to the thighbone and knee.",
+    "primary_function": "Brings the thigh in toward the midline (adduction).",
+    "secondary_function": "Part of the adductor magnus helps extend the hip.",
+    "related": [
+      "vastus_medialis",
+      "gluteus_maximus",
+      "semimembranosus"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "back"
+    ]
+  },
+  {
+    "id": "hip_flexors",
+    "display_name": "Hip flexors (iliopsoas)",
+    "common_name": "Hip flexors",
+    "group": "legs",
+    "location": "Deep at the front of the hip, running from the lower spine and inner pelvis to the top of the thighbone.",
+    "primary_function": "Lifts the thigh toward the trunk (hip flexion).",
+    "secondary_function": "Helps lift the trunk toward the thighs when the legs are fixed, as in a sit-up.",
+    "related": [
+      "rectus_femoris",
+      "sartorius",
+      "rectus_abdominis"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front"
+    ]
+  },
+  {
+    "id": "gastrocnemius",
+    "display_name": "Gastrocnemius",
+    "common_name": "Calf",
+    "group": "calves",
+    "location": "Upper back of the lower leg; two heads form the calf bulge and join the Achilles tendon.",
+    "primary_function": "Points the foot down (plantarflexion), most strongly with the knee straight.",
+    "secondary_function": "Helps bend the knee.",
+    "related": [
+      "soleus",
+      "biceps_femoris",
+      "tibialis_anterior"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "soleus",
+    "display_name": "Soleus",
+    "common_name": "Lower calf",
+    "group": "calves",
+    "location": "Broad flat muscle under the gastrocnemius in the lower calf, also joining the Achilles tendon; its edges show on both sides of the lower leg.",
+    "primary_function": "Points the foot down, and stays effective when the knee is bent.",
+    "secondary_function": "Helps keep the body steady when standing.",
+    "related": [
+      "gastrocnemius",
+      "tibialis_anterior"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "tibialis_anterior",
+    "display_name": "Tibialis anterior",
+    "common_name": "Shin",
+    "group": "calves",
+    "location": "Front of the lower leg, just outside the shinbone, running down to the inner foot.",
+    "primary_function": "Lifts the foot up toward the shin (dorsiflexion).",
+    "secondary_function": "Turns the sole of the foot inward (inversion).",
+    "related": [
+      "gastrocnemius",
+      "soleus"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  }
+]

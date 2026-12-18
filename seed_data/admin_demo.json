@@ -1,0 +1,1469 @@
+{
+  "version": "0.9",
+  "sample": true,
+  "note": "Sample data for the admin prototype (PLAN.md v0.9). Fictional people, not real records. Every screen that shows it carries the 'Sample data' tag (copy_admin.json common.sample_tag). Changes made in the prototype live in memory and reset on reload.",
+  "as_of": "2026-12-06",
+  "conventions": {
+    "timezone": "Dates are IST (+05:30). Date-only fields are YYYY-MM-DD.",
+    "names": "Indian first name and a last initial only. Emails use example.com, except the demo user, who keeps demo.json's sign-in email.",
+    "not_stored": "No passwords, phone numbers or health data in this file. The user detail screen shows only these fields.",
+    "role": "user for app users. Staff accounts carry their admin role (admin, content_editor, support) and are listed in admin_staff.",
+    "exercise_status": "exercises.json has no status field. Every exercise in exercises.json counts as published; new exercises made in the admin start as draft."
+  },
+  "users": [
+    {
+      "id": "u_001",
+      "display_name": "Aarav S.",
+      "email": "demo@workoutiq.app",
+      "plan": "premium",
+      "status": "active",
+      "joined": "2026-10-01",
+      "last_active": "2026-12-03",
+      "workouts_logged": 27,
+      "country": "IN",
+      "role": "user",
+      "demo_user": true,
+      "demo_user_note": "The demo user from demo.json (name Aarav, email demo_auth.existing_account_email, plan from demo.json subscription, workouts_logged = len(demo.json history))."
+    },
+    {
+      "id": "u_002",
+      "display_name": "Diya R.",
+      "email": "diya.r@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-09-04",
+      "last_active": "2026-12-06",
+      "workouts_logged": 41,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_003",
+      "display_name": "Vihaan M.",
+      "email": "vihaan.m@example.com",
+      "plan": "premium",
+      "status": "active",
+      "joined": "2026-09-07",
+      "last_active": "2026-12-05",
+      "workouts_logged": 52,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_004",
+      "display_name": "Ananya P.",
+      "email": "ananya.p@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-09-12",
+      "last_active": "2026-12-04",
+      "workouts_logged": 33,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_005",
+      "display_name": "Arjun K.",
+      "email": "arjun.k@example.com",
+      "plan": "premium",
+      "status": "active",
+      "joined": "2026-09-15",
+      "last_active": "2026-12-06",
+      "workouts_logged": 58,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_006",
+      "display_name": "Ishaan T.",
+      "email": "ishaan.t@example.com",
+      "plan": "free",
+      "status": "suspended",
+      "joined": "2026-09-20",
+      "last_active": "2026-11-02",
+      "workouts_logged": 6,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_007",
+      "display_name": "Saanvi G.",
+      "email": "saanvi.g@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-09-23",
+      "last_active": "2026-11-18",
+      "workouts_logged": 12,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_008",
+      "display_name": "Kabir N.",
+      "email": "kabir.n@example.com",
+      "plan": "premium",
+      "status": "active",
+      "joined": "2026-09-28",
+      "last_active": "2026-12-02",
+      "workouts_logged": 39,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_009",
+      "display_name": "Myra J.",
+      "email": "myra.j@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-10-03",
+      "last_active": "2026-12-01",
+      "workouts_logged": 21,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_010",
+      "display_name": "Reyansh B.",
+      "email": "reyansh.b@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-10-09",
+      "last_active": "2026-11-24",
+      "workouts_logged": 9,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_011",
+      "display_name": "Aditi V.",
+      "email": "aditi.v@example.com",
+      "plan": "premium",
+      "status": "active",
+      "joined": "2026-10-14",
+      "last_active": "2026-12-06",
+      "workouts_logged": 30,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_012",
+      "display_name": "Vivaan C.",
+      "email": "vivaan.c@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-10-20",
+      "last_active": "2026-10-29",
+      "workouts_logged": 2,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_013",
+      "display_name": "Kiara D.",
+      "email": "kiara.d@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-10-26",
+      "last_active": "2026-12-05",
+      "workouts_logged": 18,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_014",
+      "display_name": "Ayaan H.",
+      "email": "ayaan.h@example.com",
+      "plan": "premium",
+      "status": "active",
+      "joined": "2026-11-02",
+      "last_active": "2026-12-03",
+      "workouts_logged": 16,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_015",
+      "display_name": "Navya L.",
+      "email": "navya.l@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-11-06",
+      "last_active": "2026-11-30",
+      "workouts_logged": 7,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_016",
+      "display_name": "Krishna A.",
+      "email": "krishna.a@example.com",
+      "plan": "free",
+      "status": "suspended",
+      "joined": "2026-11-09",
+      "last_active": "2026-11-15",
+      "workouts_logged": 1,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_017",
+      "display_name": "Riya S.",
+      "email": "riya.s@example.com",
+      "plan": "premium",
+      "status": "active",
+      "joined": "2026-11-13",
+      "last_active": "2026-12-06",
+      "workouts_logged": 11,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_018",
+      "display_name": "Dhruv P.",
+      "email": "dhruv.p@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-11-19",
+      "last_active": "2026-12-04",
+      "workouts_logged": 5,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_019",
+      "display_name": "Tara M.",
+      "email": "tara.m@example.com",
+      "plan": "premium",
+      "status": "active",
+      "joined": "2026-11-24",
+      "last_active": "2026-12-05",
+      "workouts_logged": 6,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_020",
+      "display_name": "Kavya R.",
+      "email": "kavya.r@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-12-01",
+      "last_active": "2026-12-06",
+      "workouts_logged": 3,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_021",
+      "display_name": "Yash G.",
+      "email": "yash.g@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-12-04",
+      "last_active": "2026-12-04",
+      "workouts_logged": 0,
+      "country": "IN",
+      "role": "user"
+    },
+    {
+      "id": "u_022",
+      "display_name": "Meera K.",
+      "email": "meera.k@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-09-01",
+      "last_active": "2026-12-06",
+      "workouts_logged": 14,
+      "country": "IN",
+      "role": "admin"
+    },
+    {
+      "id": "u_023",
+      "display_name": "Rohan D.",
+      "email": "rohan.d@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-09-01",
+      "last_active": "2026-12-05",
+      "workouts_logged": 8,
+      "country": "IN",
+      "role": "content_editor"
+    },
+    {
+      "id": "u_024",
+      "display_name": "Fatima A.",
+      "email": "fatima.a@example.com",
+      "plan": "free",
+      "status": "active",
+      "joined": "2026-09-02",
+      "last_active": "2026-12-06",
+      "workouts_logged": 4,
+      "country": "IN",
+      "role": "support"
+    }
+  ],
+  "admin_staff": {
+    "sample": true,
+    "note": "One account per role, for the sidebar 'Sign in as' tool. Each is also a row in users.",
+    "accounts": [
+      {
+        "user_id": "u_022",
+        "role": "admin"
+      },
+      {
+        "user_id": "u_023",
+        "role": "content_editor"
+      },
+      {
+        "user_id": "u_024",
+        "role": "support"
+      }
+    ],
+    "sign_in_mock": {
+      "note": "Prototype mock, not real auth. A staff email above with the demo password from demo.json (demo_auth.demo_password) signs in as that role. Anything else shows copy_admin.json sign_in.error_wrong. 'Sign in as' in the sidebar skips the form.",
+      "password_ref": "demo.json demo_auth.demo_password"
+    }
+  },
+  "roles": {
+    "source": "PLAN.md v0.9, Roles (RBAC)",
+    "actions": [
+      "view",
+      "create",
+      "edit",
+      "delete",
+      "publish"
+    ],
+    "areas": [
+      {
+        "id": "dashboard",
+        "applicable_actions": [
+          "view"
+        ]
+      },
+      {
+        "id": "audit",
+        "applicable_actions": [
+          "view"
+        ]
+      },
+      {
+        "id": "users",
+        "applicable_actions": [
+          "view",
+          "edit",
+          "delete"
+        ]
+      },
+      {
+        "id": "exercises",
+        "applicable_actions": [
+          "view",
+          "create",
+          "edit",
+          "delete",
+          "publish"
+        ]
+      },
+      {
+        "id": "muscles",
+        "applicable_actions": [
+          "view",
+          "create",
+          "edit",
+          "delete"
+        ]
+      },
+      {
+        "id": "mapping",
+        "applicable_actions": [
+          "view",
+          "edit"
+        ]
+      },
+      {
+        "id": "anatomy",
+        "applicable_actions": [
+          "view"
+        ]
+      },
+      {
+        "id": "media",
+        "applicable_actions": [
+          "view",
+          "create",
+          "delete"
+        ]
+      },
+      {
+        "id": "programs",
+        "applicable_actions": [
+          "view",
+          "create",
+          "edit",
+          "delete",
+          "publish"
+        ]
+      },
+      {
+        "id": "nutrition",
+        "applicable_actions": [
+          "view",
+          "create",
+          "edit",
+          "delete"
+        ]
+      },
+      {
+        "id": "featured",
+        "applicable_actions": [
+          "view",
+          "create",
+          "edit",
+          "delete"
+        ]
+      },
+      {
+        "id": "reports",
+        "applicable_actions": [
+          "view",
+          "edit"
+        ]
+      },
+      {
+        "id": "subscriptions",
+        "applicable_actions": [
+          "view"
+        ]
+      },
+      {
+        "id": "config",
+        "applicable_actions": [
+          "view",
+          "edit"
+        ]
+      }
+    ],
+    "action_meaning": {
+      "audit.view": "See the audit log: the dashboard's Recent changes list and the All changes page. Admin and support only (user decision 2026-12-11).",
+      "users.edit": "Suspend or restore. Plan and email are read-only in the admin.",
+      "users.delete": "Admin only. Needs the user's email typed to confirm.",
+      "anatomy.view": "Open the read-only 3D viewer of the body model that ships with the admin (DECISIONS D-22). The server has no 3D model, so there is nothing to upload, map or publish.",
+      "media.create": "Upload an image or video to a slot.",
+      "reports.edit": "Change status and add a note.",
+      "config.edit": "Change any setting on the Config screen: the feature flags, the maintenance message, the minimum app version, the sign-in email names, the limits, image sizes, the free plan, upload limits and the coach limits. Each change has a confirm step and is written to the audit log.",
+      "featured.edit": "Change dates or the featured item. Featured slots have no draft, so there's no publish."
+    },
+    "matrix": {
+      "admin": {
+        "dashboard": [
+          "view"
+        ],
+        "audit": [
+          "view"
+        ],
+        "users": [
+          "view",
+          "edit",
+          "delete"
+        ],
+        "exercises": [
+          "view",
+          "create",
+          "edit",
+          "delete",
+          "publish"
+        ],
+        "muscles": [
+          "view",
+          "create",
+          "edit",
+          "delete"
+        ],
+        "mapping": [
+          "view",
+          "edit"
+        ],
+        "anatomy": [
+          "view"
+        ],
+        "media": [
+          "view",
+          "create",
+          "delete"
+        ],
+        "programs": [
+          "view",
+          "create",
+          "edit",
+          "delete",
+          "publish"
+        ],
+        "nutrition": [
+          "view",
+          "create",
+          "edit",
+          "delete"
+        ],
+        "featured": [
+          "view",
+          "create",
+          "edit",
+          "delete"
+        ],
+        "reports": [
+          "view",
+          "edit"
+        ],
+        "subscriptions": [
+          "view"
+        ],
+        "config": [
+          "view",
+          "edit"
+        ]
+      },
+      "content_editor": {
+        "dashboard": [
+          "view"
+        ],
+        "audit": [],
+        "users": [],
+        "exercises": [
+          "view",
+          "create",
+          "edit",
+          "delete",
+          "publish"
+        ],
+        "muscles": [
+          "view",
+          "create",
+          "edit",
+          "delete"
+        ],
+        "mapping": [
+          "view",
+          "edit"
+        ],
+        "anatomy": [
+          "view"
+        ],
+        "media": [
+          "view",
+          "create",
+          "delete"
+        ],
+        "programs": [
+          "view",
+          "create",
+          "edit",
+          "delete",
+          "publish"
+        ],
+        "nutrition": [
+          "view",
+          "create",
+          "edit",
+          "delete"
+        ],
+        "featured": [
+          "view",
+          "create",
+          "edit",
+          "delete"
+        ],
+        "reports": [],
+        "subscriptions": [],
+        "config": []
+      },
+      "support": {
+        "dashboard": [
+          "view"
+        ],
+        "audit": [
+          "view"
+        ],
+        "users": [
+          "view",
+          "edit"
+        ],
+        "exercises": [
+          "view"
+        ],
+        "muscles": [
+          "view"
+        ],
+        "mapping": [
+          "view"
+        ],
+        "anatomy": [
+          "view"
+        ],
+        "media": [
+          "view"
+        ],
+        "programs": [
+          "view"
+        ],
+        "nutrition": [
+          "view"
+        ],
+        "featured": [
+          "view"
+        ],
+        "reports": [
+          "view",
+          "edit"
+        ],
+        "subscriptions": [
+          "view"
+        ],
+        "config": []
+      }
+    },
+    "rules": [
+      "The nav shows an area only when the role has view on it.",
+      "Buttons for actions the role doesn't have are hidden, not shown disabled.",
+      "Opening a blocked area shows copy_admin.json access.denied with {area} = the area's nav label.",
+      "audit is not a nav item: it is the dashboard's Recent changes list and its All changes page. A role without audit.view sees the rest of the dashboard with no Recent changes card; opening All changes shows access.denied with {area} = nav.audit."
+    ]
+  },
+  "analytics": {
+    "sample": true,
+    "note": "Sample numbers for the prototype, not real usage. Tag every tile and chart 'Sample data'. Tiles are counted from the sample users above so the dashboard and the users table agree.",
+    "as_of": "2026-12-06",
+    "week": {
+      "start": "2026-11-30",
+      "end": "2026-12-06",
+      "rule": "Monday to Sunday, IST. Today is inside this week."
+    },
+    "kpis": [
+      {
+        "id": "users",
+        "sample": true,
+        "value": 24,
+        "rule": "count(users)"
+      },
+      {
+        "id": "active_this_week",
+        "sample": true,
+        "value": 19,
+        "rule": "count(users where last_active >= week.start)"
+      },
+      {
+        "id": "premium",
+        "sample": true,
+        "value": 8,
+        "rule": "count(users where plan = premium) = count(subscribers)"
+      },
+      {
+        "id": "workouts_this_week",
+        "sample": true,
+        "value": 58,
+        "rule": "sum(series.workouts_per_day where date >= week.start)"
+      }
+    ],
+    "series": [
+      {
+        "id": "daily_active_users",
+        "sample": true,
+        "points": [
+          {
+            "date": "2026-11-23",
+            "value": 9
+          },
+          {
+            "date": "2026-11-24",
+            "value": 11
+          },
+          {
+            "date": "2026-11-25",
+            "value": 8
+          },
+          {
+            "date": "2026-11-26",
+            "value": 12
+          },
+          {
+            "date": "2026-11-27",
+            "value": 10
+          },
+          {
+            "date": "2026-11-28",
+            "value": 7
+          },
+          {
+            "date": "2026-11-29",
+            "value": 9
+          },
+          {
+            "date": "2026-11-30",
+            "value": 10
+          },
+          {
+            "date": "2026-12-01",
+            "value": 12
+          },
+          {
+            "date": "2026-12-02",
+            "value": 9
+          },
+          {
+            "date": "2026-12-03",
+            "value": 13
+          },
+          {
+            "date": "2026-12-04",
+            "value": 11
+          },
+          {
+            "date": "2026-12-05",
+            "value": 9
+          },
+          {
+            "date": "2026-12-06",
+            "value": 7
+          }
+        ],
+        "rule": "Each value is at least the users whose last_active is that day, and at most the users with joined <= day <= last_active."
+      },
+      {
+        "id": "workouts_per_day",
+        "sample": true,
+        "points": [
+          {
+            "date": "2026-11-23",
+            "value": 7
+          },
+          {
+            "date": "2026-11-24",
+            "value": 9
+          },
+          {
+            "date": "2026-11-25",
+            "value": 6
+          },
+          {
+            "date": "2026-11-26",
+            "value": 10
+          },
+          {
+            "date": "2026-11-27",
+            "value": 8
+          },
+          {
+            "date": "2026-11-28",
+            "value": 5
+          },
+          {
+            "date": "2026-11-29",
+            "value": 7
+          },
+          {
+            "date": "2026-11-30",
+            "value": 8
+          },
+          {
+            "date": "2026-12-01",
+            "value": 10
+          },
+          {
+            "date": "2026-12-02",
+            "value": 7
+          },
+          {
+            "date": "2026-12-03",
+            "value": 11
+          },
+          {
+            "date": "2026-12-04",
+            "value": 9
+          },
+          {
+            "date": "2026-12-05",
+            "value": 7
+          },
+          {
+            "date": "2026-12-06",
+            "value": 6
+          }
+        ],
+        "rule": "Each value is at least the demo user's workouts that day in demo.json history."
+      }
+    ]
+  },
+  "reports": {
+    "sample": true,
+    "note": "Sample reports. Statuses move open, in_review, resolved. content_error reports point at a real id in exercises.json, foods.json or programs.json.",
+    "items": [
+      {
+        "id": "r_001",
+        "type": "content_error",
+        "status": "open",
+        "created": "2026-12-05T20:14:00+05:30",
+        "reporter_id": "u_013",
+        "target": {
+          "type": "exercise",
+          "id": "lat_pulldown"
+        },
+        "description": "User says the grip width in the starting position is hard to picture.",
+        "note": null,
+        "assigned_to": null
+      },
+      {
+        "id": "r_002",
+        "type": "content_error",
+        "status": "in_review",
+        "created": "2026-12-04T09:02:00+05:30",
+        "reporter_id": "u_004",
+        "target": {
+          "type": "food",
+          "id": "roti"
+        },
+        "description": "User asks if the values are for a roti with or without ghee.",
+        "note": "Checking the source note in foods.json.",
+        "assigned_to": "u_023"
+      },
+      {
+        "id": "r_003",
+        "type": "bug",
+        "status": "open",
+        "created": "2026-12-04T22:40:00+05:30",
+        "reporter_id": "u_018",
+        "target": null,
+        "description": "Rest timer sound doesn't play when the phone is on silent.",
+        "platform": "android",
+        "app_version": "1.0.0",
+        "note": null,
+        "assigned_to": null
+      },
+      {
+        "id": "r_004",
+        "type": "coach_answer",
+        "status": "open",
+        "created": "2026-12-03T18:55:00+05:30",
+        "reporter_id": "u_011",
+        "target": null,
+        "description": "User says a suggested alternative needed a cable machine they don't have.",
+        "note": null,
+        "assigned_to": null
+      },
+      {
+        "id": "r_005",
+        "type": "content_error",
+        "status": "open",
+        "created": "2026-12-03T07:31:00+05:30",
+        "reporter_id": "u_017",
+        "target": {
+          "type": "exercise",
+          "id": "hip_thrust"
+        },
+        "description": "User asks where the bar should rest on the hips.",
+        "note": null,
+        "assigned_to": null
+      },
+      {
+        "id": "r_006",
+        "type": "bug",
+        "status": "in_review",
+        "created": "2026-12-02T12:10:00+05:30",
+        "reporter_id": "u_009",
+        "target": null,
+        "description": "The 3D body takes a long time to load on an older phone.",
+        "platform": "android",
+        "app_version": "1.0.0",
+        "note": "Asked for the phone model.",
+        "assigned_to": "u_024"
+      },
+      {
+        "id": "r_007",
+        "type": "content_error",
+        "status": "in_review",
+        "created": "2026-12-01T16:45:00+05:30",
+        "reporter_id": "u_005",
+        "target": {
+          "type": "program",
+          "id": "ppl_6day"
+        },
+        "description": "User says the estimated minutes feel short for the leg days.",
+        "note": "Comparing with the estimate rule in programs.json.",
+        "assigned_to": "u_023"
+      },
+      {
+        "id": "r_008",
+        "type": "coach_answer",
+        "status": "resolved",
+        "created": "2026-11-28T21:20:00+05:30",
+        "reporter_id": "u_003",
+        "target": null,
+        "description": "User says the answer listed the same exercise twice.",
+        "note": "Passed to the coach team with the example. Closed.",
+        "assigned_to": "u_024"
+      },
+      {
+        "id": "r_009",
+        "type": "content_error",
+        "status": "resolved",
+        "created": "2026-11-26T10:05:00+05:30",
+        "reporter_id": "u_002",
+        "target": {
+          "type": "food",
+          "id": "paneer"
+        },
+        "description": "User asks why the protein differs from their packet's label.",
+        "note": "Replied that values are per-100 g estimates and brands vary. No change.",
+        "assigned_to": "u_024"
+      },
+      {
+        "id": "r_010",
+        "type": "bug",
+        "status": "resolved",
+        "created": "2026-11-21T08:30:00+05:30",
+        "reporter_id": "u_015",
+        "target": null,
+        "description": "Weight chart showed the wrong week after switching units.",
+        "platform": "ios",
+        "app_version": "1.0.0",
+        "note": "Fixed in the next build. Closed.",
+        "assigned_to": "u_022"
+      }
+    ]
+  },
+  "subscribers": {
+    "sample": true,
+    "note": "Sample subscribers, one per premium user. amount_inr is copied from subscription.json and is an example price, not a real one. No charges or refunds happen in the prototype (copy_admin.json subscriptions.mock_note).",
+    "renewal_rule": "renews_on is the next date after as_of that is started_on plus whole periods (subscription.json renewal_rule). Cancelled rows keep access until that date and don't renew.",
+    "rows": [
+      {
+        "user_id": "u_001",
+        "price_id": "yearly",
+        "amount_inr": 2499,
+        "example_price": true,
+        "store": "google_play",
+        "started_on": "2026-11-03",
+        "status": "active",
+        "renews_on": "2027-11-03",
+        "access_until": null
+      },
+      {
+        "user_id": "u_003",
+        "price_id": "monthly",
+        "amount_inr": 299,
+        "example_price": true,
+        "store": "google_play",
+        "started_on": "2026-10-07",
+        "status": "active",
+        "renews_on": "2026-12-07",
+        "access_until": null
+      },
+      {
+        "user_id": "u_005",
+        "price_id": "yearly",
+        "amount_inr": 2499,
+        "example_price": true,
+        "store": "app_store",
+        "started_on": "2026-09-20",
+        "status": "active",
+        "renews_on": "2027-09-20",
+        "access_until": null
+      },
+      {
+        "user_id": "u_008",
+        "price_id": "monthly",
+        "amount_inr": 299,
+        "example_price": true,
+        "store": "google_play",
+        "started_on": "2026-11-28",
+        "status": "cancelled",
+        "renews_on": null,
+        "access_until": "2026-12-28"
+      },
+      {
+        "user_id": "u_011",
+        "price_id": "monthly",
+        "amount_inr": 299,
+        "example_price": true,
+        "store": "app_store",
+        "started_on": "2026-10-14",
+        "status": "active",
+        "renews_on": "2026-12-14",
+        "access_until": null
+      },
+      {
+        "user_id": "u_014",
+        "price_id": "yearly",
+        "amount_inr": 2499,
+        "example_price": true,
+        "store": "google_play",
+        "started_on": "2026-11-05",
+        "status": "active",
+        "renews_on": "2027-11-05",
+        "access_until": null
+      },
+      {
+        "user_id": "u_017",
+        "price_id": "monthly",
+        "amount_inr": 299,
+        "example_price": true,
+        "store": "google_play",
+        "started_on": "2026-11-15",
+        "status": "active",
+        "renews_on": "2026-12-15",
+        "access_until": null
+      },
+      {
+        "user_id": "u_019",
+        "price_id": "monthly",
+        "amount_inr": 299,
+        "example_price": true,
+        "store": "app_store",
+        "started_on": "2026-11-24",
+        "status": "active",
+        "renews_on": "2026-12-24",
+        "access_until": null
+      }
+    ]
+  },
+  "audit_log": {
+    "sample": true,
+    "note": "Sample entries, newest last. who is a users id; role is that staff member's role. New actions in the prototype append here for the session.",
+    "entries": [
+      {
+        "id": "a_001",
+        "who": "u_022",
+        "role": "admin",
+        "action": "user.suspend",
+        "target": {
+          "type": "user",
+          "id": "u_006"
+        },
+        "when": "2026-11-03T11:20:00+05:30"
+      },
+      {
+        "id": "a_002",
+        "who": "u_022",
+        "role": "admin",
+        "action": "user.suspend",
+        "target": {
+          "type": "user",
+          "id": "u_016"
+        },
+        "when": "2026-11-16T15:05:00+05:30"
+      },
+      {
+        "id": "a_003",
+        "who": "u_023",
+        "role": "content_editor",
+        "action": "exercise.edit",
+        "target": {
+          "type": "exercise",
+          "id": "face_pull"
+        },
+        "when": "2026-11-24T10:12:00+05:30"
+      },
+      {
+        "id": "a_004",
+        "who": "u_023",
+        "role": "content_editor",
+        "action": "mapping.edit",
+        "target": {
+          "type": "exercise",
+          "id": "face_pull"
+        },
+        "when": "2026-11-24T10:20:00+05:30"
+      },
+      {
+        "id": "a_005",
+        "who": "u_023",
+        "role": "content_editor",
+        "action": "food.edit",
+        "target": {
+          "type": "food",
+          "id": "moong_sprouts"
+        },
+        "when": "2026-11-26T14:41:00+05:30"
+      },
+      {
+        "id": "a_006",
+        "who": "u_024",
+        "role": "support",
+        "action": "report.resolve",
+        "target": {
+          "type": "report",
+          "id": "r_009"
+        },
+        "when": "2026-11-27T12:00:00+05:30"
+      },
+      {
+        "id": "a_007",
+        "who": "u_023",
+        "role": "content_editor",
+        "action": "featured.create",
+        "target": {
+          "type": "featured",
+          "id": "f_001"
+        },
+        "when": "2026-11-29T17:30:00+05:30"
+      },
+      {
+        "id": "a_008",
+        "who": "u_023",
+        "role": "content_editor",
+        "action": "featured.create",
+        "target": {
+          "type": "featured",
+          "id": "f_003"
+        },
+        "when": "2026-11-30T09:45:00+05:30"
+      },
+      {
+        "id": "a_009",
+        "who": "u_023",
+        "role": "content_editor",
+        "action": "featured.create",
+        "target": {
+          "type": "featured",
+          "id": "f_004"
+        },
+        "when": "2026-11-30T09:52:00+05:30"
+      },
+      {
+        "id": "a_010",
+        "who": "u_022",
+        "role": "admin",
+        "action": "config.edit",
+        "target": {
+          "type": "config",
+          "id": "min_app_version"
+        },
+        "when": "2026-12-01T19:10:00+05:30"
+      },
+      {
+        "id": "a_011",
+        "who": "u_024",
+        "role": "support",
+        "action": "report.resolve",
+        "target": {
+          "type": "report",
+          "id": "r_008"
+        },
+        "when": "2026-12-02T10:30:00+05:30"
+      },
+      {
+        "id": "a_012",
+        "who": "u_023",
+        "role": "content_editor",
+        "action": "featured.create",
+        "target": {
+          "type": "featured",
+          "id": "f_002"
+        },
+        "when": "2026-12-04T16:05:00+05:30"
+      }
+    ]
+  },
+  "featured": {
+    "note": "Real ids only. Dates are inclusive. Two entries in the same slot can't overlap.",
+    "slots": [
+      {
+        "id": "home_program",
+        "source": "programs"
+      },
+      {
+        "id": "explore_exercise",
+        "source": "exercises"
+      },
+      {
+        "id": "nutrition_food",
+        "source": "foods"
+      }
+    ],
+    "items": [
+      {
+        "id": "f_001",
+        "slot": "home_program",
+        "item_id": "upper_lower_4day",
+        "start": "2026-11-30",
+        "end": "2026-12-13"
+      },
+      {
+        "id": "f_002",
+        "slot": "home_program",
+        "item_id": "beginner_3day",
+        "start": "2026-12-14",
+        "end": "2026-12-27"
+      },
+      {
+        "id": "f_003",
+        "slot": "explore_exercise",
+        "item_id": "face_pull",
+        "start": "2026-12-01",
+        "end": "2026-12-14"
+      },
+      {
+        "id": "f_004",
+        "slot": "nutrition_food",
+        "item_id": "moong_sprouts",
+        "start": "2026-12-01",
+        "end": "2026-12-31"
+      }
+    ]
+  },
+  "app_config": {
+    "coach_enabled": true,
+    "form_check_enabled": true,
+    "maintenance_message": "",
+    "maintenance_message_max_chars": 160,
+    "maintenance_message_forbidden_pattern": "[\\x00-\\x09\\x0b-\\x1f\\x7f-\\x9f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]",
+    "min_app_version": "1.0.0",
+    "min_app_version_pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$",
+    "client_names": {
+      "mobile": "the app",
+      "admin": "the admin site"
+    },
+    "client_name_max_chars": 40,
+    "client_name_pattern": "^[\\p{L}\\p{M}\\p{N} ()'’-]+$",
+    "limits": {
+      "workout": {
+        "max_kg": 1000,
+        "max_reps": 3600,
+        "max_duration_s": 86400,
+        "max_exercises": 60,
+        "max_sets_per_exercise": 100
+      },
+      "daily": {
+        "workouts": 100,
+        "health_uploads": 500,
+        "new_activity_sessions": 1000,
+        "new_meals": 200,
+        "new_photos": 20
+      }
+    },
+    "image_sizes": {
+      "photo_max_side": 2048,
+      "thumb_side": 400,
+      "avatar_side": 512,
+      "webp_quality": 85
+    },
+    "plans": {
+      "limits_enabled": false,
+      "free_routines": 3,
+      "free_progress_ranges": [
+        "week",
+        "month"
+      ]
+    },
+    "uploads": {
+      "photo_max_mb": 10,
+      "max_photos_total": 1000,
+      "image_max_mb": 5,
+      "image_min_px": 600,
+      "video_max_mb": 100,
+      "video_max_s": 60
+    },
+    "coach": {
+      "daily_messages": 30,
+      "fixed_replies_per_day": 50,
+      "max_output_tokens": 800,
+      "monthly_budget_inr": 5000,
+      "price_per_mtok_in_inr": 60,
+      "price_per_mtok_out_inr": 80
+    },
+    "sandbox_purchase_accounts": [],
+    "sandbox_purchase_accounts_max": 50,
+    "retention": {
+      "audit_log_months": 24,
+      "store_events_months": 24,
+      "export_file_hours": 24,
+      "export_row_days": 30,
+      "staging_upload_hours": 24,
+      "refresh_token_days": 7,
+      "email_code_days": 1
+    },
+    "grievance_contact": null,
+    "limits_ranges": {
+      "workout": {
+        "max_kg": {
+          "min": 100,
+          "max": 1000
+        },
+        "max_reps": {
+          "min": 600,
+          "max": 3600
+        },
+        "max_duration_s": {
+          "min": 3600,
+          "max": 86400
+        },
+        "max_exercises": {
+          "min": 10,
+          "max": 60
+        },
+        "max_sets_per_exercise": {
+          "min": 10,
+          "max": 100
+        }
+      },
+      "daily": {
+        "workouts": {
+          "min": 10,
+          "max": 100
+        },
+        "health_uploads": {
+          "min": 50,
+          "max": 1000
+        },
+        "new_activity_sessions": {
+          "min": 100,
+          "max": 2000
+        },
+        "new_meals": {
+          "min": 40,
+          "max": 400
+        },
+        "new_photos": {
+          "min": 5,
+          "max": 40
+        }
+      },
+      "image_sizes": {
+        "photo_max_side": {
+          "min": 1024,
+          "max": 2048
+        },
+        "thumb_side": {
+          "min": 200,
+          "max": 800
+        },
+        "avatar_side": {
+          "min": 256,
+          "max": 1024
+        },
+        "webp_quality": {
+          "min": 60,
+          "max": 95
+        }
+      },
+      "plans": {
+        "free_routines": {
+          "min": 1,
+          "max": 20
+        }
+      },
+      "uploads": {
+        "photo_max_mb": {
+          "min": 1,
+          "max": 10
+        },
+        "max_photos_total": {
+          "min": 100,
+          "max": 2000
+        },
+        "image_max_mb": {
+          "min": 1,
+          "max": 5
+        },
+        "image_min_px": {
+          "min": 600,
+          "max": 1200
+        },
+        "video_max_mb": {
+          "min": 10,
+          "max": 100
+        },
+        "video_max_s": {
+          "min": 10,
+          "max": 60
+        }
+      },
+      "coach": {
+        "daily_messages": {
+          "min": 1,
+          "max": 100
+        },
+        "fixed_replies_per_day": {
+          "min": 10,
+          "max": 200
+        },
+        "max_output_tokens": {
+          "min": 200,
+          "max": 2000
+        },
+        "monthly_budget_inr": {
+          "min": 100,
+          "max": 50000
+        },
+        "price_per_mtok_in_inr": {
+          "min": 1,
+          "max": 5000
+        },
+        "price_per_mtok_out_inr": {
+          "min": 1,
+          "max": 5000
+        }
+      },
+      "retention": {
+        "audit_log_months": {
+          "min": 24,
+          "max": 120
+        },
+        "store_events_months": {
+          "min": 12,
+          "max": 120
+        },
+        "export_file_hours": {
+          "min": 1,
+          "max": 24
+        },
+        "export_row_days": {
+          "min": 7,
+          "max": 365
+        },
+        "staging_upload_hours": {
+          "min": 1,
+          "max": 24
+        },
+        "refresh_token_days": {
+          "min": 1,
+          "max": 30
+        },
+        "email_code_days": {
+          "min": 1,
+          "max": 30
+        }
+      }
+    },
+    "note": "Prototype values. min_app_version is a placeholder; the app has no released version yet."
+  },
+  "upload_limits": {
+    "prototype_choice": false,
+    "note": "Decided limits (D-14, 2026-12-11), the same as the server's uploads setting defaults. The prototype still uploads nothing; it simulates each result.",
+    "image": {
+      "types": [
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+      ],
+      "extensions": [
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp"
+      ],
+      "max_mb": 5,
+      "min_px": 600
+    },
+    "video": {
+      "types": [
+        "video/mp4",
+        "video/webm"
+      ],
+      "extensions": [
+        ".mp4",
+        ".webm"
+      ],
+      "max_mb": 100,
+      "max_seconds": 60
+    }
+  }
+}

@@ -138,6 +138,6 @@ jobs:
         working-directory: workoutiq-backend
         run: |
           for target in api worker backup; do
-            docker buildx build --target "$target" --build-context seed=../fitzone-design/data \
+            docker buildx build --target "$target" \
               -f docker/Dockerfile --provenance=false --load -t "workoutiq-$target:ci" .
           done

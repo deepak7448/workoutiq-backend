@@ -205,7 +205,7 @@ async def store_api(catalog_api: Api) -> Api:
 
 @pytest.fixture
 async def catalog_api(api: Api, seed_data: SeedData) -> Api:
-    """`api` with the catalogue loaded from fitzone-design/data, read in place. The catalogue survives between
+    """`api` with the catalogue loaded from seed_data/. The catalogue survives between
     tests, so this is a quick no-op unless the last test changed it (then it is put back)."""
     async with api.app.state.engine.begin() as conn:
         await load_catalogue(conn, seed_data)

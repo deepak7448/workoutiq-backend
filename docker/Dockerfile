@@ -1,9 +1,8 @@
-# Build from the backend root, with the seed data (fitzone-design/data at the commit in fitzone-design.ref) as
-# the `seed` build context:
-#   docker buildx build -f docker/Dockerfile --build-context seed=../fitzone-design/data --target api .
-#   docker buildx build -f docker/Dockerfile --build-context seed=../fitzone-design/data --target worker .
+# Build from the backend root (the seed files come from its seed_data/ folder):
+#   docker buildx build -f docker/Dockerfile --target api .
+#   docker buildx build -f docker/Dockerfile --target worker .
 # api: the API (and the migration task); worker: the arq workers and the video encoder (the API image plus
-# ffmpeg); backup: the weekly database dump (`--target backup`, needs no seed context).
+# ffmpeg); backup: the weekly database dump (`--target backup`).
 #
 # Every outside image is pinned by digest (docs/DEPLOY.md "Pins"): CI's `scripts/check_pins.py` fails while one
 # isn't. Get a digest with `docker buildx imagetools inspect <image:tag>` and write `<image:tag>@sha256:<digest>`;
@@ -37,7 +36,7 @@ ENV PGSSLROOTCERT=/etc/ssl/rds-ca.pem
 WORKDIR /srv
 COPY --from=build /srv /srv
 # The app reads its rules (roles, progress, coach, notification defaults) from the seed files at startup.
-COPY --from=seed . /srv/seed-data
+COPY seed_data /srv/seed-data
 ENV SEED_DATA_DIR=/srv/seed-data
 ENV PATH="/srv/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 

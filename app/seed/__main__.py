@@ -1,4 +1,5 @@
-"""Loads the catalogue from fitzone-design/data, read in place (DATA_MODEL §17).
+"""Loads the catalogue from seed_data/, the backend's copy of fitzone-design/data (DATA_MODEL §17;
+`make seed-sync` refreshes the copy).
 
 uv run python -m app.seed               check the files, then load them (one transaction)
 uv run python -m app.seed --check       only check the files

@@ -95,7 +95,7 @@ async def startup(ctx: dict[str, Any]) -> None:
     start_logging()
     ctx["engine"] = create_engine(settings.database_url)
     ctx["sessionmaker"] = async_sessionmaker(ctx["engine"], expire_on_commit=False)
-    # The record rules are read in place from fitzone-design/data, like the seed.
+    # The record rules come from seed_data/progress.json, like the seed.
     rules = ProgressRules.from_json(read_seed_json(settings.seed_data_dir, "progress.json"))
     ctx["valid_reps"] = rules.valid_reps
     ctx["resources"] = AsyncExitStack()

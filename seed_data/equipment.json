@@ -1,0 +1,42 @@
+[
+  {
+    "id": "barbell",
+    "display_name": "Barbell"
+  },
+  {
+    "id": "dumbbells",
+    "display_name": "Dumbbells"
+  },
+  {
+    "id": "cable",
+    "display_name": "Cable"
+  },
+  {
+    "id": "smith_machine",
+    "display_name": "Smith machine"
+  },
+  {
+    "id": "resistance_bands",
+    "display_name": "Resistance bands"
+  },
+  {
+    "id": "bodyweight",
+    "display_name": "Bodyweight"
+  },
+  {
+    "id": "kettlebells",
+    "display_name": "Kettlebells"
+  },
+  {
+    "id": "gym_machines",
+    "display_name": "Gym machines"
+  },
+  {
+    "id": "bench",
+    "display_name": "Bench"
+  },
+  {
+    "id": "pull_up_bar",
+    "display_name": "Pull-up bar"
+  }
+]

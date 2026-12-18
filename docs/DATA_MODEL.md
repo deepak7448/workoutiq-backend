@@ -831,8 +831,10 @@ Personal data is never soft-deleted: when a person deletes something, it goes.
 
 ## 17. Seed: which tables load from `fitzone-design/data/*.json`
 
-The loader (`app/seed/`, command `make seed` = `python -m app.seed`; `--check` only validates; `--with-demo`) reads the files **in place** from `SEED_DATA_DIR`
-(default `../fitzone-design/data`; mounted read-only in Docker). It never copies them into the backend repo.
+The loader (`app/seed/`, command `make seed` = `python -m app.seed`; `--check` only validates; `--with-demo`) reads the files from `SEED_DATA_DIR`
+(default `seed_data/`, the backend's own copy of `fitzone-design/data`; built into the Docker images). `fitzone-design/data` stays the
+source: after a change there, `make seed-sync` refreshes the copy, and `tests/unit/test_seed_copy.py` fails while the two differ
+(user decision 2026-12-18).
 
 Rules:
 - Validate every file first with Pydantic models; any error → nothing is written.

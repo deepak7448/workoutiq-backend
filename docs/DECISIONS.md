@@ -359,6 +359,10 @@ free ranges (and `strength=true`) are Premium.
 
 ## D-20. Where the code lives, and GitHub — **account**
 
+**Changed (user, 2026-12-18):** the backend keeps its own copy of the seed files in `seed_data/` (`make seed-sync`
+copies them from `fitzone-design/data`, which stays the source). The images build from the backend alone. CI still
+checks out `fitzone-design` for the cross-project contract tests and the copy check.
+
 **Decided (user, 2026-12-12): A.** `workoutiq-backend` becomes its own private GitHub repo; CI checks out
 `fitzone-design` at the commit in `fitzone-design.ref` (read-only deploy key) for the seed data. The user creates
 both repos and pushes; Claude runs no git or GitHub commands. (Before: 2026-12-10, local folder only.)

@@ -1,6 +1,6 @@
 # workoutIQ backend: API
 
-Status: **§3 (except Google/Apple, phase 1b), §5 `/v1/me`, `/profile`, `/settings`, `/consents` and §17
+Status: **§3 (except Apple, phase 1b), §5 `/v1/me`, `/profile`, `/settings`, `/consents` and §17
 `/v1/meta/app-config` are built (phase 1); §6, §7 `GET /v1/programs*`, §10 `GET /v1/nutrition/foods*` and
 `/meal-plans`, and `/v1/meta/catalog` are built (phase 2); §4 C1–C4 and the first two §4.5 reads are built
 (phase 3); §4 C5–C9, the third §4.5 read and §8 are built (phase 4a); §9 is built (phase 4b, security fix round 1 done);
@@ -87,6 +87,10 @@ table and the enum differ.
 | 422 | `validation_failed` | field errors in `fields` | invalid |
 | 422 | `code_invalid` | any failed email code: wrong, expired, used, replaced, out of tries, unknown email | — (code screen) |
 | 422 | `not_staff` | admin sign-in by a non-staff account | — (admin only) |
+| 422 | `google_sign_in_failed` | Google sign-in: the code is used, expired or another app's | copy_states.errors |
+| 422 | `google_email_unsupported` | Google sign-in with an address Google doesn't run | copy_states.errors |
+| 422 | `google_other_account` | account deletion confirmed with another Google account | copy_states.errors |
+| 422 | `sign_up_needed` | Google sign-in by someone new: send `sign_up` too | the sign-up question |
 | 422 | `client_uuid_mismatch` | C1: the body's `client_uuid` isn't the one in the path | invalid |
 | 422 | `workout_not_synced` | C2 before the workout's C1 (the phone always sends C1 first) | invalid |
 | 422 | `idempotency_key_reused` | an IK POST (food log, measurements) whose `Idempotency-Key` came within 24 h with a different body (ARCHITECTURE §8) | invalid (a bug: the phone makes a new key per new write) |
@@ -154,13 +158,17 @@ Field paths use the admin's form: `exercises[0].sets[2].reps`; an error about th
 | POST | `/v1/auth/password/forgot` | P | `{email}` → 202 | always 202 (no account-exists hint); a code is sent only to a verified account (an unfinished sign-up has no password) |
 | POST | `/v1/auth/password/reset` | P | `{email, code, new_password}` → 204 | ends the session at once. Code (D-6 default, phase 1); same 422 `code_invalid` and limits as verify-email |
 | POST | `/v1/auth/password/change` | U | `{current_password, new_password}` → 200 `Tokens`. Admin (cookies + `X-CSRF-Token`): → **204** with new cookies | this device stays signed in with a **new pair** (store it); the old pair stops at once, so a stolen copy of it is useless. Wrong current password → 422, field `current_password` key `errors.password_wrong` (counts toward the sign-in pause). While sign-in is paused for the email → 429 `rate_limited` with `Retry-After` and `params.retry_after_s` (the pause's time left; the password isn't checked, so the right one doesn't extend the pause; user decision 2026-12-12). 5 / min per user |
-| POST | `/v1/auth/google` | P | `{id_token}` → 200 `{user, tokens, created: bool}` | D-7 |
+| POST | `/v1/auth/email/change` | U | `{new_email, password}` → 202 `{verification: "sent"}` | emails a code to the new address (template `change_email`); nothing changes yet. Wrong password → 422, field `password` key `errors.password_wrong` (counts toward the sign-in pause, as for password change). The address the account has now → 422, field `new_email` key `errors.already_used`. An address another account has → the same 202, and its owner gets `account_exists` (no hint). 5 / min per user, plus the code send limits |
+| POST | `/v1/auth/email/change/confirm` | U | `{new_email, code}` → 204 | the account signs in with the new email from now on; this device stays signed in. The code works only for the address it was sent to; same 422 `code_invalid` as verify-email. The old address is told (`email_changed`), and a reset code sent to it and its linked Google account stop working. An unfinished sign-up with the new address is removed |
+| GET | `/v1/auth/google/start?challenge=` | P | 302 | opened in the phone's browser; `challenge` = PKCE S256 of a secret the app made. To Google's account page, or back to the app with `error` (`unavailable`: not set up; `rate_limited`: 20 / hour per IP) |
+| GET | `/v1/auth/google/callback?state=&code=` | P | 302 | Google sends the browser here (`GOOGLE_REDIRECT_URL`). Always on to `com.workoutiq.app://google` with `code` (one use, 10 minutes) or `error`: `cancelled`, `google_sign_in_failed`, `unavailable` |
+| POST | `/v1/auth/google` | P | `{code, verifier, sign_up?: {adult_confirmed, accepted, full_name?, date_of_birth?}}` → 200 `{user: Me, tokens: Tokens}` | D-7. `code` from the app link, `verifier` the secret behind `challenge`. A known Google account, or one whose email has an account (it is linked), signs in like login. Someone new → 422 `sign_up_needed` and nothing is stored; the same call with `sign_up` makes the account, without a password (`Me.has_password` false; password reset sets one). Used, expired or wrong code or verifier → 422 `google_sign_in_failed`. An address Google doesn't run (not Gmail or Workspace) → 422 `google_email_unsupported`, the same with and without an account. 20 / hour per IP |
 | POST | `/v1/auth/apple` | P | `{id_token, nonce, full_name?}` → 200 `{user, tokens, created}` | D-7 |
 | POST | `/v1/auth/admin/login` | P | `{email, password}` → 200 `Session` `{user_id, email, name, role}` + cookies `__Host-wiq_at`, `wiq_rt`, `__Host-wiq_csrf` | staff only; non-staff → 422 `not_staff` (admin `sign_in` copy). Wrong password → 401 `invalid_credentials` |
 
 `Tokens` = `{access_token, access_expires_in: 900, refresh_token, token_type: "Bearer"}`.
 Note on existing emails: register answers 202 for an email that already has an account too, and emails the owner
-instead ("someone tried to sign up with your address; sign in or reset your password"), so the endpoint can't be
+instead ("someone tried to use your address; sign in or reset your password"), so the endpoint can't be
 used to test which emails have accounts (OWASP). **Decided.** The app's register → code step (PLAN.md v0.4) stays
 the same; tokens come from the verify step.
 
@@ -354,7 +362,7 @@ status semantics.
 
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| GET | `/v1/me` | U | → 200 `Me` `{id, email, email_verified, role, plan, status, profile, goals, settings, restored_at}` | also the admin's `auth.verify()` (FEATURES.md) |
+| GET | `/v1/me` | U | → 200 `Me` `{id, email, email_verified, has_password, role, plan, status, profile, goals, settings, restored_at}` | also the admin's `auth.verify()` (FEATURES.md) |
 | PATCH | `/v1/me/profile` | U | partial `Profile` → 200 `Profile` | name, dob (18+), height (50–272 cm), sex_for_formulas (`male`/`female`/`prefer_not_to_say`, or null; kept as answered (onboarding.json); formulas use only male/female and treat the rest as not known), anatomical_model, units (`kg`/`lb`). Unknown fields → 422 |
 | PUT | `/v1/me/goals` | U | `Goals` (onboarding answers) → 200 `Goals` | each of `equipment_ids` must be catalogue equipment, else 422 on `equipment_ids[i]`. Write limit 120 / min |
 | PUT | `/v1/me/settings` | U | partial `{theme, language, hr_to_account, activity_to_account}` → 200 `Settings` | C8; `activity_to_account` is the activity switch (§9), with the same consent and delete rules |
@@ -754,7 +762,7 @@ checking the signature (Apple sends from its own addresses).
 | POST | `/v1/me/export` | U | no body → 202 `DataExport` (`queued`) | IK (required; the same key answers the first export, or 409 `export_running` while the first request is still creating it). One running export at a time: 409 `conflict` `reason: export_running`; a running export older than 1 hour (longer than its job can run: 3 tries of 15 min) is taken as lost (failed) and a new one starts; the nightly sweep fails those too. 3 started per person in any 24 h: 429 `rate_limited` with `Retry-After` (a 409 doesn't count). If the job can't be queued: 503, and the export is `failed`. The worker builds the zip and emails `export_ready` (no link in the email). Built phase 10 |
 | GET | `/v1/me/export` | U | → 200 `DataExport | null` | the person's newest export, whatever its status, exactly as `GET /v1/me/export/{export_id}` answers it (a fresh link when `ready`). For a phone that doesn't know the id: after a log-out or a reinstall, on another phone, or after a 409 `export_running`. `null` when there is none (never asked for, or its row was removed `retention.export_row_days` after it was made). Built 2026-12-16 |
 | GET | `/v1/me/export/{export_id}` | U | → 200 `DataExport` | poll while `queued`/`building`. `ready`: `download_url` is a 5-minute link (GET again for a fresh one) until `expires_at` (`retention.export_file_hours`, 24 h); past it the status reads `expired`. `failed`: ask again. Another person's export → 404. Built phase 10 |
-| DELETE | `/v1/me` | U | `AccountDeletionRequest {password, confirm: "DELETE"}` → 202 `AccountDeletion` | Closes the account at once: every token stops working (401), sign-in fails like an unknown email, a running export is failed, and the account's address gets the `account_deleted` notice (user decision 2026-12-12: no data in it, only the grievance contact's email to write to if it wasn't them). The data and files are erased by the worker within minutes (the nightly sweep retries one that didn't finish); the email can sign up again once the purge has run. No undo (PLAN.md milestone 6). 5 tries a minute per person (429). Wrong or missing password → 422 `fields.password` `password_wrong` / `field_required` (a wrong one counts toward the sign-in pause); while sign-in is paused for the email → 429 `rate_limited` with `Retry-After` and `params.retry_after_s`, the pause's time left: the password isn't checked, so a stolen session can't guess it and the right one doesn't extend the pause (user decision 2026-12-12; password change does the same); the last active admin → 409 `conflict` `reason: last_admin`. A store subscription that still renews doesn't block it: `store_subscription` names the store so the app tells the person to cancel there. Google/Apple-only accounts (phase 1b) will re-authenticate with a fresh token instead. Built phase 10 |
+| DELETE | `/v1/me` | U | `AccountDeletionRequest {password?, google?: {code, verifier}, confirm: "DELETE"}` → 202 `AccountDeletion` | `password`, or a fresh `google` (as for `/v1/auth/google`) for an account without one (another Google account → 422 `google_other_account`). Closes the account at once: every token stops working (401), sign-in fails like an unknown email, a running export is failed, and the account's address gets the `account_deleted` notice (user decision 2026-12-12: no data in it, only the grievance contact's email to write to if it wasn't them). The data and files are erased by the worker within minutes (the nightly sweep retries one that didn't finish); the email can sign up again once the purge has run. No undo (PLAN.md milestone 6). 5 tries a minute per person (429). Wrong or missing password → 422 `fields.password` `password_wrong` / `field_required` (a wrong one counts toward the sign-in pause); while sign-in is paused for the email → 429 `rate_limited` with `Retry-After` and `params.retry_after_s`, the pause's time left: the password isn't checked, so a stolen session can't guess it and the right one doesn't extend the pause (user decision 2026-12-12; password change does the same); the last active admin → 409 `conflict` `reason: last_admin`. A store subscription that still renews doesn't block it: `store_subscription` names the store so the app tells the person to cancel there. Built phase 10 |
 | DELETE | `/v1/me/auto-reps` | U | → 204 | C4 |
 | DELETE | `/v1/me/imported-workouts` | U | → 204 | C5 |
 | DELETE | `/v1/me/heart-rate` | U | → 204 | C7 |
@@ -776,7 +784,7 @@ against a real export, `tests/contract/test_privacy_contract.py`, and another ev
 `tests/integration/test_export.py`):
 
 ```
-(top-level)                    {format, exported_at, sample_data, profile, onboarding_answers, active_program_id, workouts, imported_workouts, unmatched_heart_rate, progress_records, routines, favourites, weight_log, measurements, food_log, water_log, coach_chats, settings, sync, progress_photos, subscription, activity, consents, reports, coach_usage}
+(top-level)                    {format, exported_at, sample_data, profile, onboarding_answers, active_program_id, workouts, imported_workouts, unmatched_heart_rate, progress_records, routines, favourites, weight_log, measurements, food_log, water_log, coach_chats, settings, sync, progress_photos, subscription, activity, consents, sign_in_links, reports, coach_usage}
 profile                        {email, plan, full_name, units, height_cm, date_of_birth, sex_for_formulas, anatomical_model, avatar_file}
 onboarding_answers             {goal, experience, activity_level, days_per_week, workout_minutes, equipment_preset, equipment_ids, diet_type, diet_modifiers}   (null before onboarding)
 workouts[]                     {id, client_uuid, routine_id, name, started_at, duration_s, notes, heart_rate, merged_import_id, sample_data, exercises}   (started_at in the offset the phone sent)
@@ -808,6 +816,7 @@ activity.day_totals[]          {day, metric, value, source_platform}
 activity.sessions[]            {source_platform, id, session_type, started_at, duration_s, distance_m, active_energy_kcal, source_app}
 activity.goals[]               {metric, target, period, active}
 consents[]                     {kind, version, accepted_at, withdrawn_at}
+sign_in_links[]                {provider, linked_at}
 reports[]                      {type, status, target_type, target_id, description, platform, app_version, created_at, resolved_at}
 coach_usage[]                  {day, messages, fixed_replies, tokens}
 ```
@@ -982,7 +991,7 @@ today; the real API returns `false`, so the admin type changes to `boolean` (adm
 ## 20. Response objects (short form)
 
 ```text
-Me            {id, email, email_verified, role: user|admin|content_editor|support, plan: free|premium,
+Me            {id, email, email_verified, has_password, role: user|admin|content_editor|support, plan: free|premium,
                status, profile: Profile, goals: Goals|null, settings: Settings, restored_at|null}
                (plan: from the subscriptions, API.md §15; goals is null until PUT /v1/me/goals; restored_at: §4.6
                item 11)
@@ -992,7 +1001,7 @@ Goals         {goal, experience, activity_level|null, days_per_week, workout_min
                diet_type|null, diet_modifiers}   (onboarding.json names and values)
 ActiveProgram {program_id|null}
 Settings      {theme, language, hr_to_account, activity_to_account}
-AppConfig     {coach_enabled, form_check_enabled, maintenance_message, min_app_version,
+AppConfig     {coach_enabled, form_check_enabled, google_login, maintenance_message, min_app_version,
                grievance_contact: PublicGrievanceContact|null,
                limits: PublicLimits, plans: Plans, uploads: PublicUploads}   (GET /v1/meta/app-config; every
                setting the phone acts on is public; the daily caps, image sizes and client_names stay server-side)

@@ -32,6 +32,7 @@ from app.services.auth import AuthService, Caller
 from app.services.catalogue import CatalogueService
 from app.services.coach.service import CoachService
 from app.services.export import ExportService
+from app.services.google_sign_in import GoogleSignInService
 from app.services.heart_rate import HeartRateService
 from app.services.imports import ImportsService
 from app.services.measurements import MeasurementsService
@@ -191,8 +192,17 @@ def get_export_service(db: Db, storage: StorageDep, request: Request, meta: Meta
     return ExportService(db, storage, request.app.state.redis, meta)
 
 
-def get_account_deletion_service(db: Db, auth: AuthServiceDep, request: Request) -> AccountDeletionService:
-    return AccountDeletionService(db, auth, request.app.state.redis)
+def get_google_sign_in_service(db: Db, auth: AuthServiceDep, request: Request) -> GoogleSignInService:
+    return GoogleSignInService(db, auth, request.app.state.google_id)  # None where it isn't set up (503)
+
+
+GoogleSignInServiceDep = Annotated[GoogleSignInService, Depends(get_google_sign_in_service)]
+
+
+def get_account_deletion_service(
+    db: Db, auth: AuthServiceDep, google: GoogleSignInServiceDep, request: Request
+) -> AccountDeletionService:
+    return AccountDeletionService(db, auth, google, request.app.state.redis)
 
 
 ExportServiceDep = Annotated[ExportService, Depends(get_export_service)]

@@ -30,6 +30,10 @@ class ErrorCode(StrEnum):
     VALIDATION_FAILED = "validation_failed"
     CODE_INVALID = "code_invalid"
     NOT_STAFF = "not_staff"
+    GOOGLE_SIGN_IN_FAILED = "google_sign_in_failed"
+    GOOGLE_EMAIL_UNSUPPORTED = "google_email_unsupported"
+    GOOGLE_OTHER_ACCOUNT = "google_other_account"
+    SIGN_UP_NEEDED = "sign_up_needed"
     CLIENT_UUID_MISMATCH = "client_uuid_mismatch"
     WORKOUT_NOT_SYNCED = "workout_not_synced"
     IDEMPOTENCY_KEY_REUSED = "idempotency_key_reused"
@@ -84,6 +88,18 @@ ERRORS: dict[ErrorCode, ErrorInfo] = {
     ErrorCode.VALIDATION_FAILED: ErrorInfo(422, "Some fields need fixing."),
     ErrorCode.CODE_INVALID: ErrorInfo(422, "That code is wrong or has expired. Request a new one."),
     ErrorCode.NOT_STAFF: ErrorInfo(422, "This account doesn't have admin access."),
+    ErrorCode.GOOGLE_SIGN_IN_FAILED: ErrorInfo(
+        422, "Google couldn't confirm it's you. Check your connection and try again."
+    ),
+    ErrorCode.GOOGLE_EMAIL_UNSUPPORTED: ErrorInfo(
+        422, "This Google account uses an email that isn't Gmail. Use that email and a password instead."
+    ),
+    ErrorCode.GOOGLE_OTHER_ACCOUNT: ErrorInfo(
+        422, "That's a different Google account. Choose the one you log in with."
+    ),
+    ErrorCode.SIGN_UP_NEEDED: ErrorInfo(
+        422, "Confirm that you're 18 or older and agree to the terms to create your account."
+    ),
     ErrorCode.CLIENT_UUID_MISMATCH: ErrorInfo(422, "This workout couldn't be saved to your account."),
     ErrorCode.WORKOUT_NOT_SYNCED: ErrorInfo(422, "This workout couldn't be saved to your account."),
     ErrorCode.IDEMPOTENCY_KEY_REUSED: ErrorInfo(422, "This couldn't be saved. Please try again."),

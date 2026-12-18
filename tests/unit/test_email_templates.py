@@ -12,6 +12,8 @@ pytestmark = pytest.mark.unit
 PREHEADERS = {
     "verify_email": "Enter this code to finish signing up. It expires in 10 minutes.",
     "reset_password": "Use this code to set a new password. It expires in 10 minutes.",
+    "change_email": "Enter this code to change your email. It expires in 10 minutes.",
+    "email_changed": "Your account now uses a different email.",
     "new_sign_in": "Your account was signed in on another device.",
     "account_exists": "This email already has a workoutIQ account.",
     "export_ready": "Download it from the app within 24 hours.",
@@ -41,7 +43,7 @@ def test_each_email_renders_a_complete_text_and_html_part(template: Template) ->
         assert absent not in rendered.html
 
 
-@pytest.mark.parametrize("template", ["verify_email", "reset_password"])
+@pytest.mark.parametrize("template", ["verify_email", "reset_password", "change_email"])
 def test_the_code_is_in_both_parts_but_never_the_subject(template: Template) -> None:
     rendered = render(message(template), preview_settings())
 

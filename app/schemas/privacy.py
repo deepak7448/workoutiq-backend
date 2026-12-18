@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from app.schemas.auth import Password
+from app.schemas.auth import GoogleProof, Password
 from app.schemas.subscriptions import Store
 
 
@@ -22,7 +22,8 @@ class DataExport(BaseModel):
 class AccountDeletionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    password: Password | None = None  # required while the account has one (every account until Google/Apple)
+    password: Password | None = None  # required while the account has one
+    google: GoogleProof | None = None  # instead of it, for an account made with Google
     confirm: Literal["DELETE"]  # the word the person typed
 
 

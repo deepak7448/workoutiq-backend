@@ -36,6 +36,7 @@ from app.core.instants import local_time
 from app.core.messages import ErrorCode
 from app.models.privacy import RUNNING_EXPORT
 from app.models.privacy import DataExport as ExportRow
+from app.repositories import identities
 from app.repositories import privacy as repo
 from app.schemas.me import Goals, Profile, Settings
 from app.schemas.privacy import DataExport
@@ -66,6 +67,7 @@ SERVER_ONLY = (
     "progress_records",
     "unmatched_heart_rate",
     "consents",
+    "sign_in_links",
     "reports",
     "coach_usage",
 )
@@ -431,6 +433,10 @@ class ExportService:
             },
             "activity": activity | {"sessions": [in_local_time(row) for row in activity["sessions"]]},
             "consents": [consent.model_dump() for consent in (await people.list_consents(user_id)).items],
+            "sign_in_links": [
+                {"provider": link.provider, "linked_at": link.created_at}
+                for link in await identities.list_links(session, user_id)
+            ],
             "reports": await repo.reports(session, user_id),
             "coach_usage": await repo.coach_usage(session, user_id),
         }

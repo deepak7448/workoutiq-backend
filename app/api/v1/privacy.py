@@ -84,5 +84,6 @@ async def delete_account(
     body: AccountDeletionRequest, caller: CurrentUser, deletion: AccountDeletionServiceDep, ip: ClientIp
 ) -> AccountDeletion:
     """Closes the account now (every token stops working, sign-in fails), emails a notice and erases its data
-    within minutes. No undo. Wrong password → 422 `password`; the last active admin → 409 `last_admin`."""
-    return await deletion.delete_own(caller, body.password, ip)
+    within minutes. No undo. Wrong password → 422 `password` (an account
+    without one sends a fresh Google token instead); the last active admin → 409 `last_admin`."""
+    return await deletion.delete_own(caller, body, ip)

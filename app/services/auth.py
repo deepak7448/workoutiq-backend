@@ -1,4 +1,4 @@
-"""Register, verify, sign in, refresh, sign out, reset and change password (ARCHITECTURE §6, API §3)."""
+"""Register, verify, sign in, refresh, sign out; reset and change password, change email (ARCHITECTURE §6)."""
 
 import uuid
 from dataclasses import dataclass
@@ -29,8 +29,8 @@ from app.core.security import (
     verify_password,
 )
 from app.models.auth import User
-from app.repositories import tokens, users
-from app.schemas.auth import AdminSession, RegisterRequest, SignedIn, Tokens, VerifyEmailRequest
+from app.repositories import codes, identities, tokens, users
+from app.schemas.auth import AdminSession, RegisterRequest, SignedIn, SignUpTerms, Tokens, VerifyEmailRequest
 from app.services import audit, rate_limit
 from app.services.meta import MetaService
 from app.services.otp import OtpService, no_hint_floor
@@ -128,11 +128,15 @@ class AuthService:
             return await self.sign_in(user)
 
     async def finish_sign_up(self, user: User, data: VerifyEmailRequest) -> None:
+        user.password_hash = await hash_password(data.password)
+        await self.confirm_sign_up(user, data)
+
+    async def confirm_sign_up(self, user: User, data: SignUpTerms) -> None:
+        """The person reads this inbox and accepted the terms: the account exists from here on."""
         now = datetime.now(UTC)
         await users.add_profile(self.session, user.id, data.full_name, data.date_of_birth)
         await users.add_consent(self.session, user.id, "terms", data.accepted.terms, now)
         await users.add_consent(self.session, user.id, "privacy_notice", data.accepted.privacy_notice, now)
-        user.password_hash = await hash_password(data.password)
         user.email_verified_at = now
 
     async def user_for_code(self, email: str, ip: str) -> User:
@@ -414,11 +418,45 @@ class AuthService:
         await self.block_families({caller.family_id}, REVOKED)
         return new_tokens
 
+    # --- email ---
+
+    async def request_email_change(self, user: User, new_email: str, password: str, ip: str) -> None:
+        """Sends a code to the new address; nothing changes until it is entered. The answer is the same when
+        another account has the address (its owner gets a notice), so this can't test who has an account."""
+        await self.check_own_password(user, password, ip, "password")
+        if new_email == user.email.lower():
+            raise field_error("new_email", FieldError.ALREADY_USED)
+        async with no_hint_floor():
+            await self.otp.check_send_limits(new_email, "change_email", ip)
+            other = await users.get_by_email(self.session, new_email)
+            if other is None or users.is_unfinished_sign_up(other):
+                await self.otp.send(user, "change_email", new_email)
+            else:
+                await self.email.send(EmailMessage(to=other.email, template="account_exists", params={}))
+
+    async def confirm_email_change(self, user: User, new_email: str, code: str, ip: str) -> None:
+        """The right code moves the account to the new address; this device stays signed in. The old address
+        is told; a reset code already sent to it and its Google account stop working."""
+        async with no_hint_floor():
+            await rate_limit.enforce(self.redis, f"verify_ip:{ip}", *VERIFY_PER_IP)
+            await rate_limit.enforce(self.redis, f"change_email:{user.id}", *VERIFY_PER_EMAIL)
+            await self.otp.verify(user, "change_email", code, new_email)
+            old_email, now = user.email, datetime.now(UTC)
+            if not await users.change_email(self.session, user, new_email, now):
+                raise AppError(ErrorCode.CODE_INVALID)
+            await codes.invalidate_unused(self.session, user.id, "reset_password", now)
+            await identities.unlink_all(self.session, user.id)
+            await self.audit_self(user, "email.change")
+            contact = await self.meta.grievance_contact()
+            await self.session.commit()
+            params = {"support_email": contact.email if contact else ""}
+            await self.send_quietly(EmailMessage(to=old_email, template="email_changed", params=params))
+
     async def check_own_password(self, user: User, password: str | None, ip: str, field: str) -> None:
-        """A signed-in person confirming it is them (password change, account deletion). A wrong one counts
-        like a failed sign-in. While sign-in is paused for this email the password isn't checked at all: 429
-        until the pause ends (user decision 2026-12-12), so a stolen session can't guess it here instead, and
-        the right one doesn't extend the pause."""
+        """A signed-in person confirming it is them (password or email change, account deletion). A wrong one
+        counts like a failed sign-in. While sign-in is paused for this email the password isn't checked at
+        all: 429 until the pause ends (user decision 2026-12-12), so a stolen session can't guess it here
+        instead, and the right one doesn't extend the pause."""
         if password is None:
             raise field_error(field, FieldError.FIELD_REQUIRED)
         wait_s = await self.pause_left(user.email, ip)

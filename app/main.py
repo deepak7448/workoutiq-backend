@@ -18,6 +18,7 @@ from app.api.v1 import MAX_JSON_BODY_BYTES, api_router, workouts
 from app.clients.ai import ai_client
 from app.clients.app_store import app_store_client
 from app.clients.email import QueuedEmailClient
+from app.clients.google_id import google_sign_in_client
 from app.clients.play_billing import play_billing_client
 from app.clients.storage import s3_storage
 from app.core.config import Settings, get_settings
@@ -71,6 +72,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         async with AsyncExitStack() as resources:
             # Private photos (presigned links only; nothing is uploaded through the API).
             app.state.storage = await resources.enter_async_context(s3_storage(settings))
+            app.state.google_id = await resources.enter_async_context(google_sign_in_client(settings))
             # The stores' servers (DECISIONS D-4); None where a store isn't set up.
             app.state.play_billing = await resources.enter_async_context(play_billing_client(settings))
             app.state.app_store = await resources.enter_async_context(app_store_client(settings))

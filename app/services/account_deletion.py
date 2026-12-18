@@ -24,9 +24,10 @@ from app.core.redis_keys import delete_matching
 from app.models.auth import User
 from app.repositories import privacy as repo
 from app.repositories import subscriptions
-from app.schemas.privacy import AccountDeletion
+from app.schemas.privacy import AccountDeletion, AccountDeletionRequest
 from app.services import audit
 from app.services.auth import AuthService, Caller
+from app.services.google_sign_in import GoogleSignInService
 
 log = structlog.get_logger()
 
@@ -87,16 +88,22 @@ async def purge_account(session: AsyncSession, storage: Storage, redis: Redis, u
 
 
 class AccountDeletionService:
-    def __init__(self, session: AsyncSession, auth: AuthService, queue: ArqRedis) -> None:
+    def __init__(
+        self, session: AsyncSession, auth: AuthService, google: GoogleSignInService, queue: ArqRedis
+    ) -> None:
         self.session = session
         self.auth = auth
+        self.google = google
         self.queue = queue
 
-    async def delete_own(self, caller: Caller, password: str | None, ip: str) -> AccountDeletion:
+    async def delete_own(self, caller: Caller, data: AccountDeletionRequest, ip: str) -> AccountDeletion:
         """`DELETE /v1/me`. The last active admin can't delete their account (409 `last_admin`): nobody could
         sign in to the admin site after them."""
         user = caller.user
-        await self.auth.check_own_password(user, password, ip, "password")
+        if user.password_hash is None and data.google:
+            await self.google.check_own_google(user, data.google)
+        else:
+            await self.auth.check_own_password(user, data.password, ip, "password")
         if caller.role == "admin" and await repo.active_admins_for_update(self.session) == [user.id]:
             raise AppError(ErrorCode.CONFLICT, details={"reason": "last_admin"})
         store = await subscriptions.renewing_store(self.session, user.id)

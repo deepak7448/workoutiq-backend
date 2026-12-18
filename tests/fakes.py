@@ -11,7 +11,9 @@ from aiosmtpd.smtp import SMTP, Envelope, Session
 from app.clients.ai import FakeAI, Message, Usage
 from app.clients.app_store import AppStoreNotice
 from app.clients.email import EmailMessage
+from app.clients.google_id import GoogleAccount, GoogleRefused, GoogleUnavailable
 from app.clients.stores import Environment, NotificationRefused, StorePurchase, StoreUnavailable
+from app.services.google_sign_in import challenge_of
 
 
 class FakeEmailClient:
@@ -102,6 +104,26 @@ class RecordingAI(FakeAI):
     def stream(self, messages: list[Message], max_tokens: int) -> AsyncGenerator[str | Usage]:
         self.calls.append((messages, max_tokens))
         return super().stream(messages, max_tokens)
+
+
+class FakeGoogle:
+    """The GoogleSignIn interface in memory: a test says whose each of Google's codes is."""
+
+    def __init__(self) -> None:
+        self.accounts: dict[str, GoogleAccount] = {}
+        self.down = False
+        self.challenge = ""
+
+    def page(self, state: str, challenge: str) -> str:
+        self.challenge = challenge
+        return f"https://google.test/page?state={state}"
+
+    async def account(self, code: str, verifier: str) -> GoogleAccount:
+        if self.down:
+            raise GoogleUnavailable
+        if code not in self.accounts or challenge_of(verifier) != self.challenge:
+            raise GoogleRefused
+        return self.accounts[code]
 
 
 class FakePlayBilling:

@@ -18,6 +18,7 @@ from sqlalchemy import select, update
 from structlog.testing import capture_logs
 
 from app.api.idempotency import claim_key
+from app.models.auth import AuthIdentity
 from app.models.privacy import DataExport
 from app.repositories import privacy as privacy_repo
 from app.services.export import FORMAT, LOST_EXPORT_HOURS, ExportService
@@ -143,6 +144,7 @@ SERVER_ONLY_FIELDS = {
     ),
     *(f"unmatched_heart_rate[].{name}" for name in HEART_RATE),
     *(f"consents[].{name}" for name in ("kind", "version", "accepted_at", "withdrawn_at")),
+    *(f"sign_in_links[].{name}" for name in ("provider", "linked_at")),
     *(f"reports[].{name}" for name in REPORT),
     *(f"coach_usage[].{name}" for name in ("day", "messages", "fixed_replies", "tokens")),
     # The phone's own coach chats stay on the phone until its coach uses the server.
@@ -193,6 +195,8 @@ async def log_everything(api: Api, headers: dict[str, str], name: str) -> None:
     me = (await api.client.get("/api/v1/me", headers=headers)).json()
     async with api.db() as session:  # the worker's rebuild after a workout sync
         await refresh_records(session, uuid.UUID(me["id"]), api.app.state.progress_rules.valid_reps)
+        session.add(AuthIdentity(user_id=uuid.UUID(me["id"]), provider="google", subject=f"{name}-google-id"))
+        await session.commit()
 
 
 async def test_the_export_holds_exactly_the_whitelisted_fields_and_nothing_of_anyone_else(

@@ -146,6 +146,8 @@ The Welcome screen has both buttons. Needs a Google Cloud OAuth client (Android 
 Apple" set-up. Apple requires Sign in with Apple in the iOS app if Google sign-in is offered there.
 **Recommendation:** build email sign-in first (phase 1), add Google/Apple as phase 1b as soon as the accounts exist;
 if they aren't ready by launch, hide the buttons instead of showing mocks.
+**Google built 2026-12-18 (user: "also add login with google")**, Android only, run by the server
+(no Google SDK or Android client id in the app); the button shows once the server's three GOOGLE_* settings are set. Apple, and Google on iPhone, stay open.
 
 ## D-8. Activity data on the server: how much? — needed by phase 4b (**decided 2026-12-10: option A**)
 

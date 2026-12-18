@@ -16,7 +16,7 @@ from app.models.auth import AuditLog
 from app.worker.jobs.purge import purge_expired
 from scripts.db_roles import ensure_backup_role, ensure_login_role, grant_app_role
 from tests.conftest import Api, running_app
-from tests.fakes import FakeAppStore, FakeEmailClient, FakePlayBilling, MemoryStorage, RecordingAI
+from tests.fakes import FakeAppStore, FakeEmailClient, FakeGoogle, FakePlayBilling, MemoryStorage, RecordingAI
 from tests.helpers import bearer, sign_up
 from tests.integration.test_account_deletion import delete_me, rows_holding, run_purge
 from tests.integration.test_export import ask, build, log_everything
@@ -55,7 +55,16 @@ async def app_role_api(catalog_api: Api, settings: Settings) -> AsyncIterator[Ap
             app.state.ai = RecordingAI()
             app.state.play_billing = play = FakePlayBilling()
             app.state.app_store = app_store = FakeAppStore()
-            yield Api(app=app, client=client, outbox=outbox, storage=storage, play=play, app_store=app_store)
+            app.state.google_id = google = FakeGoogle()
+            yield Api(
+                app=app,
+                client=client,
+                outbox=outbox,
+                storage=storage,
+                play=play,
+                app_store=app_store,
+                google=google,
+            )
     finally:
         await owner.execute(f"DROP OWNED BY {APP_ROLE}")  # its grants; it owns nothing else
         await owner.execute(f"DROP ROLE IF EXISTS {APP_ROLE}")

@@ -1,0 +1,14 @@
+{#- Interim English copy (content-curator / D-5 copy). Sent to the old address; never names the new one. -#}
+{% extends "base.html" %}
+{% set subject = "Your workoutIQ email was changed" %}
+{% set preheader = "Your account now uses a different email." %}
+{% set footer_note = "If you changed it yourself, there's nothing more to do." %}
+{% block heading %}Your email was changed{% endblock %}
+{% block intro %}
+<p style="margin:0 0 16px 0;">Your workoutIQ account now uses a different email. This address no longer signs in to it.</p>
+{% if support_email %}
+<p style="margin:0;">If you didn't ask for this, write to {{ support_email }} straight away.</p>
+{% else %}
+<p style="margin:0;">If you didn't ask for this, contact workoutIQ support straight away.</p>
+{% endif %}
+{% endblock %}

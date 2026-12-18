@@ -96,8 +96,8 @@ No `updated_at`. Built by the phase 1 migration `0001` (edited in place before a
 | Column | Type | Notes |
 |---|---|---|
 | user_id | uuid FK CASCADE | |
-| purpose | text | CHECK in (`verify_email`, `reset_password`) |
-| code_hmac | bytea | HMAC-SHA256(`OTP_PEPPER`, `purpose:user_id:code`); the code itself is never stored |
+| purpose | text | CHECK in (`verify_email`, `reset_password`, `change_email` (`0002_change_email_codes`)) |
+| code_hmac | bytea | HMAC-SHA256(`OTP_PEPPER`, `purpose:user_id:code`; `change_email`: `purpose:user_id:new_email:code`); the code itself is never stored |
 | expires_at | ts | 10 min after sending |
 | attempts | int2 DEFAULT 0 | max 5; claimed before each compare, then the code is dead |
 | used_at | ts NULL | set when used, and when a newer code for the same user + purpose is sent |
@@ -710,7 +710,7 @@ A `BEFORE TRUNCATE` statement trigger refuses TRUNCATE (`0018`), which row trigg
 can still disable triggers, so production splits the roles (phase 11, pending.md): migrations run as the owner;
 the app's role gets SELECT, INSERT and DELETE on this table (DELETE for the nightly purge, which the trigger limits
 to rows over 2 years old), never TRUNCATE or ownership. In dev the app owns the database. Phase 1 writes `staff.create`, `password.reset`,
-`password.change`.
+`password.change`, `email.change`.
 
 ### `user_reports` (admin Reports; `admin_demo.json reports`)
 | type | text | CHECK in (`content_error`, `bug`, `coach_answer`) |

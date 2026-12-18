@@ -403,6 +403,7 @@ PLACEHOLDER_SECRETS = {
     "S3_ACCESS_KEY_ID": "change-me",
     "S3_SECRET_ACCESS_KEY": "change-me",
     "AI_API_KEY": "change-me",
+    "GOOGLE_CLIENT_SECRET": "change-me",
     "PLAY_SERVICE_ACCOUNT_JSON": '{"private_key": "change-me"}',
     "APPSTORE_PRIVATE_KEY": "change-me",
     "CRON_SECRET": "change-me-to-a-random-secret-of-32-bytes",
@@ -445,12 +446,14 @@ def test_a_placeholder_secret_is_refused_online(env: pytest.MonkeyPatch, stage: 
     assert "change-me" not in str(error.value).lower()
 
 
-def test_prod_needs_the_video_encoder(env: pytest.MonkeyPatch) -> None:
+def test_prod_starts_without_the_video_encoder_with_videos_off(env: pytest.MonkeyPatch) -> None:
+    """Not required (user, 2026-12-18): prod never runs ffmpeg in the worker, so video uploads are refused."""
     smtp(env).setenv("ENV", "prod")
     env.delenv("VIDEO_ENCODER_URL")
 
-    with pytest.raises(ValidationError, match="VIDEO_ENCODER_URL"):
-        load()
+    assert load().video_uploads_on is False
+    env.setenv("VIDEO_ENCODER_URL", "http://encoder.workoutiq.internal:8080")
+    assert load().video_uploads_on is True
 
 
 def test_inline_jobs_in_prod_need_a_real_cron_secret_but_no_encoder(env: pytest.MonkeyPatch) -> None:

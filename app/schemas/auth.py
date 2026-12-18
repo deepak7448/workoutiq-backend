@@ -39,6 +39,9 @@ Email = Annotated[str, Field(max_length=254), AfterValidator(normalize_email)]
 NewPassword = Annotated[str, AfterValidator(check_new_password)]
 # Sign-in checks the stored hash only; the length cap still stops huge inputs.
 Password = Annotated[str, Field(min_length=1, max_length=PASSWORD_MAX)]
+# A PKCE secret and its SHA-256 (RFC 7636), base64url.
+Verifier = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43,128}$")]
+Challenge = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{43}$")]
 Code = Annotated[str, Field(pattern=r"^\d{6}$")]
 
 
@@ -47,11 +50,9 @@ class Accepted(BaseModel):
     privacy_notice: ConsentVersion
 
 
-class SignUpDetails(BaseModel):
-    """What the register screen collects. Register only checks it; verify-email stores it, so a sign-up made
-    with someone else's email leaves none of its data or consent on their account."""
+class SignUpTerms(BaseModel):
+    """What everyone confirms before an account is made, with a password or with Google."""
 
-    password: NewPassword
     full_name: FullName | None = None
     date_of_birth: AdultBirthDate | None = None
     adult_confirmed: bool
@@ -63,6 +64,13 @@ class SignUpDetails(BaseModel):
         if not value:
             raise invalid_field(FieldError.AGE_UNDER_18, min=ADULT_AGE)
         return value
+
+
+class SignUpDetails(SignUpTerms):
+    """What the register screen collects. Register only checks it; verify-email stores it, so a sign-up made
+    with someone else's email leaves none of its data or consent on their account."""
+
+    password: NewPassword
 
 
 class RegisterRequest(SignUpDetails):
@@ -83,6 +91,17 @@ class LoginRequest(BaseModel):
     password: Password
 
 
+class GoogleProof(BaseModel):
+    """What the app holds after Google's page: the one-time code from the link, and its own secret."""
+
+    code: Annotated[str, Field(min_length=1, max_length=128)]
+    verifier: Verifier
+
+
+class GoogleSignInRequest(GoogleProof):
+    sign_up: SignUpTerms | None = None  # only to make a new account
+
+
 class RefreshRequest(BaseModel):
     # The admin sends its refresh token as the `wiq_rt` cookie instead.
     refresh_token: str | None = None
@@ -97,6 +116,16 @@ class ResetPasswordRequest(BaseModel):
 class ChangePasswordRequest(BaseModel):
     current_password: Password
     new_password: NewPassword
+
+
+class ChangeEmailRequest(BaseModel):
+    new_email: Email
+    password: Password
+
+
+class ConfirmEmailRequest(BaseModel):
+    new_email: Email
+    code: Code
 
 
 class Tokens(BaseModel):

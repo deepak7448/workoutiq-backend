@@ -1,4 +1,7 @@
-from fastapi import APIRouter, Depends, Request, Response
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import RedirectResponse
 
 from app.api.deps import (
     ACCESS_COOKIE,
@@ -8,6 +11,7 @@ from app.api.deps import (
     AuthServiceDep,
     ClientIp,
     CurrentUser,
+    GoogleSignInServiceDep,
     SessionToken,
     check_csrf,
     current_user,
@@ -19,8 +23,12 @@ from app.core.messages import ErrorCode
 from app.core.security import new_csrf_token
 from app.schemas.auth import (
     AdminSession,
+    Challenge,
+    ChangeEmailRequest,
     ChangePasswordRequest,
+    ConfirmEmailRequest,
     EmailRequest,
+    GoogleSignInRequest,
     LoginRequest,
     RefreshRequest,
     RegisterRequest,
@@ -56,6 +64,32 @@ async def resend_verification(body: EmailRequest, auth: AuthServiceDep, ip: Clie
 @router.post("/login")
 async def login(body: LoginRequest, auth: AuthServiceDep, ip: ClientIp) -> SignedIn:
     return await auth.login(body.email, body.password, ip)
+
+
+@router.get("/google/start", status_code=302, response_class=RedirectResponse)
+async def google_start(
+    challenge: Annotated[Challenge, Query()], google: GoogleSignInServiceDep, ip: ClientIp
+) -> str:
+    """The app opens this in the phone's browser. On to Google's account page."""
+    return await google.start(challenge, ip)
+
+
+@router.get("/google/callback", status_code=302, response_class=RedirectResponse)
+async def google_callback(
+    google: GoogleSignInServiceDep,
+    state: Annotated[str, Query(max_length=128)] = "",
+    code: Annotated[str | None, Query(max_length=2048)] = None,
+    error: Annotated[str | None, Query(max_length=128)] = None,
+) -> str:
+    """Google sends the browser here (GOOGLE_REDIRECT_URL). Back to the app with `code` or `error`."""
+    return await google.finish(state, code, error)
+
+
+@router.post("/google")
+async def google_sign_in(body: GoogleSignInRequest, google: GoogleSignInServiceDep, ip: ClientIp) -> SignedIn:
+    """The code the app got back, and the secret behind its `challenge`. Someone new gets 422
+    `sign_up_needed` until `sign_up` says they are an adult and accept the terms."""
+    return await google.sign_in(body, ip)
 
 
 @router.post("/admin/login")
@@ -127,6 +161,26 @@ async def change_password(
     response = Response(status_code=204)
     set_session_cookies(response, new_tokens, settings)
     return response
+
+
+@router.post(
+    "/email/change",
+    status_code=202,
+    dependencies=[Depends(current_user), Depends(rate_limit("email_change", 5, 60))],
+)
+async def change_email(
+    body: ChangeEmailRequest, caller: CurrentUser, auth: AuthServiceDep, ip: ClientIp
+) -> VerificationSent:
+    """Emails a code to the new address."""
+    await auth.request_email_change(caller.user, body.new_email, body.password, ip)
+    return VerificationSent()
+
+
+@router.post("/email/change/confirm", status_code=204)
+async def confirm_email_change(
+    body: ConfirmEmailRequest, caller: CurrentUser, auth: AuthServiceDep, ip: ClientIp
+) -> None:
+    await auth.confirm_email_change(caller.user, body.new_email, body.code, ip)
 
 
 def set_session_cookies(response: Response, tokens: Tokens, settings: Settings) -> None:

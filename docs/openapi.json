@@ -169,6 +169,157 @@
         }
       }
     },
+    "/api/v1/auth/google/start": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Google Start",
+        "description": "The app opens this in the phone's browser. On to Google's account page.",
+        "operationId": "google_start_api_v1_auth_google_start_get",
+        "parameters": [
+          {
+            "name": "challenge",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "title": "Challenge"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/google/callback": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Google Callback",
+        "description": "Google sends the browser here (GOOGLE_REDIRECT_URL). Back to the app with `code` or `error`.",
+        "operationId": "google_callback_api_v1_auth_google_callback_get",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "default": "",
+              "title": "State"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Code"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Error"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/auth/google": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Google Sign In",
+        "description": "The code the app got back, and the secret behind its `challenge`. Someone new gets 422\n`sign_up_needed` until `sign_up` says they are an adult and accept the terms.",
+        "operationId": "google_sign_in_api_v1_auth_google_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleSignInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedIn"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/admin/login": {
       "post": {
         "tags": [
@@ -405,6 +556,82 @@
         }
       }
     },
+    "/api/v1/auth/email/change": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Change Email",
+        "description": "Emails a code to the new address.",
+        "operationId": "change_email_api_v1_auth_email_change_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationSent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/email/change/confirm": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Confirm Email Change",
+        "operationId": "confirm_email_change_api_v1_auth_email_change_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmEmailRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -440,7 +667,7 @@
           "privacy"
         ],
         "summary": "Delete Account",
-        "description": "Closes the account now (every token stops working, sign-in fails), emails a notice and erases its data\nwithin minutes. No undo. Wrong password \u2192 422 `password`; the last active admin \u2192 409 `last_admin`.",
+        "description": "Closes the account now (every token stops working, sign-in fails), emails a notice and erases its data\nwithin minutes. No undo. Wrong password \u2192 422 `password` (an account\nwithout one sends a fresh Google token instead); the last active admin \u2192 409 `last_admin`.",
         "operationId": "delete_account_api_v1_me_delete",
         "requestBody": {
           "content": {
@@ -8439,6 +8666,16 @@
             ],
             "title": "Password"
           },
+          "google": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GoogleProof"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "confirm": {
             "type": "string",
             "const": "DELETE",
@@ -9432,6 +9669,10 @@
             "type": "boolean",
             "title": "Form Check Enabled"
           },
+          "google_login": {
+            "type": "boolean",
+            "title": "Google Login"
+          },
           "maintenance_message": {
             "type": "string",
             "title": "Maintenance Message"
@@ -9464,6 +9705,7 @@
         "required": [
           "coach_enabled",
           "form_check_enabled",
+          "google_login",
           "maintenance_message",
           "min_app_version",
           "grievance_contact",
@@ -10389,6 +10631,27 @@
         ],
         "title": "CataloguePage[Subscriber]"
       },
+      "ChangeEmailRequest": {
+        "properties": {
+          "new_email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "New Email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_email",
+          "password"
+        ],
+        "title": "ChangeEmailRequest"
+      },
       "ChangePasswordRequest": {
         "properties": {
           "current_password": {
@@ -10702,6 +10965,26 @@
           "retention"
         ],
         "title": "ConfigValues"
+      },
+      "ConfirmEmailRequest": {
+        "properties": {
+          "new_email": {
+            "type": "string",
+            "maxLength": 254,
+            "title": "New Email"
+          },
+          "code": {
+            "type": "string",
+            "pattern": "^\\d{6}$",
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "new_email",
+          "code"
+        ],
+        "title": "ConfirmEmailRequest"
       },
       "ConnectedHealthSource": {
         "properties": {
@@ -12694,6 +12977,59 @@
         "title": "Goals",
         "description": "The onboarding answers (onboarding.json `fields`), with its names."
       },
+      "GoogleProof": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "verifier": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43,128}$",
+            "title": "Verifier"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "verifier"
+        ],
+        "title": "GoogleProof",
+        "description": "What the app holds after Google's page: the one-time code from the link, and its own secret."
+      },
+      "GoogleSignInRequest": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Code"
+          },
+          "verifier": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43,128}$",
+            "title": "Verifier"
+          },
+          "sign_up": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SignUpTerms"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "verifier"
+        ],
+        "title": "GoogleSignInRequest"
+      },
       "GrievanceContact": {
         "properties": {
           "officer_name": {
@@ -13713,6 +14049,10 @@
             "type": "boolean",
             "title": "Email Verified"
           },
+          "has_password": {
+            "type": "boolean",
+            "title": "Has Password"
+          },
           "role": {
             "type": "string",
             "enum": [
@@ -13774,6 +14114,7 @@
           "id",
           "email",
           "email_verified",
+          "has_password",
           "role",
           "plan",
           "status",
@@ -15922,10 +16263,6 @@
       },
       "RegisterRequest": {
         "properties": {
-          "password": {
-            "type": "string",
-            "title": "Password"
-          },
           "full_name": {
             "anyOf": [
               {
@@ -15958,6 +16295,10 @@
           "accepted": {
             "$ref": "#/components/schemas/Accepted"
           },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          },
           "email": {
             "type": "string",
             "maxLength": 254,
@@ -15966,9 +16307,9 @@
         },
         "type": "object",
         "required": [
-          "password",
           "adult_confirmed",
           "accepted",
+          "password",
           "email"
         ],
         "title": "RegisterRequest"
@@ -17195,6 +17536,49 @@
         "title": "SettingsUpdate",
         "description": "Partial, like ProfileUpdate."
       },
+      "SignUpTerms": {
+        "properties": {
+          "full_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Full Name"
+          },
+          "date_of_birth": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Of Birth"
+          },
+          "adult_confirmed": {
+            "type": "boolean",
+            "title": "Adult Confirmed"
+          },
+          "accepted": {
+            "$ref": "#/components/schemas/Accepted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "adult_confirmed",
+          "accepted"
+        ],
+        "title": "SignUpTerms",
+        "description": "What everyone confirms before an account is made, with a password or with Google."
+      },
       "SignedIn": {
         "properties": {
           "user": {
@@ -17833,10 +18217,6 @@
       },
       "VerifyEmailRequest": {
         "properties": {
-          "password": {
-            "type": "string",
-            "title": "Password"
-          },
           "full_name": {
             "anyOf": [
               {
@@ -17869,6 +18249,10 @@
           "accepted": {
             "$ref": "#/components/schemas/Accepted"
           },
+          "password": {
+            "type": "string",
+            "title": "Password"
+          },
           "email": {
             "type": "string",
             "maxLength": 254,
@@ -17882,9 +18266,9 @@
         },
         "type": "object",
         "required": [
-          "password",
           "adult_confirmed",
           "accepted",
+          "password",
           "email",
           "code"
         ],

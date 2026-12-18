@@ -22,6 +22,7 @@ from app.seed.read import SeedData, read_seed
 from tests.fakes import (
     FakeAppStore,
     FakeEmailClient,
+    FakeGoogle,
     FakePlayBilling,
     LocalSmtpInbox,
     MemoryStorage,
@@ -78,6 +79,11 @@ def settings() -> Settings:
             "s3_secret_access_key": SecretStr("test-only-secret"),
             # The coach uses FakeAI: a key in .env must never make a test call the provider.
             "ai_api_key": None,
+            # Not the hosts of a developer's .env (`*` there would switch the Host check off).
+            "allowed_hosts": ["localhost", "127.0.0.1", "testserver"],
+            "google_client_id": None,
+            "google_client_secret": None,
+            "google_redirect_url": None,
         }
     )
 
@@ -159,6 +165,7 @@ class Api:
     storage: MemoryStorage
     play: FakePlayBilling
     app_store: FakeAppStore
+    google: FakeGoogle
 
     def db(self) -> AsyncSession:
         session: AsyncSession = self.app.state.sessionmaker()
@@ -182,7 +189,16 @@ async def api(migrated_db: None, settings: Settings) -> AsyncIterator[Api]:
         app.state.ai = RecordingAI()
         app.state.play_billing = play = FakePlayBilling()
         app.state.app_store = app_store = FakeAppStore()
-        yield Api(app=app, client=client, outbox=outbox, storage=storage, play=play, app_store=app_store)
+        app.state.google_id = google = FakeGoogle()
+        yield Api(
+            app=app,
+            client=client,
+            outbox=outbox,
+            storage=storage,
+            play=play,
+            app_store=app_store,
+            google=google,
+        )
 
 
 @pytest.fixture(scope="session")

@@ -26,6 +26,10 @@ filled from the error's `params`.
 | `validation_failed` | 422 | Some fields need fixing. |
 | `code_invalid` | 422 | That code is wrong or has expired. Request a new one. |
 | `not_staff` | 422 | This account doesn't have admin access. |
+| `google_sign_in_failed` | 422 | Google couldn't confirm it's you. Check your connection and try again. |
+| `google_email_unsupported` | 422 | This Google account uses an email that isn't Gmail. Use that email and a password instead. |
+| `google_other_account` | 422 | That's a different Google account. Choose the one you log in with. |
+| `sign_up_needed` | 422 | Confirm that you're 18 or older and agree to the terms to create your account. |
 | `client_uuid_mismatch` | 422 | This workout couldn't be saved to your account. |
 | `workout_not_synced` | 422 | This workout couldn't be saved to your account. |
 | `idempotency_key_reused` | 422 | This couldn't be saved. Please try again. |

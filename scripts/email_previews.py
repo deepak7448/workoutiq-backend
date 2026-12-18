@@ -11,6 +11,8 @@ SAMPLE_CODE = "123456"
 SAMPLES: dict[Template, dict[str, str]] = {
     "verify_email": {"code": SAMPLE_CODE},
     "reset_password": {"code": SAMPLE_CODE},
+    "change_email": {"code": SAMPLE_CODE},
+    "email_changed": {"support_email": "privacy@example.com"},
     "new_sign_in": {"client_name": "the app", "signed_in_at": "2026-12-10T14:05+00:00"},
     "account_exists": {},
     "export_ready": {"hours": "24"},

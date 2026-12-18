@@ -2,8 +2,9 @@ import uuid
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import InstrumentedAttribute, joinedload
 
@@ -36,10 +37,37 @@ async def get_with_profile(session: AsyncSession, user_id: uuid.UUID) -> User | 
 
 async def create(session: AsyncSession, email: str) -> User:
     """Only the row: an unverified sign-up holds nothing else (ARCHITECTURE §6.1)."""
-    user = User(email=email)
+    user = User(email=email, staff_role=None)  # set, so reading it needs no query
     session.add(user)
     await session.flush()
     return user
+
+
+def is_unfinished_sign_up(user: User) -> bool:
+    """Only an address someone typed: it holds nothing and nobody can sign in to it."""
+    return user.email_verified_at is None and user.password_hash is None and user.status == "active"
+
+
+async def change_email(session: AsyncSession, user: User, email: str, now: datetime) -> bool:
+    """False when another account has the address. An unfinished sign-up with it gives way: the caller has
+    shown the person reads that inbox."""
+    other = await get_by_email(session, email)
+    if other is not None and not is_unfinished_sign_up(other):
+        return False
+    try:
+        async with session.begin_nested():
+            if other is not None:
+                await session.execute(
+                    delete(User).where(User.id == other.id, User.email_verified_at.is_(None))
+                )
+            await session.execute(
+                update(User)
+                .where(User.id == user.id)
+                .values(email=email, email_verified_at=now, updated_at=func.now())
+            )
+    except IntegrityError:
+        return False  # someone else finished signing up with it meanwhile
+    return True
 
 
 async def add_profile(

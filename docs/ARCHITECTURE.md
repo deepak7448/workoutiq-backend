@@ -237,8 +237,17 @@ exception handlers turn AppError / HTTPException / ValidationError / anything el
   passwords (a bundled list, no network call).
 - Email verified with a **6-digit code** sent by email (the prototype's verify step, `demo.json demo_auth.verify_code`
   is the mock of it). Reset password by code too (D-6: code taken as the default in phase 1; links if you prefer).
-- **Google and Apple sign-in** (the Welcome screen has both, `copy_entry.json welcome_google / welcome_apple`): the
-  phone gets an ID token from the platform SDK, the server verifies it (Google certs / Apple JWKS, audience =
+- **Google sign-in (built 2026-12-18, Android)**: `services/google_sign_in.py`, `clients/google_id.py`. The server runs
+  the OAuth code flow with its own client secret (user: "not use google_sign_in from app use from backend"); the app
+  only opens `/v1/auth/google/start` in the browser and gets a one-time code back on `com.workoutiq.app://google`. PKCE
+  on both legs: ours with Google, and the app's with us, so another app that claims that link can't use the code. The
+  two steps live in Redis for 10 minutes (`google:state:*`, `google:code:*`). A link is by
+  Google's `sub`, never the email. The first time, it joins the verified account with the same email, or makes one
+  after the age and terms ticks. Only for mailboxes Google runs (`@gmail.com`, or a Workspace `hd` claim): an address
+  at another provider may have changed hands since Google checked it. Such an account has no password: deleting it
+  takes Google's page again, and password reset sets the first one. Changing the login email removes the links.
+- **Google and Apple sign-in, the plan** (the Welcome screen had both, `copy_entry.json welcome_google / welcome_apple`): the
+  phone would get an ID token from the platform SDK (Google no longer does, see above), the server verifies it (Google certs / Apple JWKS, audience =
   our client IDs) and links it in `auth_identities`. Needs your Google Cloud and Apple Developer accounts (D-7).
 - 18+ only (pending.md "Decided" 2026-12-06): register requires `date_of_birth` or an "I am 18 or older"
   confirmation; under 18 → 422 `age_under_18`. This keeps us out of DPDP's parental-consent duties.
@@ -481,6 +490,7 @@ needs different numbers. Starting values:
 |---|---|
 | `POST /auth/login`, `/auth/admin/login` | 5 / min per IP+email; 20 / hour per IP. Pauses (user rule 2026-12-10, "email + network"): 10 failures for one IP+email in 1 h → 15-min pause for that IP+email; 50 failures for one email from anywhere in 1 h → 15-min pause for the email. Each further failure while the window is full restarts the pause, so continued guessing extends it. A pause still answers 401 `invalid_credentials` (no hint). Failures are counted with the same moving window (atomic), so a pause can't be skipped by racing. Wrong current passwords on `/auth/password/change` count as failures. |
 | `POST /auth/password/change` | 5 / min per user |
+| `POST /auth/email/change` | 5 / min per user, plus the code send limits in §6.1 "OTP codes" (keyed on the new email). Wrong passwords count as failed sign-ins. Its `/confirm`: 20 / hour per IP, 10 / hour per user |
 | `POST /auth/register`, `/auth/password/forgot` | 5 / hour per IP, plus the code send limits in §6.1 "OTP codes" (60 s cool-down per email + purpose, 5 / hour per email, 20 / hour per IP) |
 | `POST /auth/verify-email`, `/auth/password/reset` | 20 / hour per IP, 10 / hour and 30 / day per email (phase 1: 5 / hour per IP would lock out a whole mobile-carrier NAT after a few typos; each code also dies after 5 wrong tries) |
 | Sync writes (workouts, sets, heart rate, imports, activity, notification preferences) | 120 / min per user (a big backlog after a long offline trip still fits) |
@@ -535,7 +545,7 @@ Jobs:
   `console`, without host or sender, with `none`, or with a placeholder (`change-me`) SMTP username or password.
   Certificates are always verified.
 - **Templates:** Jinja2 files in `app/templates/email/`: `base.html` / `base.txt` plus an `.html` and a `.txt`
-  per email (`verify_email`, `reset_password`, `new_sign_in`, `account_exists`, `export_ready`). HTML is autoescaped and a
+  per email (`verify_email`, `reset_password`, `change_email`, `email_changed`, `new_sign_in`, `account_exists`, `export_ready`). HTML is autoescaped and a
   missing param fails the send (`StrictUndefined`). The client's name in `new_sign_in` ("the app", "the admin
   site") is the `client_names` setting (§15, editable in the admin), resolved by the API when it queues the
   email and passed as the `client_name` param, so the email worker still needs no database. Rendered once per send; console prints the text part, SMTP
@@ -717,7 +727,8 @@ its own uploads (the uploader's, of that purpose).
    **Phase 11 (user decision 2026-12-11, built 2026-12-12):** the encoder runs in its own container with no
    network and no secrets (`app/encoder.py`, `uvicorn app.encoder:app --port 8080`, the worker image); the video
    worker sends it the upload's bytes and takes back the clean MP4 (`app/clients/video_encoder.py`,
-   `VIDEO_ENCODER_URL`, required in staging and prod; unset in dev and test, where ffmpeg runs in the worker).
+   `VIDEO_ENCODER_URL`; unset in dev and test, where ffmpeg runs in the worker. Not required in staging and prod
+   since 2026-12-18 (user): unset there, video uploads answer 503 `video_uploads_off`, as with inline jobs).
    On AWS it sits in isolated subnets: inbound only from the workers, outbound only to the ECR/logs endpoints and
    S3, no task role, read-only root file system.
 10. **Staff who lost access** (user decision 2026-12-11, security M4): before an admin image or video is

@@ -111,11 +111,11 @@ class RefreshToken(UuidPk, Base):
 
 
 class EmailCode(UuidPk, Base):
-    """Sign-up and reset codes. Only an HMAC of the code is kept (ARCHITECTURE §6.1 "OTP codes")."""
+    """Sign-up, reset and change-email codes. Only an HMAC of each is kept (ARCHITECTURE §6.1 "OTP codes")."""
 
     __tablename__ = "email_codes"
     __table_args__ = (
-        CheckConstraint("purpose IN ('verify_email', 'reset_password')", name="purpose"),
+        CheckConstraint("purpose IN ('verify_email', 'reset_password', 'change_email')", name="purpose"),
         Index("ix_email_codes_user_id_purpose_created_at", "user_id", "purpose", "created_at"),
         Index("ix_email_codes_expires_at", "expires_at"),  # the retention sweep
     )

@@ -1,0 +1,11 @@
+{% extends "base.txt" %}
+{% set footer_note = "If this wasn't you, you can ignore this email." %}
+{% block content %}
+Confirm your new email
+
+Enter this code in workoutIQ to use this email for your account:
+
+{{ code }}
+
+This code expires in 10 minutes.
+{% endblock %}

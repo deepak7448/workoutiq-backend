@@ -91,6 +91,11 @@ class Settings(BaseSettings):
     ai_api_key: SecretStr | None = None
     ai_model: str | None = None  # a Groq model id; .env.example has a suggestion
 
+    # Google sign-in (DECISIONS D-7): a "Web application" OAuth client. Off until all three are set.
+    google_client_id: str | None = None
+    google_client_secret: SecretStr | None = None
+    google_redirect_url: str | None = None  # this server's /api/v1/auth/google/callback, as listed at Google
+
     # Store purchases (DECISIONS D-4). Unset store = its purchases can't be checked (503 `store_unavailable`);
     # nothing is ever granted without the store's server. Product ids map subscription.json price ids
     # (`monthly`, `yearly`) to the store's product ids; `make seed` writes them to subscription_products.
@@ -107,12 +112,15 @@ class Settings(BaseSettings):
     appstore_private_key: SecretStr | None = None  # the In-App Purchase key (.p8 contents)
     appstore_product_ids: dict[str, str] = {}
 
-    # Error reports (DECISIONS D-13: Sentry on staging and prod, scrubbed; app/clients/error_tracker.py).
-    # Unset = off (dev, test); staging and prod refuse to start without it.
-    sentry_dsn: SecretStr | None = None
     # The video encoder's own container (no network, no secrets; ARCHITECTURE §11a step 8). Unset = ffmpeg
     # runs inside the video worker (dev, test); staging and prod refuse that.
     video_encoder_url: str | None = None
+    # Where queued jobs run (ARCHITECTURE §10.2): "worker" = the arq worker processes; "inline" = arq workers
+    # inside the API process, for a host that runs only a web app (FastAPI Cloud, decided 2026-12-18). A
+    # deployment setting, not a product one.
+    jobs_mode: Literal["worker", "inline"] = "worker"
+    # Inline only: the outside scheduler's key for POST /api/v1/internal/cron/{job}. Unset = no such route.
+    cron_secret: SecretStr | None = None
 
     @model_validator(mode="after")
     def check_jwt_kids_unique(self) -> Self:
@@ -136,6 +144,9 @@ class Settings(BaseSettings):
             return self
         secrets = {f"JWT_KEYS[{key.kid}]": key.secret for key in self.jwt_keys}
         secrets |= {"OTP_PEPPER": self.otp_pepper, "LOG_HASH_SALT": self.log_hash_salt}
+        if self.jobs_mode == "inline" or self.cron_secret:
+            # Inline, without it the nightly purge (a legal duty, D-9) and the subscription checks never run.
+            secrets["CRON_SECRET"] = self.cron_secret.get_secret_value() if self.cron_secret else ""
         for name, value in secrets.items():
             if is_placeholder(value) or len(value.encode()) < MIN_SECRET_BYTES:
                 raise ValueError(
@@ -150,9 +161,6 @@ class Settings(BaseSettings):
         ):
             if is_placeholder(urlsplit(url).password or ""):
                 raise ValueError(f"{name} has a placeholder password; set it before ENV={self.env}")
-        dsn = self.sentry_dsn.get_secret_value() if self.sentry_dsn else ""
-        if not dsn or is_placeholder(dsn):
-            raise ValueError(f"SENTRY_DSN is unset or a placeholder; ENV={self.env} reports errors to Sentry")
         # The admin's cookies are `__Host-` (Secure) and CORS trusts this one origin: never plain http.
         if not self.admin_origin.startswith("https://"):
             raise ValueError(f"ADMIN_ORIGIN must be an https:// origin with ENV={self.env}")
@@ -163,10 +171,6 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"FORWARDED_ALLOW_IPS=* trusts any client's X-Forwarded-For; ENV={self.env} "
                 "needs the load balancer's subnets"
-            )
-        if not self.video_encoder_url:
-            raise ValueError(
-                f"VIDEO_ENCODER_URL is unset; ENV={self.env} encodes videos in their own container"
             )
         if self.email_backend == "console":
             raise ValueError(f"EMAIL_BACKEND=console prints codes; ENV={self.env} needs EMAIL_BACKEND=smtp")
@@ -186,6 +190,10 @@ class Settings(BaseSettings):
         # The admin can switch the coach on at any time, so a placeholder key is refused up front.
         if self.ai_api_key and is_placeholder(self.ai_api_key.get_secret_value()):
             raise ValueError(f"AI_API_KEY is a placeholder; set it (or leave it unset) before ENV={self.env}")
+        google_secret = self.google_client_secret.get_secret_value() if self.google_client_secret else ""
+        google_values = (self.google_client_id, google_secret, self.google_redirect_url)
+        if any(is_placeholder(value or "") for value in google_values):
+            raise ValueError(f"a GOOGLE_* setting is a placeholder; set or unset it before ENV={self.env}")
         store_values = [*self.play_settings, *self.appstore_settings]
         store_values += [*self.play_product_ids.values(), *self.appstore_product_ids.values()]
         if any(is_placeholder(value) for value in store_values):
@@ -196,6 +204,15 @@ class Settings(BaseSettings):
         if self.env == "prod" and self.appstore_bundle_id and self.appstore_environment == "sandbox":
             raise ValueError("APPSTORE_ENVIRONMENT=sandbox; ENV=prod needs production")
         return self
+
+    @property
+    def video_uploads_on(self) -> bool:
+        """Videos are checked in the encoder's own container. Without one, only dev and test run ffmpeg inside
+        the worker; staging and prod (and inline jobs: the API has no ffmpeg) refuse video uploads instead of
+        refusing to start (user, 2026-12-18: VIDEO_ENCODER_URL is not required in prod)."""
+        if self.video_encoder_url:
+            return True
+        return self.jobs_mode == "worker" and self.env in ("dev", "test")
 
     @property
     def play_settings(self) -> tuple[str, ...]:

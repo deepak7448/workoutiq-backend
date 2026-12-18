@@ -84,6 +84,7 @@ class UsersService:
             id=user.id,
             email=user.email,
             email_verified=user.email_verified_at is not None,
+            has_password=user.password_hash is not None,
             role=role_of(user),
             plan=await plan_of(self.meta, user.id),
             status=cast(UserStatus, user.status),

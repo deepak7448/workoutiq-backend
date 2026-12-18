@@ -354,9 +354,10 @@ def test_the_phone_deletes_with_the_password_and_ignores_store_subscription() ->
     assert all("password" in file.read_text().lower() for file in PHONE_DELETE)
     service = PHONE_ACCOUNT.read_text()
     # A statement of its own: nothing is read from the answer.
-    assert (
-        "\n      await api.send('DELETE', '/v1/me', body: {'password': password, 'confirm': 'DELETE'});\n"
-        in service
+    assert re.search(
+        r"\n +await api\.send\(\s*'DELETE',\s*'/v1/me',\s*"
+        r"body: \{'password': \?password, 'google': \?google, 'confirm': 'DELETE'\},?\s*\);\n",
+        service,
     )
     assert not any("store_subscription" in file.read_text() for file in PHONE_LIB.rglob("*.dart"))
 

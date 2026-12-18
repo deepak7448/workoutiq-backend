@@ -1,0 +1,13 @@
+{% extends "base.txt" %}
+{% set footer_note = "If you changed it yourself, there's nothing more to do." %}
+{% block content %}
+Your email was changed
+
+Your workoutIQ account now uses a different email. This address no longer signs in to it.
+
+{% if support_email %}
+If you didn't ask for this, write to {{ support_email }} straight away.
+{% else %}
+If you didn't ask for this, contact workoutIQ support straight away.
+{% endif %}
+{% endblock %}

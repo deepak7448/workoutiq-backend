@@ -345,6 +345,7 @@ class AppConfig(BaseModel):
 
     coach_enabled: bool
     form_check_enabled: bool
+    google_login: bool  # set up on this server: the app shows "Continue with Google"
     maintenance_message: str
     min_app_version: str
     grievance_contact: PublicGrievanceContact | None  # null: not set yet (production won't start then)

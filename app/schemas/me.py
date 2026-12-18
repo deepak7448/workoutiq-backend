@@ -88,6 +88,7 @@ class Me(BaseModel):
     id: uuid.UUID
     email: str
     email_verified: bool
+    has_password: bool  # false: made with Google, until the person sets one (password reset)
     role: Role
     plan: Literal["free", "premium"]
     status: UserStatus

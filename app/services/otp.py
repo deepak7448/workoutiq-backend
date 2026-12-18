@@ -1,4 +1,4 @@
-"""Sign-up and password-reset codes (ARCHITECTURE §6.1 "OTP codes").
+"""Sign-up, password-reset and change-email codes (ARCHITECTURE §6.1 "OTP codes").
 
 Codes are 6 digits from a CSPRNG; the database keeps only an HMAC bound to purpose and user. One live code per
 user and purpose, 10-minute life, single use, 5 tries. Every failure answers the same 422 `code_invalid`.
@@ -27,7 +27,7 @@ from app.models.auth import User
 from app.repositories import codes
 from app.services import rate_limit
 
-Purpose = Literal["verify_email", "reset_password"]
+Purpose = Literal["verify_email", "reset_password", "change_email"]
 
 CODE_TTL = timedelta(minutes=10)
 MAX_ATTEMPTS = 5
@@ -65,8 +65,9 @@ class OtpService:
         await rate_limit.enforce(self.redis, f"otp_email:{key}", SENDS_PER_EMAIL_PER_HOUR, 3600)
         await rate_limit.enforce(self.redis, f"otp_ip:{ip}", SENDS_PER_IP_PER_HOUR, 3600)
 
-    async def send(self, user: User, purpose: Purpose) -> None:
-        """Replaces any unused code with a new one, commits, then emails it."""
+    async def send(self, user: User, purpose: Purpose, new_email: str = "") -> None:
+        """Replaces any unused code with a new one, commits, then emails it: to the account's address, or to
+        the `new_email` it is for (the code then only works for that address)."""
         now = datetime.now(UTC)
         code = new_otp_code()
         await codes.invalidate_unused(self.session, user.id, purpose, now)
@@ -74,14 +75,15 @@ class OtpService:
             self.session,
             user_id=user.id,
             purpose=purpose,
-            code_hmac=self.code_hmac(purpose, user, code),
+            code_hmac=self.code_hmac(purpose, user, code, new_email),
             expires_at=now + CODE_TTL,
         )
         await self.session.commit()
-        await self.email.send(EmailMessage(to=user.email, template=purpose, params={"code": code}))
+        message = EmailMessage(to=new_email or user.email, template=purpose, params={"code": code})
+        await self.email.send(message)
         self.log("otp_sent", user, purpose)
 
-    async def verify(self, user: User, purpose: Purpose, code: str) -> None:
+    async def verify(self, user: User, purpose: Purpose, code: str, new_email: str = "") -> None:
         """Uses the newest code, or raises 422 `code_invalid` (wrong, expired, used,
         replaced, out of tries or for the other purpose: one answer, so nothing leaks)."""
         now = datetime.now(UTC)
@@ -94,15 +96,16 @@ class OtpService:
         if attempts is None:
             self.log("otp_refused", user, purpose)
             raise AppError(ErrorCode.CODE_INVALID)
-        if not hmac.compare_digest(row.code_hmac, self.code_hmac(purpose, user, code)):
+        if not hmac.compare_digest(row.code_hmac, self.code_hmac(purpose, user, code, new_email)):
             self.log("otp_locked" if attempts >= MAX_ATTEMPTS else "otp_failed", user, purpose)
             raise AppError(ErrorCode.CODE_INVALID)
         if not await codes.use(self.session, row.id, now):
             raise AppError(ErrorCode.CODE_INVALID)  # a parallel request used it first
         self.log("otp_verified", user, purpose)
 
-    def code_hmac(self, purpose: Purpose, user: User, code: str) -> bytes:
-        return otp_hmac(self.settings.otp_pepper, purpose, str(user.id), code)
+    def code_hmac(self, purpose: Purpose, user: User, code: str, new_email: str) -> bytes:
+        subject = f"{user.id}:{new_email}" if new_email else str(user.id)
+        return otp_hmac(self.settings.otp_pepper, purpose, subject, code)
 
     def log(self, event: str, user: User, purpose: Purpose) -> None:
         log.info(event, purpose=purpose, user=hash_for_logs(str(user.id), self.settings.log_hash_salt))

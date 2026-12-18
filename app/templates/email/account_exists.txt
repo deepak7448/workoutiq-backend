@@ -3,7 +3,7 @@
 {% block content %}
 You already have an account
 
-Someone tried to sign up with this email, but it already has a workoutIQ account.
+Someone tried to use this email for an account, but it already has a workoutIQ account.
 
 Sign in, or reset your password from the sign-in screen if you've forgotten it.
 {% endblock %}

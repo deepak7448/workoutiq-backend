@@ -109,6 +109,7 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `router` | `app/api/v1/users.py` | code | the `me` rate limit on the router |
 | `LOGIN_PER_IP_AND_EMAIL` | `app/services/auth.py` | code | security: sign-in rate limit |
 | `LOGIN_PER_IP` | `app/services/auth.py` | code | security: sign-in rate limit |
+| `STEP_TTL_S` | `app/services/google_sign_in.py` | code | security: how long each step of Google sign-in stays open (10 min) |
 | `FAILURES_PER_IP_AND_EMAIL` | `app/services/auth.py` | code | security: wrong-password limit |
 | `FAILURES_PER_EMAIL` | `app/services/auth.py` | code | security: wrong-password limit |
 | `LOGIN_PAUSE_S` | `app/services/auth.py` | code | security: pause after too many failures |

@@ -154,7 +154,7 @@ class MetaService:
         self.session = session
         self.cache = cache
 
-    async def app_config(self) -> AppConfig:
+    async def app_config(self, *, google_login: bool) -> AppConfig:
         values = await self.cache.get(self.session)
         contact: GrievanceContact | None = values[ConfigKey.GRIEVANCE_CONTACT]
         public_contact = (
@@ -163,6 +163,7 @@ class MetaService:
         return AppConfig(
             coach_enabled=values[ConfigKey.COACH_ENABLED],
             form_check_enabled=values[ConfigKey.FORM_CHECK_ENABLED],
+            google_login=google_login,
             maintenance_message=values[ConfigKey.MAINTENANCE_MESSAGE],
             min_app_version=values[ConfigKey.MIN_APP_VERSION],
             grievance_contact=public_contact,

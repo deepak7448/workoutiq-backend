@@ -18,7 +18,6 @@ METHODS = "GET|POST|PUT|PATCH|DELETE"
 
 # Rows of API.md §3, §5 and §17 that belong to later phases (BUILD_PLAN.md).
 NOT_YET_BUILT = {
-    ("POST", "/api/v1/auth/google"),  # phase 1b, D-7
     ("POST", "/api/v1/auth/apple"),  # phase 1b, D-7
 }
 # Rows of API.md §6, §7 and §10 that phase 2 builds: the public catalogue reads.

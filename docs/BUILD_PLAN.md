@@ -258,7 +258,9 @@ SMTP_HOST=                                # + SMTP_PORT, SMTP_USERNAME, SMTP_PAS
                                           #   SMTP_SECURITY, SMTP_TIMEOUT_S (.env.example)
 
 # --- social sign-in (phase 1b; D-7) ---
-GOOGLE_CLIENT_IDS=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REDIRECT_URL=
 APPLE_CLIENT_IDS=
 
 # --- AI coach (phase 6; D-2: Groq through LangChain) ---

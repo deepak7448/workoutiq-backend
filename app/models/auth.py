@@ -175,7 +175,7 @@ GOALS = (
 EXPERIENCE = ("beginner", "intermediate", "advanced")
 EQUIPMENT_PRESETS = ("full_gym", "home_dumbbells", "bodyweight_only")
 DIET_TYPES = ("vegetarian", "non_vegetarian", "vegan")
-DIET_MODIFIERS = ("high_protein", "budget_friendly")
+DIET_MODIFIERS = ("high_protein", "budget_friendly", "quick_easy", "low_carb", "low_fat")
 
 
 class UserGoals(Timestamps, Base):
@@ -190,7 +190,10 @@ class UserGoals(Timestamps, Base):
         CheckConstraint("days_per_week BETWEEN 1 AND 7", name="days_per_week"),
         CheckConstraint("workout_minutes BETWEEN 10 AND 240", name="workout_minutes"),
         CheckConstraint("char_length(activity_level) <= 32", name="activity_level_length"),
-        CheckConstraint("diet_modifiers <@ ARRAY['high_protein', 'budget_friendly']", name="diet_modifiers"),
+        CheckConstraint(
+            "diet_modifiers <@ ARRAY['high_protein', 'budget_friendly', 'quick_easy', 'low_carb', 'low_fat']",
+            name="diet_modifiers",
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk(), primary_key=True)

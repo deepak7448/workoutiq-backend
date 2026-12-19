@@ -3852,7 +3852,7 @@
     }
   ],
   "meal_plans": {
-    "note": "Sample days, not prescriptions. Totals are computed from foods and portions (tools/check_foods.py), never typed. Cooking oil is listed as its own item.",
+    "note": "Sample days, not prescriptions. Totals are computed from foods and portions (tools/check_foods.py), never typed. Cooking oil is listed as its own item. Low-carb days stay under 130 g of carbs; low-fat days get at most 30% of their kcal from fat; quick & easy days use ready-to-eat foods and one-pot dishes.",
     "plans": [
       {
         "id": "veg_day",
@@ -4111,6 +4111,280 @@
             {
               "food_id": "mustard_oil",
               "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "veg_quick_day",
+        "diet_type": "vegetarian",
+        "modifiers": [
+          "quick_easy"
+        ],
+        "name": "Vegetarian day, quick & easy",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 50
+            },
+            {
+              "food_id": "milk_toned",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "bread_whole_wheat",
+              "portion_id": "slice",
+              "quantity": 4
+            },
+            {
+              "food_id": "paneer",
+              "portion_id": "g",
+              "quantity": 80
+            },
+            {
+              "food_id": "tomato",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "cucumber",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 30
+            },
+            {
+              "food_id": "apple",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "moong_dal_boiled",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "ghee",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "veg_low_carb_day",
+        "diet_type": "vegetarian",
+        "modifiers": [
+          "low_carb"
+        ],
+        "name": "Vegetarian day, low-carb",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "greek_yogurt",
+              "portion_id": "tub",
+              "quantity": 1
+            },
+            {
+              "food_id": "almonds",
+              "portion_id": "ten",
+              "quantity": 2
+            },
+            {
+              "food_id": "chia_seeds",
+              "portion_id": "tbsp",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "paneer",
+              "portion_id": "g",
+              "quantity": 120
+            },
+            {
+              "food_id": "spinach_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 2
+            },
+            {
+              "food_id": "cucumber",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 30
+            },
+            {
+              "food_id": "buttermilk",
+              "portion_id": "glass",
+              "quantity": 1
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "tofu_firm",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "broccoli_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "capsicum",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 2
+            },
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "veg_low_fat_day",
+        "diet_type": "vegetarian",
+        "modifiers": [
+          "low_fat"
+        ],
+        "name": "Vegetarian day, low-fat",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 60
+            },
+            {
+              "food_id": "milk_skimmed",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "rajma_boiled",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "mixed_veg",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "buttermilk",
+              "portion_id": "glass",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "greek_yogurt",
+              "portion_id": "tub",
+              "quantity": 1
+            },
+            {
+              "food_id": "guava",
+              "portion_id": "piece",
+              "quantity": 2
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "masoor_dal_boiled",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "cauliflower_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "cottage_cheese",
+              "portion_id": "katori",
               "quantity": 1
             }
           ]
@@ -4384,6 +4658,275 @@
         }
       },
       {
+        "id": "non_veg_quick_day",
+        "diet_type": "non_vegetarian",
+        "modifiers": [
+          "quick_easy"
+        ],
+        "name": "Non-vegetarian day, quick & easy",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "bread_whole_wheat",
+              "portion_id": "slice",
+              "quantity": 3
+            },
+            {
+              "food_id": "egg_boiled",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "tuna_canned",
+              "portion_id": "serving",
+              "quantity": 1
+            },
+            {
+              "food_id": "bread_whole_wheat",
+              "portion_id": "slice",
+              "quantity": 4
+            },
+            {
+              "food_id": "tomato",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "cucumber",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 30
+            },
+            {
+              "food_id": "milk_toned",
+              "portion_id": "glass",
+              "quantity": 1
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "egg_omelette",
+              "portion_id": "piece",
+              "quantity": 3
+            },
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "moong_dal_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "non_veg_low_carb_day",
+        "diet_type": "non_vegetarian",
+        "modifiers": [
+          "low_carb"
+        ],
+        "name": "Non-vegetarian day, low-carb",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "egg_omelette",
+              "portion_id": "piece",
+              "quantity": 3
+            },
+            {
+              "food_id": "tomato",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "almonds",
+              "portion_id": "ten",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "chicken_thigh",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "spinach_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 2
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 30
+            },
+            {
+              "food_id": "guava",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "fish_mackerel",
+              "portion_id": "serving",
+              "quantity": 2
+            },
+            {
+              "food_id": "broccoli_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "french_beans_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "non_veg_low_fat_day",
+        "diet_type": "non_vegetarian",
+        "modifiers": [
+          "low_fat"
+        ],
+        "name": "Non-vegetarian day, low-fat",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 60
+            },
+            {
+              "food_id": "milk_skimmed",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "egg_white",
+              "portion_id": "piece",
+              "quantity": 3
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "chicken_breast",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mixed_veg",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "curd",
+              "portion_id": "katori",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "orange",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "buttermilk",
+              "portion_id": "glass",
+              "quantity": 1
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "masoor_dal_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "prawns",
+              "portion_id": "serving",
+              "quantity": 1
+            },
+            {
+              "food_id": "cauliflower_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
         "id": "vegan_day",
         "diet_type": "vegan",
         "modifiers": [],
@@ -4619,6 +5162,270 @@
             },
             {
               "food_id": "masoor_dal_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "vegan_quick_day",
+        "diet_type": "vegan",
+        "modifiers": [
+          "quick_easy"
+        ],
+        "name": "Vegan day, quick & easy",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 60
+            },
+            {
+              "food_id": "soy_milk",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "bread_whole_wheat",
+              "portion_id": "slice",
+              "quantity": 4
+            },
+            {
+              "food_id": "peanut_butter",
+              "portion_id": "tbsp",
+              "quantity": 2
+            },
+            {
+              "food_id": "apple",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "soy_milk",
+              "portion_id": "glass",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "moong_sprouts",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "tomato",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "almonds",
+              "portion_id": "ten",
+              "quantity": 2
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "tofu_firm",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "moong_dal_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ]
+        }
+      },
+      {
+        "id": "vegan_low_carb_day",
+        "diet_type": "vegan",
+        "modifiers": [
+          "low_carb"
+        ],
+        "name": "Vegan day, low-carb",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "tofu_firm",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "tomato",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            },
+            {
+              "food_id": "almonds",
+              "portion_id": "ten",
+              "quantity": 2
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "soybeans_boiled",
+              "portion_id": "katori",
+              "quantity": 1.5
+            },
+            {
+              "food_id": "spinach_cooked",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 2
+            },
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "peanuts_roasted",
+              "portion_id": "g",
+              "quantity": 40
+            },
+            {
+              "food_id": "pumpkin_seeds",
+              "portion_id": "tbsp",
+              "quantity": 4
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "soya_chunks",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "broccoli_boiled",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "capsicum",
+              "portion_id": "piece",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 2
+            }
+          ]
+        }
+      },
+      {
+        "id": "vegan_low_fat_day",
+        "diet_type": "vegan",
+        "modifiers": [
+          "low_fat"
+        ],
+        "name": "Vegan day, low-fat",
+        "meals": {
+          "breakfast": [
+            {
+              "food_id": "oats_dry",
+              "portion_id": "g",
+              "quantity": 60
+            },
+            {
+              "food_id": "soy_milk",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "banana",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "lunch": [
+            {
+              "food_id": "rice_white",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "rajma_boiled",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "mixed_veg",
+              "portion_id": "katori",
+              "quantity": 1
+            },
+            {
+              "food_id": "mustard_oil",
+              "portion_id": "tsp",
+              "quantity": 1
+            }
+          ],
+          "snack": [
+            {
+              "food_id": "soy_milk",
+              "portion_id": "glass",
+              "quantity": 1
+            },
+            {
+              "food_id": "orange",
+              "portion_id": "piece",
+              "quantity": 1
+            }
+          ],
+          "dinner": [
+            {
+              "food_id": "roti",
+              "portion_id": "piece",
+              "quantity": 2
+            },
+            {
+              "food_id": "masoor_dal_boiled",
+              "portion_id": "katori",
+              "quantity": 2
+            },
+            {
+              "food_id": "soya_chunks",
+              "portion_id": "katori",
+              "quantity": 0.5
+            },
+            {
+              "food_id": "cauliflower_cooked",
               "portion_id": "katori",
               "quantity": 1
             },

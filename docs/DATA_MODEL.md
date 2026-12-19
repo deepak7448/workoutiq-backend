@@ -128,7 +128,7 @@ purge deletes rows `retention.email_code_days` after it.
 | equipment_preset | text | |
 | equipment_ids | text[] | equipment keys (the API's name; built in phase 5 as `equipment_ids`, not `equipment_keys`); checked against `equipment.key` by the service |
 | diet_type | text | CHECK in (`vegetarian`, `non_vegetarian`, `vegan`) (three options, pending.md decision 8) |
-| diet_modifiers | text[] | e.g. `high_protein`, `budget` |
+| diet_modifiers | text[] | CHECK: any of `high_protein`, `budget_friendly`, `quick_easy`, `low_carb`, `low_fat` (`0003_food_preferences`) |
 
 ### `user_settings` (1 : 1; `user_id` PK) — export group "other settings"
 | theme | text DEFAULT 'dark' | CHECK in (`dark`, `light`, `system`) |

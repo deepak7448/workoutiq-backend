@@ -131,6 +131,30 @@ def test_goals_and_profile_take_the_phone_profile_names() -> None:
     assert phone - {*GOAL_FIELDS, *PROFILE_FIELDS} == {"name"}  # → full_name
 
 
+async def test_every_diet_choice_of_the_app_can_be_saved(catalog_api: Api) -> None:
+    fields = json.loads((ASSETS / "onboarding.json").read_text())["fields"]
+    diets, modifiers = ([o["id"] for o in fields[key]["options"]] for key in ("diet_type", "diet_modifiers"))
+    headers = await signed_in(catalog_api)
+    goals = {
+        "goal": "fat_loss",
+        "experience": "beginner",
+        "days_per_week": 3,
+        "workout_minutes": 45,
+        "equipment_preset": "bodyweight_only",
+        "equipment_ids": ["bodyweight"],
+        "diet_modifiers": modifiers,
+    }
+
+    for diet in diets:
+        saved = await catalog_api.client.put(
+            "/api/v1/me/goals", json=goals | {"diet_type": diet}, headers=headers
+        )
+        assert saved.status_code == 200, saved.json()
+    me = (await catalog_api.client.get("/api/v1/me", headers=headers)).json()
+
+    assert me["goals"]["diet_modifiers"] == modifiers
+
+
 # --- routines (API.md §7) ---
 
 

@@ -12956,11 +12956,14 @@
               "type": "string",
               "enum": [
                 "high_protein",
-                "budget_friendly"
+                "budget_friendly",
+                "quick_easy",
+                "low_carb",
+                "low_fat"
               ]
             },
             "type": "array",
-            "maxItems": 2,
+            "maxItems": 5,
             "title": "Diet Modifiers",
             "default": []
           }

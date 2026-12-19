@@ -16,10 +16,27 @@
     "program_rematch": "After a preferences edit, re-run onboarding.json program_matching. New users (no history): if the program changes, show program_changed with {reason} = the why text (e.g. '3 days a week, beginner, home dumbbells'), with the actions program_changed_use ({program} = the newly matched program's name) and program_changed_stay ({old_program} = the current program's name). After either, announce program_kept_announce with the program the user ends up on. Users with history: never change the program automatically; show program_see_fitting, which opens the programs list filtered to the new answers."
   },
   "edit_sections": {
-    "details": ["full_name", "date_of_birth", "height_cm", "weight_kg", "sex_for_formulas"],
-    "goals": ["goal", "experience"],
-    "workout_preferences": ["days_per_week", "workout_minutes", "equipment_preset", "equipment_ids"],
-    "diet": ["diet_type", "diet_modifiers"],
+    "details": [
+      "full_name",
+      "date_of_birth",
+      "height_cm",
+      "weight_kg",
+      "sex_for_formulas"
+    ],
+    "goals": [
+      "goal",
+      "experience"
+    ],
+    "workout_preferences": [
+      "days_per_week",
+      "workout_minutes",
+      "equipment_preset",
+      "equipment_ids"
+    ],
+    "diet": [
+      "diet_type",
+      "diet_modifiers"
+    ],
     "after_save": "Saving updates Home recommendations, calculator prefills, program matching and the diet filter. Weight edits here add a weight log entry for today (progress.json body)."
   },
   "settings_defaults": {
@@ -42,16 +59,46 @@
     "note": "Allow notifications starts off. The per-type defaults apply only once the user turns it on (and, in the app, grants permission)."
   },
   "notifications": [
-    { "id": "workout_reminders", "label": "Workout reminders", "description": "A reminder at the time you choose on days you plan to train." },
-    { "id": "scheduled_workouts", "label": "Scheduled workouts", "description": "Tells you which routine is planned for the day." },
-    { "id": "hydration_reminders", "label": "Hydration reminders", "description": "A few reminders through the day to drink water." },
-    { "id": "workout_completion", "label": "Workout completion", "description": "A summary when you finish and save a workout." },
-    { "id": "progress_reports", "label": "Progress reports", "description": "A weekly summary of your workouts, volume and weight." },
-    { "id": "personal_records", "label": "Personal records", "description": "Tells you when you set a new record." }
+    {
+      "id": "workout_reminders",
+      "label": "Workout reminders",
+      "description": "A reminder at the time you choose on days you plan to train."
+    },
+    {
+      "id": "scheduled_workouts",
+      "label": "Scheduled workouts",
+      "description": "Tells you which routine is planned for the day."
+    },
+    {
+      "id": "hydration_reminders",
+      "label": "Hydration reminders",
+      "description": "A few reminders through the day to drink water."
+    },
+    {
+      "id": "workout_completion",
+      "label": "Workout completion",
+      "description": "A summary when you finish and save a workout."
+    },
+    {
+      "id": "progress_reports",
+      "label": "Progress reports",
+      "description": "A weekly summary of your workouts, volume and weight."
+    },
+    {
+      "id": "personal_records",
+      "label": "Personal records",
+      "description": "Tells you when you set a new record."
+    }
   ],
   "form_check": {
     "spec": "§15 initial exercises: squat, push-up, lunge, shoulder press, bicep curl",
-    "exercise_ids": ["barbell_squat", "push_up", "lunge", "dumbbell_shoulder_press", "dumbbell_curl"],
+    "exercise_ids": [
+      "barbell_squat",
+      "push_up",
+      "lunge",
+      "dumbbell_shoulder_press",
+      "dumbbell_curl"
+    ],
     "mapping_note": "Squat maps to barbell_squat (chosen in v0.7, when the library had no bodyweight squat). bodyweight_squat exists since v1.0 and may suit form check better; not switched, needs a product decision. Shoulder press maps to dumbbell_shoulder_press and bicep curl to dumbbell_curl. goblet_squat, overhead_press and barbell_curl could also qualify; confirm which ones show the entry."
   },
   "strings": {
@@ -80,7 +127,6 @@
     "avatar_removed_toast": "Profile photo removed",
     "profile_edit": "Edit",
     "profile_saved_toast": "Profile saved",
-
     "section_details": "Personal details",
     "section_goals": "Goals",
     "section_workout_preferences": "Workout preferences",
@@ -88,20 +134,17 @@
     "section_routines": "Saved routines",
     "section_favourites": "Favourite exercises",
     "section_history": "Workout history",
-
     "details_age": "{age} years",
     "prefs_summary": "{days} days a week · {minutes} min · {equipment}",
     "diet_not_set": "Not set",
     "routines_count": "{n} routines",
     "routines_count_one": "1 routine",
     "history_count": "{n} workouts logged",
-
     "favourites_empty": "No favourites yet. Tap the heart on an exercise to save it here.",
     "favourite_add_name": "Add {exercise} to favourites",
     "favourite_remove_name": "Remove {exercise} from favourites",
     "favourite_added_toast": "Added to favourites",
     "favourite_removed_toast": "Removed from favourites",
-
     "favourites_empty_action": "Library",
     "favourites_count": "{n} favourites",
     "favourites_count_one": "1 favourite",
@@ -120,13 +163,11 @@
     "coach_answer_live": "Sample answer to \"{text}\" is below.",
     "demo_plan_free_announce": "Demo plan: Free",
     "demo_plan_premium_announce": "Demo plan: Premium (demo)",
-
     "locked_suffix": ", locked",
     "form_check_tick_hint": "Tick the box above to continue.",
     "coach_empty_send": "Type a question first, or tap a suggestion.",
     "exercise_in_routines_name": "{name}, open it",
     "program_changed_title": "Your plan changed",
-
     "settings_title": "Settings",
     "settings_theme": "Theme",
     "theme_dark": "Dark",
@@ -138,7 +179,6 @@
     "language_hindi": "हिन्दी (Hindi)",
     "language_hindi_status": "Planned",
     "language_hindi_reason": "Not available yet. The app is in English for now.",
-
     "settings_notifications": "Notifications",
     "notifications_all": "Allow notifications",
     "notifications_all_off_note": "All notifications are off. Turn this on to choose which ones you get.",
@@ -146,13 +186,11 @@
     "notifications_prototype": "Prototype: settings are saved, but no notifications are sent.",
     "notifications_permission_note": "Turning this on asks your phone for permission.",
     "notifications_permission_prototype": "Prototype: no permission prompt appears.",
-
     "settings_privacy": "Privacy",
     "privacy_body": "What's kept on this phone and what's saved to your account is listed in What's stored where.",
     "privacy_body_local": "Everything you save is kept on this phone. What's stored where lists it.",
     "privacy_camera": "workoutIQ uses your camera only when you take a progress photo or a profile photo, and only after you allow it. The only photos it saves are the ones you add.",
     "privacy_policy_link": "Privacy policy",
-
     "settings_security": "Account security",
     "security_email": "Login email: {email}",
     "security_change_email": "Change email",
@@ -171,13 +209,11 @@
     "security_change_body": "You stay logged in on this phone.",
     "security_changed_toast": "Password updated",
     "security_forgot": "Forgot your current password? Reset it",
-
     "settings_export": "Export your data",
     "export_body": "Download a JSON file with your profile, workouts, routines, body and food logs, activity, connected devices and settings.",
     "export_excludes": "Passwords and photos are not included.",
     "export_action": "Download data",
     "export_done_toast": "Data file downloaded",
-
     "settings_delete": "Delete account",
     "delete_title": "Delete your account?",
     "delete_body": "This deletes your account and everything in it on our servers: profile, workouts and sets, routines, favourites, body, food and water logs, progress photos, your profile photo, heart rate, activity, settings and imported workouts. It also deletes what's kept only on this phone, such as connected devices. It can't be undone.",
@@ -193,12 +229,10 @@
     "delete_action": "Delete account",
     "delete_cancel": "Keep account",
     "delete_done": "Account deleted",
-
     "discard_title": "Discard changes?",
     "discard_body": "Your changes haven't been saved.",
     "discard_confirm": "Discard",
     "discard_cancel": "Keep editing",
-
     "log_out": "Log out",
     "log_out_title": "Log out?",
     "log_out_body": "You can log back in at any time.",
@@ -207,7 +241,6 @@
     "log_out_phone_data_account": "Workouts and logs on this phone aren't in your account yet. Logging out deletes them for good. Your profile and settings are saved to your account.",
     "log_out_confirm": "Log out",
     "log_out_cancel": "Cancel",
-
     "coach_title": "Coach",
     "coach_intro": "Ask about workouts, exercises and muscles.",
     "coach_input_label": "Message",
@@ -224,13 +257,11 @@
     "coach_chip_explain": "Explain {muscle}",
     "coach_chip_adjust": "Adjust this plan for {days} days",
     "coach_ask_entry": "Ask coach",
-
     "home_coach_title": "Coach",
     "home_coach_body": "Ask for a workout, an alternative or a muscle explained.",
     "home_coach_action": "Ask coach",
     "home_coach_locked_body": "Part of Premium. Ask for workouts, alternatives and explanations.",
     "home_coach_locked_action": "Upgrade",
-
     "form_check_entry": "Check my form",
     "form_check_title": "Form check",
     "form_check_explainer": "Form check uses your phone's camera to follow your body as you move. It estimates joint angles and gives tips on your position.",
@@ -240,6 +271,45 @@
     "form_check_consent": "I understand, and I allow camera use for form check.",
     "form_check_continue": "Continue",
     "form_check_not_now": "Not now",
-    "form_check_placeholder": "Camera form check comes in the app."
+    "form_check_placeholder": "Camera form check comes in the app.",
+    "details_hint": "Update your age, height, weight and gender",
+    "overview_title": "Fitness overview",
+    "overview_streak": "Workout streak",
+    "streak_days": "{n} days",
+    "streak_days_one": "1 day",
+    "streak_current": "Current streak",
+    "overview_level": "Fitness level",
+    "settings_hint": "App, notifications, units and more",
+    "achievements_title": "Achievements",
+    "achievements_hint": "Milestones and personal records",
+    "achievements_workouts": "Workouts",
+    "achievements_streaks": "Streaks",
+    "achievements_streak_note": "Counts your workout days. Rest days in your plan don't break it; missing a planned day does.",
+    "milestone_workouts": "{n} workouts",
+    "milestone_workouts_one": "First workout",
+    "milestone_streak": "{n}-day streak",
+    "milestone_reached": "Reached on {date}",
+    "milestone_progress": "{n} of {total}",
+    "milestone_longest": "Longest so far: {n} of {total} days",
+    "achievements_records": "Personal records",
+    "help_title": "Help & support",
+    "help_hint": "Answers, or report a problem",
+    "help_questions": "Common questions",
+    "help_q_offline": "Can I log a workout without internet?",
+    "help_a_offline": "Yes. It's saved on this phone first and goes to your account when you're back online.",
+    "help_q_activity": "Why don't I see my steps?",
+    "help_a_activity": "workoutIQ reads them from your phone's health app. Connect it in Settings, under Connected devices.",
+    "help_q_recovery": "How is recovery worked out?",
+    "help_a_recovery": "It's an estimate based only on the workouts you log. It isn't a measurement of your muscles or medical advice.",
+    "help_q_units": "How do I change units or language?",
+    "help_a_units": "Open Settings. Units and language are at the top.",
+    "help_report": "Report a problem",
+    "help_report_body": "Your message goes to the workoutIQ team with your phone type and app version. You won't get a reply in the app.",
+    "help_report_label": "What went wrong?",
+    "help_report_hint": "What you did, and what happened",
+    "help_report_empty": "Say what went wrong first.",
+    "help_report_send": "Send report",
+    "help_report_sent": "Report sent. Thank you.",
+    "help_report_account": "Log in to an account to send a report."
   }
 }

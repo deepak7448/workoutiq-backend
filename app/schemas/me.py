@@ -114,7 +114,7 @@ class Goals(BaseModel):
     # Checked against the catalogue's equipment by the service.
     equipment_ids: Annotated[list[Key], Field(min_length=1, max_length=30)]
     diet_type: Literal[DIET_TYPES] | None = None  # type: ignore[valid-type]
-    diet_modifiers: Annotated[list[Literal[DIET_MODIFIERS]], Field(max_length=2)] = []  # type: ignore[valid-type]
+    diet_modifiers: Annotated[list[Literal[DIET_MODIFIERS]], Field(max_length=len(DIET_MODIFIERS))] = []  # type: ignore[valid-type]
 
 
 class ActiveProgram(BaseModel):

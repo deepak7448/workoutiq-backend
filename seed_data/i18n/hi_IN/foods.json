@@ -1363,6 +1363,18 @@
         "name": "शाकाहारी दिन, कम बजट"
       },
       {
+        "id": "veg_quick_day",
+        "name": "शाकाहारी दिन, झटपट"
+      },
+      {
+        "id": "veg_low_carb_day",
+        "name": "शाकाहारी दिन, लो-कार्ब"
+      },
+      {
+        "id": "veg_low_fat_day",
+        "name": "शाकाहारी दिन, लो-फ़ैट"
+      },
+      {
         "id": "non_veg_day",
         "name": "मांसाहारी दिन"
       },
@@ -1375,6 +1387,18 @@
         "name": "मांसाहारी दिन, कम बजट"
       },
       {
+        "id": "non_veg_quick_day",
+        "name": "मांसाहारी दिन, झटपट"
+      },
+      {
+        "id": "non_veg_low_carb_day",
+        "name": "मांसाहारी दिन, लो-कार्ब"
+      },
+      {
+        "id": "non_veg_low_fat_day",
+        "name": "मांसाहारी दिन, लो-फ़ैट"
+      },
+      {
         "id": "vegan_day",
         "name": "वीगन दिन"
       },
@@ -1385,6 +1409,18 @@
       {
         "id": "vegan_budget_day",
         "name": "वीगन दिन, कम बजट"
+      },
+      {
+        "id": "vegan_quick_day",
+        "name": "वीगन दिन, झटपट"
+      },
+      {
+        "id": "vegan_low_carb_day",
+        "name": "वीगन दिन, लो-कार्ब"
+      },
+      {
+        "id": "vegan_low_fat_day",
+        "name": "वीगन दिन, लो-फ़ैट"
       }
     ]
   }

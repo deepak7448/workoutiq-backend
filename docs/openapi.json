@@ -17491,6 +17491,24 @@
           "activity_to_account": {
             "type": "boolean",
             "title": "Activity To Account"
+          },
+          "water_target_glasses": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Target Glasses"
+          },
+          "saved_muscles": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Saved Muscles"
           }
         },
         "type": "object",
@@ -17498,7 +17516,9 @@
           "theme",
           "language",
           "hr_to_account",
-          "activity_to_account"
+          "activity_to_account",
+          "water_target_glasses",
+          "saved_muscles"
         ],
         "title": "Settings"
       },
@@ -17532,6 +17552,30 @@
             "type": "boolean",
             "title": "Activity To Account",
             "default": false
+          },
+          "water_target_glasses": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 60.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Target Glasses"
+          },
+          "saved_muscles": {
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9_]+$"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Saved Muscles",
+            "default": []
           }
         },
         "additionalProperties": false,

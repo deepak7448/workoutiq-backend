@@ -365,7 +365,7 @@ status semantics.
 | GET | `/v1/me` | U | → 200 `Me` `{id, email, email_verified, has_password, role, plan, status, profile, goals, settings, restored_at}` | also the admin's `auth.verify()` (FEATURES.md) |
 | PATCH | `/v1/me/profile` | U | partial `Profile` → 200 `Profile` | name, dob (18+), height (50–272 cm), sex_for_formulas (`male`/`female`/`prefer_not_to_say`, or null; kept as answered (onboarding.json); formulas use only male/female and treat the rest as not known), anatomical_model, units (`kg`/`lb`). Unknown fields → 422 |
 | PUT | `/v1/me/goals` | U | `Goals` (onboarding answers) → 200 `Goals` | each of `equipment_ids` must be catalogue equipment, else 422 on `equipment_ids[i]`. Write limit 120 / min |
-| PUT | `/v1/me/settings` | U | partial `{theme, language, hr_to_account, activity_to_account}` → 200 `Settings` | C8; `activity_to_account` is the activity switch (§9), with the same consent and delete rules |
+| PUT | `/v1/me/settings` | U | partial `{theme, language, hr_to_account, activity_to_account, water_target_glasses (1–60 or null: the app's suggestion), saved_muscles: [muscle_id] (at most 200, replaces the list)}` → 200 `Settings` | C8; `activity_to_account` is the activity switch (§9), with the same consent and delete rules |
 | PUT | `/v1/me/active-program` | U | `ActiveProgram {program_id: key|null}` → 200 `ActiveProgram` | unknown program → 422 on `program_id`; a premium program on the free plan → 403 `premium_required` while `plans.limits_enabled` is on (D-24). `Profile.active_program_id` shows it |
 | POST | `/v1/me/avatar/uploads` | U | `UploadRequest {content_type: image/jpeg|image/png|image/webp, size}` → 201 `Upload` (presigned PUT) | **no file name** is taken: only the file's bytes decide its type (ARCHITECTURE §11a). `size` ≤ 10 MB. 20 / hour per user, counted once the request is valid. A new start cancels the person's earlier avatar uploads (their `complete` and `GET /v1/uploads/{id}` are then 404), so the photo chosen last wins. Then PUT the file, then `POST /v1/uploads/{id}/complete`; when `ready`, `Profile.avatar_url` (5-minute link) shows it, re-encoded to 512 px WebP |
 | DELETE | `/v1/me/avatar` | U | → 204 | deletes the stored file too, and every avatar upload still running: its `complete` and `GET /v1/uploads/{id}` are then 404, and it can't set the photo afterwards |
@@ -784,7 +784,7 @@ against a real export, `tests/contract/test_privacy_contract.py`, and another ev
 `tests/integration/test_export.py`):
 
 ```
-(top-level)                    {format, exported_at, sample_data, profile, onboarding_answers, active_program_id, workouts, imported_workouts, unmatched_heart_rate, progress_records, routines, favourites, weight_log, measurements, food_log, water_log, coach_chats, settings, sync, progress_photos, subscription, activity, consents, sign_in_links, reports, coach_usage}
+(top-level)                    {format, exported_at, sample_data, profile, onboarding_answers, active_program_id, workouts, imported_workouts, unmatched_heart_rate, progress_records, routines, favourites, saved_muscles, weight_log, measurements, food_log, water_log, coach_chats, settings, sync, progress_photos, subscription, activity, consents, sign_in_links, reports, coach_usage}
 profile                        {email, plan, full_name, units, height_cm, date_of_birth, sex_for_formulas, anatomical_model, avatar_file}
 onboarding_answers             {goal, experience, activity_level, days_per_week, workout_minutes, equipment_preset, equipment_ids, diet_type, diet_modifiers}   (null before onboarding)
 workouts[]                     {id, client_uuid, routine_id, name, started_at, duration_s, notes, heart_rate, merged_import_id, sample_data, exercises}   (started_at in the offset the phone sent)
@@ -798,13 +798,14 @@ progress_records[]             {exercise_id, record_type, value, kg, reps, achie
 routines[]                     {id, name, focus, estimated_minutes, days, source_routine_id, created_at, exercises}
 routines[].exercises[]         {exercise_id, sets, reps, kg, rest_s, notes}
 favourites[]                   exercise keys
+saved_muscles[]                muscle keys
 weight_log[]                   {day, kg}
 measurements[]                 {day, chest_cm, waist_cm, arm_cm, thigh_cm, hip_cm}
 food_log[]                     {id, eaten_on, meal, food_id, portion_id, quantity, grams, kcal, protein_g, carbs_g, fat_g, logged_at}
 water_log[]                    {day, glasses, glass_ml}
 coach_chats[]                  {id, title, created_at, messages}
 coach_chats[].messages[]       {role, kind, content, created_at}
-settings                       {theme, language, units, activity_to_account, notifications}   (notifications: the §14 preferences, null if never set)
+settings                       {theme, language, units, activity_to_account, water_target_glasses, notifications}   (notifications: the §14 preferences, null if never set)
 sync                           {heart_rate_to_account}
 progress_photos[]              {id, client_uuid, taken_on, width_px, height_px, file}
 subscription                   {subscriptions, events}
@@ -1000,7 +1001,7 @@ Profile       {full_name, date_of_birth, height_cm, sex_for_formulas: male|femal
 Goals         {goal, experience, activity_level|null, days_per_week, workout_minutes, equipment_preset, equipment_ids,
                diet_type|null, diet_modifiers}   (onboarding.json names and values)
 ActiveProgram {program_id|null}
-Settings      {theme, language, hr_to_account, activity_to_account}
+Settings      {theme, language, hr_to_account, activity_to_account, water_target_glasses, saved_muscles}
 AppConfig     {coach_enabled, form_check_enabled, google_login, maintenance_message, min_app_version,
                grievance_contact: PublicGrievanceContact|null,
                limits: PublicLimits, plans: Plans, uploads: PublicUploads}   (GET /v1/meta/app-config; every

@@ -369,11 +369,13 @@ class ExportService:
             "active_program_id": active_plan.key if active_plan else None,
             **await self.training(user_id),
             **await self.logs(user_id),
+            "saved_muscles": settings.saved_muscles,
             "settings": {
                 "theme": settings.theme,
                 "language": settings.language,
                 "units": profile.units,
                 "activity_to_account": settings.activity_to_account,
+                "water_target_glasses": settings.water_target_glasses,
                 "notifications": await repo.notification_preferences(self.session, user_id),
             },
             "sync": {"heart_rate_to_account": settings.hr_to_account},

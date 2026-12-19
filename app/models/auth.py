@@ -214,6 +214,8 @@ class UserSettings(Timestamps, Base):
     __table_args__ = (
         CheckConstraint("theme IN ('dark', 'light', 'system')", name="theme"),
         CheckConstraint("language IN ('en', 'hi')", name="language"),
+        CheckConstraint("water_target_glasses BETWEEN 1 AND 60", name="water_target_glasses"),
+        CheckConstraint("cardinality(saved_muscles) <= 200", name="saved_muscles"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk(), primary_key=True)
@@ -225,6 +227,10 @@ class UserSettings(Timestamps, Base):
     # "Save activity to your account", off by default (DECISIONS D-8 option A).
     activity_to_account: Mapped[bool] = mapped_column(server_default="false")
     activity_to_account_changed_at: Mapped[datetime | None]
+    # The person's own target in glasses of 250 ml; NULL: the app suggests one from their weight.
+    water_target_glasses: Mapped[int | None] = mapped_column(SmallInteger)
+    # Muscle keys, oldest first. Not checked against the catalogue: the app leaves out ones it doesn't know.
+    saved_muscles: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
 
 
 class UserConsent(UuidPk, Timestamps, Base):

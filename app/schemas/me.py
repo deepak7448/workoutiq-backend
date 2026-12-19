@@ -71,6 +71,8 @@ class Settings(BaseModel):
     language: Literal["en", "hi"]
     hr_to_account: bool
     activity_to_account: bool
+    water_target_glasses: int | None  # of 250 ml; null: the app's suggestion
+    saved_muscles: list[str]
 
 
 class SettingsUpdate(BaseModel):
@@ -82,6 +84,8 @@ class SettingsUpdate(BaseModel):
     language: Literal["en", "hi"] = "en"
     hr_to_account: bool = False
     activity_to_account: bool = False
+    water_target_glasses: Annotated[int, Field(ge=1, le=60)] | None = None
+    saved_muscles: Annotated[list[Key], Field(max_length=200)] = []
 
 
 class Me(BaseModel):

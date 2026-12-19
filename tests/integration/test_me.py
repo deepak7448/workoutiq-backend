@@ -61,7 +61,47 @@ async def test_settings_partial_update(api: Api) -> None:
         "language": "en",
         "hr_to_account": True,
         "activity_to_account": False,
+        "water_target_glasses": None,
+        "saved_muscles": [],
     }
+
+
+async def test_water_target_and_saved_muscles(api: Api) -> None:
+    headers, other = await signed_in(api), await signed_in(api, "other@example.com")
+    chosen = {"water_target_glasses": 11, "saved_muscles": ["trapezius", "latissimus_dorsi"]}
+
+    saved = await api.client.put("/api/v1/me/settings", headers=headers, json=chosen)
+    mine = (await api.client.get("/api/v1/me", headers=headers)).json()["settings"]
+    theirs = (await api.client.get("/api/v1/me", headers=other)).json()["settings"]
+    # Null: back to the app's suggestion; what isn't sent stays.
+    cleared = await api.client.put(
+        "/api/v1/me/settings", headers=headers, json={"water_target_glasses": None}
+    )
+
+    assert saved.status_code == 200
+    assert mine == saved.json()
+    assert chosen.items() <= mine.items()
+    assert (theirs["water_target_glasses"], theirs["saved_muscles"]) == (None, [])
+    assert cleared.json() == {**mine, "water_target_glasses": None}
+
+
+@pytest.mark.parametrize(
+    ("body", "field"),
+    [
+        ({"water_target_glasses": 0}, "water_target_glasses"),
+        ({"water_target_glasses": 61}, "water_target_glasses"),
+        ({"saved_muscles": ["trapezius"] * 201}, "saved_muscles"),
+        ({"saved_muscles": ["not a key"]}, "saved_muscles[0]"),
+        ({"saved_muscles": None}, "saved_muscles"),
+    ],
+)
+async def test_settings_validation(api: Api, body: dict[str, object], field: str) -> None:
+    headers = await signed_in(api)
+
+    response = await api.client.put("/api/v1/me/settings", headers=headers, json=body)
+
+    assert response.status_code == 422
+    assert field in response.json()["error"]["fields"]
 
 
 async def test_consents_are_the_callers_own(api: Api) -> None:

@@ -17617,6 +17617,41 @@
             },
             "type": "object",
             "title": "Meal Plans"
+          },
+          "saved_programs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Saved Programs"
+          },
+          "program_days": {
+            "patternProperties": {
+              "^[a-z0-9_]+$": {
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                },
+                "type": "object"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "type": "object",
+            "title": "Program Days"
           }
         },
         "type": "object",
@@ -17627,7 +17662,9 @@
           "activity_to_account",
           "water_target_glasses",
           "saved_muscles",
-          "meal_plans"
+          "meal_plans",
+          "saved_programs",
+          "program_days"
         ],
         "title": "Settings"
       },
@@ -17707,6 +17744,47 @@
             "type": "object",
             "maxProperties": 50,
             "title": "Meal Plans",
+            "default": {}
+          },
+          "saved_programs": {
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9_]+$"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Saved Programs",
+            "default": []
+          },
+          "program_days": {
+            "patternProperties": {
+              "^[a-z0-9_]+$": {
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                "propertyNames": {
+                  "enum": [
+                    "mon",
+                    "tue",
+                    "wed",
+                    "thu",
+                    "fri",
+                    "sat",
+                    "sun"
+                  ]
+                },
+                "type": "object"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "type": "object",
+            "maxProperties": 50,
+            "title": "Program Days",
             "default": {}
           }
         },

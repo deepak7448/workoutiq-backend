@@ -90,6 +90,12 @@ class PlanMeal(BaseModel):
 PlanEdits = dict[Key, Annotated[dict[Key, PlanMeal], Field(max_length=40)]]
 
 
+Weekday = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+# Program key → weekday → routine key: the days the person trains on; a day left out is a rest day. Not
+# checked against the catalogue either.
+ProgramDays = dict[Key, dict[Weekday, Key]]
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -100,6 +106,8 @@ class Settings(BaseModel):
     water_target_glasses: int | None  # of 250 ml; null: the app's suggestion
     saved_muscles: list[str]
     meal_plans: PlanEdits
+    saved_programs: list[str]
+    program_days: ProgramDays
 
 
 class SettingsUpdate(BaseModel):
@@ -114,6 +122,8 @@ class SettingsUpdate(BaseModel):
     water_target_glasses: Annotated[int, Field(ge=1, le=60)] | None = None
     saved_muscles: Annotated[list[Key], Field(max_length=200)] = []
     meal_plans: Annotated[PlanEdits, Field(max_length=50)] = {}
+    saved_programs: Annotated[list[Key], Field(max_length=200)] = []
+    program_days: Annotated[ProgramDays, Field(max_length=50)] = {}
 
 
 class Me(BaseModel):

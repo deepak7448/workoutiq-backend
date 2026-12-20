@@ -64,6 +64,8 @@ async def test_settings_partial_update(api: Api) -> None:
         "water_target_glasses": None,
         "saved_muscles": [],
         "meal_plans": {},
+        "saved_programs": [],
+        "program_days": {},
     }
 
 
@@ -113,6 +115,23 @@ async def test_meal_plan_changes(api: Api) -> None:
     assert undone.json()["meal_plans"] == {}
 
 
+async def test_saved_programs_and_program_days(api: Api) -> None:
+    headers, other = await signed_in(api), await signed_in(api, "other@example.com")
+    chosen = {
+        "saved_programs": ["upper_body_2day"],
+        "program_days": {"upper_body_2day": {"tue": "ub_a", "sat": "ub_b"}},
+    }
+
+    saved = await api.client.put("/api/v1/me/settings", headers=headers, json=chosen)
+    mine = (await api.client.get("/api/v1/me", headers=headers)).json()["settings"]
+    theirs = (await api.client.get("/api/v1/me", headers=other)).json()["settings"]
+
+    assert saved.status_code == 200
+    assert mine == saved.json()
+    assert chosen.items() <= mine.items()
+    assert (theirs["saved_programs"], theirs["program_days"]) == ([], {})
+
+
 @pytest.mark.parametrize(
     ("body", "field"),
     [
@@ -127,6 +146,9 @@ async def test_meal_plan_changes(api: Api) -> None:
         ({"saved_muscles": ["trapezius"] * 201}, "saved_muscles"),
         ({"saved_muscles": ["not a key"]}, "saved_muscles[0]"),
         ({"saved_muscles": None}, "saved_muscles"),
+        ({"saved_programs": ["ppl_3day"] * 201}, "saved_programs"),
+        ({"program_days": {f"program_{i}": {} for i in range(51)}}, "program_days"),
+        ({"program_days": {"ppl_3day": {"mon": "not a key"}}}, "program_days.ppl_3day.mon"),
     ],
 )
 async def test_settings_validation(api: Api, body: dict[str, object], field: str) -> None:

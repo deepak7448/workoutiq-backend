@@ -54,6 +54,8 @@ async def test_register_verify_gives_tokens_and_me(api: Api) -> None:
         "water_target_glasses": None,
         "saved_muscles": [],
         "meal_plans": {},
+        "saved_programs": [],
+        "program_days": {},
     }
     me = await api.client.get("/api/v1/me", headers=bearer(body["tokens"]))
     assert me.status_code == 200

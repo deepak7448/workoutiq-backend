@@ -217,6 +217,8 @@ class UserSettings(Timestamps, Base):
         CheckConstraint("water_target_glasses BETWEEN 1 AND 60", name="water_target_glasses"),
         CheckConstraint("cardinality(saved_muscles) <= 200", name="saved_muscles"),
         CheckConstraint("jsonb_typeof(meal_plans) = 'object'", name="meal_plans"),
+        CheckConstraint("cardinality(saved_programs) <= 200", name="saved_programs"),
+        CheckConstraint("jsonb_typeof(program_days) = 'object'", name="program_days"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk(), primary_key=True)
@@ -234,6 +236,9 @@ class UserSettings(Timestamps, Base):
     saved_muscles: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
     # The person's changes to the meal plans and their own meals (schemas/me.py PlanEdits).
     meal_plans: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
+    saved_programs: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    # The weekdays the person moved a program's routines to (schemas/me.py ProgramDays).
+    program_days: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
 
 
 class UserConsent(UuidPk, Timestamps, Base):

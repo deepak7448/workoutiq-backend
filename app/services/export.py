@@ -370,6 +370,7 @@ class ExportService:
             **await self.training(user_id),
             **await self.logs(user_id),
             "saved_muscles": settings.saved_muscles,
+            "meal_plans": settings.meal_plans,
             "settings": {
                 "theme": settings.theme,
                 "language": settings.language,

@@ -63,6 +63,7 @@ async def test_settings_partial_update(api: Api) -> None:
         "activity_to_account": False,
         "water_target_glasses": None,
         "saved_muscles": [],
+        "meal_plans": {},
     }
 
 
@@ -85,9 +86,42 @@ async def test_water_target_and_saved_muscles(api: Api) -> None:
     assert cleared.json() == {**mine, "water_target_glasses": None}
 
 
+IDLI = {"food_id": "idli", "portion_id": "g", "quantity": 100.0}
+
+
+def plan_meal(**changes: object) -> dict[str, object]:
+    meal = {"servings": 1.5, "items": [IDLI], "slot": "snack", "name": "Idli plate", **changes}
+    return {"meal_plans": {"veg_day": {"own_1": meal}}}
+
+
+async def test_meal_plan_changes(api: Api) -> None:
+    headers, other = await signed_in(api), await signed_in(api, "other@example.com")
+    body = plan_meal()
+    removed = {"servings": 1.0, "items": [], "slot": None, "name": None}
+    body["meal_plans"]["veg_day"]["lunch"] = removed  # type: ignore[index]
+
+    saved = await api.client.put("/api/v1/me/settings", headers=headers, json=body)
+    mine = (await api.client.get("/api/v1/me", headers=headers)).json()["settings"]
+    theirs = (await api.client.get("/api/v1/me", headers=other)).json()["settings"]
+    elsewhere = await api.client.put("/api/v1/me/settings", headers=headers, json={"theme": "light"})
+    undone = await api.client.put("/api/v1/me/settings", headers=headers, json={"meal_plans": {}})
+
+    assert saved.status_code == 200
+    assert mine["meal_plans"] == saved.json()["meal_plans"] == body["meal_plans"]
+    assert theirs["meal_plans"] == {}
+    assert elsewhere.json()["meal_plans"] == body["meal_plans"]
+    assert undone.json()["meal_plans"] == {}
+
+
 @pytest.mark.parametrize(
     ("body", "field"),
     [
+        (plan_meal(servings=5), "meal_plans.veg_day.own_1.servings"),
+        (plan_meal(items=[IDLI | {"quantity": 0}]), "meal_plans.veg_day.own_1.items[0].quantity"),
+        (plan_meal(items=[IDLI] * 201), "meal_plans.veg_day.own_1.items"),
+        (plan_meal(slot="brunch"), "meal_plans.veg_day.own_1.slot"),
+        (plan_meal(name="x" * 41), "meal_plans.veg_day.own_1.name"),
+        ({"meal_plans": {f"plan_{i}": {} for i in range(51)}}, "meal_plans"),
         ({"water_target_glasses": 0}, "water_target_glasses"),
         ({"water_target_glasses": 61}, "water_target_glasses"),
         ({"saved_muscles": ["trapezius"] * 201}, "saved_muscles"),

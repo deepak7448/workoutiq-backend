@@ -10,6 +10,7 @@ from app.core.messages import FieldError
 from app.core.permissions import Role
 from app.models.auth import DIET_MODIFIERS, DIET_TYPES, EQUIPMENT_PRESETS, EXPERIENCE, GOALS
 from app.schemas.catalogue import Key
+from app.schemas.nutrition import Meal
 
 ADULT_AGE = 18
 
@@ -64,6 +65,31 @@ class ProfileUpdate(BaseModel):
     units: Literal["kg", "lb"] = "kg"
 
 
+class PlanItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    food_id: Key
+    portion_id: Key
+    # For one serving: an amount of up to 1000 g for half a serving is 2000 here.
+    quantity: Annotated[float, Field(gt=0, le=2000)]
+
+
+class PlanMeal(BaseModel):
+    """A meal of a plan as the person changed it, or their own meal. Without items: removed from the plan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    servings: Annotated[float, Field(ge=0.5, le=4)]
+    items: Annotated[list[PlanItem], Field(max_length=200)]
+    slot: Meal | None = None  # an own meal only: the meal of the day it is logged as
+    name: Annotated[str, Field(min_length=1, max_length=40, pattern=r"^[^\x00]+$")] | None = None
+
+
+# Meal plan key → meal key (breakfast … dinner, or the phone's id of an own meal) → the meal. Not checked
+# against the catalogue: the app leaves out what it doesn't know.
+PlanEdits = dict[Key, Annotated[dict[Key, PlanMeal], Field(max_length=40)]]
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -73,6 +99,7 @@ class Settings(BaseModel):
     activity_to_account: bool
     water_target_glasses: int | None  # of 250 ml; null: the app's suggestion
     saved_muscles: list[str]
+    meal_plans: PlanEdits
 
 
 class SettingsUpdate(BaseModel):
@@ -86,6 +113,7 @@ class SettingsUpdate(BaseModel):
     activity_to_account: bool = False
     water_target_glasses: Annotated[int, Field(ge=1, le=60)] | None = None
     saved_muscles: Annotated[list[Key], Field(max_length=200)] = []
+    meal_plans: Annotated[PlanEdits, Field(max_length=50)] = {}
 
 
 class Me(BaseModel):

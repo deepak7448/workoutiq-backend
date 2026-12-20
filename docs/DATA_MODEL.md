@@ -140,6 +140,7 @@ purge deletes rows `retention.email_code_days` after it.
 | activity_to_account_changed_at | ts NULL | |
 | water_target_glasses | int2 NULL | CHECK 1–60; the person's own target in glasses of 250 ml, NULL = the app's suggestion (`0004`) |
 | saved_muscles | text[] NOT NULL DEFAULT '{}' | CHECK at most 200; muscle keys, oldest first. Export key `saved_muscles` (`0004`) |
+| meal_plans | jsonb NOT NULL DEFAULT '{}' | CHECK an object; plan key → meal key → the person's changed, removed or own meal (`schemas/me.py` PlanEdits). Export key `meal_plans` (`0005`) |
 
 ### `user_consents` (DPDP notice)
 | kind | text | CHECK in (`terms`, `privacy_notice`, `heart_rate`, `activity`). `heart_rate` and `activity` are written only by their switches (C8, `activity_to_account`): on appends a row with `HEART_RATE_NOTICE_VERSION` / `ACTIVITY_NOTICE_VERSION`, off sets `withdrawn_at` on the open one; `POST /v1/me/consents` takes the first two only |

@@ -4220,13 +4220,13 @@
         "null_vs_zero": "null = no value from the source (no data, not allowed or not available); 0 = a real zero. Spec §3: unavailable, denied, missing and zero are told apart.",
         "active_kcal": "Estimate from the health app's source (active energy), not measured by workoutIQ and not total daily energy. Always shown with the Estimate tag and the source line.",
         "distance_km": "From the health app; includes the ride on cycling days. null on a session = the source gave no distance (e.g. badminton).",
-        "heart_rate": "Daily summary (resting, lowest, average, highest bpm) only because the sample permissions include heart_rate_read and resting_heart_rate_read. With those off it is null and heart_rate_status is not_allowed. Numbers only: no zones, judgements or health claims.",
+        "heart_rate": "Daily summary (lowest, average, highest bpm) only because the sample permissions include heart_rate_read. With it off it is null and heart_rate_status is not_allowed. Numbers only: no zones, judgements or health claims.",
         "recorded_by": "Data origin inside the health app: sample_watch (wearables.json sample device) or other_app (the phone's own fitness app). workoutIQ does not count steps itself (spec §1).",
         "goal_rules": "See activity.goal_rules (numbers). Goals are kept when activity_to_account is turned off (D-8). Sample goals, not advice."
       },
       "goal_rules": "Proposal: steps 1,000 to 50,000 in steps of 500; active minutes 5 to 300 in steps of 5; both per day, set by the person. Goals are kept when activity_to_account is turned off (D-8). Sample goals, not advice.",
       "averages": "Weekly and 30-day averages leave out no_records days and today's partial day; the a11y summary says how many days had no data.",
-      "data_type_ids": "wearables.json data_types (used_in activity): steps_read, distance_read, active_energy_read, activity_sessions_read, resting_heart_rate_read; heart_rate_read is shared with History. Sleep is out of scope here (separate permission, spec §3)."
+      "data_type_ids": "wearables.json data_types (used_in activity): steps_read, distance_read, active_energy_read, activity_sessions_read; heart_rate_read is shared with History. Sleep is out of scope here (separate permission, spec §3)."
     },
     "platform": "health_connect",
     "connection": {
@@ -4237,8 +4237,7 @@
         "distance_read",
         "active_energy_read",
         "activity_sessions_read",
-        "heart_rate_read",
-        "resting_heart_rate_read"
+        "heart_rate_read"
       ],
       "last_synced": "2026-12-03T08:10:00+05:30",
       "last_synced_note": "Same time as wearables.json prototype_samples.last_synced: one health-app check covers both."
@@ -4284,7 +4283,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 57,
           "average_bpm": 78,
           "max_bpm": 152
@@ -4306,7 +4304,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 62,
           "min_bpm": 57,
           "average_bpm": 77,
           "max_bpm": 125
@@ -4328,7 +4325,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 60,
           "min_bpm": 54,
           "average_bpm": 80,
           "max_bpm": 123
@@ -4350,7 +4346,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 57,
           "average_bpm": 79,
           "max_bpm": 155
@@ -4372,7 +4367,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 63,
           "min_bpm": 58,
           "average_bpm": 82,
           "max_bpm": 160
@@ -4394,7 +4388,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 62,
           "min_bpm": 56,
           "average_bpm": 81,
           "max_bpm": 126
@@ -4416,7 +4409,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 60,
           "min_bpm": 56,
           "average_bpm": 80,
           "max_bpm": 158
@@ -4438,7 +4430,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 59,
           "min_bpm": 54,
           "average_bpm": 83,
           "max_bpm": 163
@@ -4460,7 +4451,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 63,
           "min_bpm": 57,
           "average_bpm": 74,
           "max_bpm": 171
@@ -4482,7 +4472,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 64,
           "min_bpm": 60,
           "average_bpm": 77,
           "max_bpm": 118
@@ -4505,7 +4494,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 62,
           "min_bpm": 57,
           "average_bpm": 80,
           "max_bpm": 125
@@ -4528,7 +4516,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 55,
           "average_bpm": 79,
           "max_bpm": 159
@@ -4550,7 +4537,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 60,
           "min_bpm": 56,
           "average_bpm": 78,
           "max_bpm": 121
@@ -4572,7 +4558,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 56,
           "average_bpm": 85,
           "max_bpm": 157
@@ -4594,7 +4579,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 62,
           "min_bpm": 56,
           "average_bpm": 76,
           "max_bpm": 126
@@ -4630,7 +4614,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 60,
           "min_bpm": 55,
           "average_bpm": 74,
           "max_bpm": 122
@@ -4653,7 +4636,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 55,
           "average_bpm": 81,
           "max_bpm": 153
@@ -4675,7 +4657,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 60,
           "min_bpm": 56,
           "average_bpm": 84,
           "max_bpm": 158
@@ -4697,7 +4678,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 56,
           "average_bpm": 75,
           "max_bpm": 158
@@ -4719,7 +4699,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 62,
           "min_bpm": 56,
           "average_bpm": 82,
           "max_bpm": 156
@@ -4741,7 +4720,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 57,
           "average_bpm": 81,
           "max_bpm": 121
@@ -4763,7 +4741,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 60,
           "min_bpm": 55,
           "average_bpm": 76,
           "max_bpm": 168
@@ -4802,7 +4779,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 57,
           "average_bpm": 78,
           "max_bpm": 152
@@ -4824,7 +4800,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 62,
           "min_bpm": 57,
           "average_bpm": 77,
           "max_bpm": 122
@@ -4846,7 +4821,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 55,
           "average_bpm": 80,
           "max_bpm": 120
@@ -4868,7 +4842,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 60,
           "min_bpm": 56,
           "average_bpm": 79,
           "max_bpm": 155
@@ -4890,7 +4863,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 56,
           "average_bpm": 82,
           "max_bpm": 160
@@ -4912,7 +4884,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 60,
           "min_bpm": 54,
           "average_bpm": 85,
           "max_bpm": 169
@@ -4934,7 +4905,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 59,
           "min_bpm": 55,
           "average_bpm": 76,
           "max_bpm": 121
@@ -4956,7 +4926,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 56,
           "average_bpm": 79,
           "max_bpm": 119
@@ -4978,7 +4947,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 60,
           "min_bpm": 54,
           "average_bpm": 78,
           "max_bpm": 156
@@ -5000,7 +4968,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 60,
           "min_bpm": 56,
           "average_bpm": 77,
           "max_bpm": 124
@@ -5023,7 +4990,6 @@
           "other_app"
         ],
         "heart_rate": {
-          "resting_bpm": 61,
           "min_bpm": 56,
           "average_bpm": 70,
           "max_bpm": 98

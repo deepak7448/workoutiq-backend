@@ -216,6 +216,7 @@ class UserSettings(Timestamps, Base):
         CheckConstraint("language IN ('en', 'hi')", name="language"),
         CheckConstraint("water_target_glasses BETWEEN 1 AND 60", name="water_target_glasses"),
         CheckConstraint("cardinality(saved_muscles) <= 200", name="saved_muscles"),
+        CheckConstraint("jsonb_typeof(meal_plans) = 'object'", name="meal_plans"),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk(), primary_key=True)
@@ -231,6 +232,8 @@ class UserSettings(Timestamps, Base):
     water_target_glasses: Mapped[int | None] = mapped_column(SmallInteger)
     # Muscle keys, oldest first. Not checked against the catalogue: the app leaves out ones it doesn't know.
     saved_muscles: Mapped[list[str]] = mapped_column(ARRAY(Text), server_default="{}")
+    # The person's changes to the meal plans and their own meals (schemas/me.py PlanEdits).
+    meal_plans: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
 
 
 class UserConsent(UuidPk, Timestamps, Base):

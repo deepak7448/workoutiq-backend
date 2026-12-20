@@ -15333,6 +15333,93 @@
         ],
         "title": "PhotoUploadRequest"
       },
+      "PlanItem": {
+        "properties": {
+          "food_id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Food Id"
+          },
+          "portion_id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Portion Id"
+          },
+          "quantity": {
+            "type": "number",
+            "maximum": 2000.0,
+            "exclusiveMinimum": 0.0,
+            "title": "Quantity"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "food_id",
+          "portion_id",
+          "quantity"
+        ],
+        "title": "PlanItem"
+      },
+      "PlanMeal": {
+        "properties": {
+          "servings": {
+            "type": "number",
+            "maximum": 4.0,
+            "minimum": 0.5,
+            "title": "Servings"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlanItem"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Items"
+          },
+          "slot": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "breakfast",
+                  "lunch",
+                  "snack",
+                  "dinner"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Slot"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40,
+                "minLength": 1,
+                "pattern": "^[^\\x00]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "servings",
+          "items"
+        ],
+        "title": "PlanMeal",
+        "description": "A meal of a plan as the person changed it, or their own meal. Without items: removed from the plan."
+      },
       "Plans": {
         "properties": {
           "limits_enabled": {
@@ -17509,6 +17596,27 @@
             },
             "type": "array",
             "title": "Saved Muscles"
+          },
+          "meal_plans": {
+            "patternProperties": {
+              "^[a-z0-9_]+$": {
+                "patternProperties": {
+                  "^[a-z0-9_]+$": {
+                    "$ref": "#/components/schemas/PlanMeal"
+                  }
+                },
+                "propertyNames": {
+                  "maxLength": 64
+                },
+                "type": "object",
+                "maxProperties": 40
+              }
+            },
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "type": "object",
+            "title": "Meal Plans"
           }
         },
         "type": "object",
@@ -17518,7 +17626,8 @@
           "hr_to_account",
           "activity_to_account",
           "water_target_glasses",
-          "saved_muscles"
+          "saved_muscles",
+          "meal_plans"
         ],
         "title": "Settings"
       },
@@ -17576,6 +17685,29 @@
             "maxItems": 200,
             "title": "Saved Muscles",
             "default": []
+          },
+          "meal_plans": {
+            "patternProperties": {
+              "^[a-z0-9_]+$": {
+                "patternProperties": {
+                  "^[a-z0-9_]+$": {
+                    "$ref": "#/components/schemas/PlanMeal"
+                  }
+                },
+                "propertyNames": {
+                  "maxLength": 64
+                },
+                "type": "object",
+                "maxProperties": 40
+              }
+            },
+            "propertyNames": {
+              "maxLength": 64
+            },
+            "type": "object",
+            "maxProperties": 50,
+            "title": "Meal Plans",
+            "default": {}
           }
         },
         "additionalProperties": false,

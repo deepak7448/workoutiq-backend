@@ -151,7 +151,7 @@
     "exercise_in_routines": "In my routines",
     "view": "View",
     "profile_save": "Save",
-    "program_changed": "Your plan is now {program}, to fit {reason}.",
+    "program_changed": "{program} fits {reason}.",
     "program_changed_use": "Use {program}",
     "program_changed_stay": "Stay on {old_program}",
     "program_kept_announce": "Plan kept: {program}",
@@ -167,7 +167,7 @@
     "form_check_tick_hint": "Tick the box above to continue.",
     "coach_empty_send": "Type a question first, or tap a suggestion.",
     "exercise_in_routines_name": "{name}, open it",
-    "program_changed_title": "Your plan changed",
+    "program_changed_title": "A program fits your new answers",
     "settings_title": "Settings",
     "settings_theme": "Theme",
     "theme_dark": "Dark",
@@ -315,6 +315,7 @@
     "help_report_empty": "Say what went wrong first.",
     "help_report_send": "Send report",
     "help_report_sent": "Report sent. Thank you.",
-    "help_report_account": "Log in to an account to send a report."
+    "help_report_account": "Log in to an account to send a report.",
+    "program_changed_not_now": "Not now"
   }
 }

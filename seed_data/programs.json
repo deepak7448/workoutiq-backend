@@ -986,7 +986,7 @@
       "level": "intermediate",
       "weeks": null,
       "days_per_week": 5,
-      "access": "premium",
+      "access": "free",
       "description": "One muscle group per day: chest, back, shoulders, arms, then legs.",
       "schedule": [
         {
@@ -1264,7 +1264,7 @@
       "level": "intermediate",
       "weeks": null,
       "days_per_week": 3,
-      "access": "premium",
+      "access": "free",
       "description": "Three sessions built around the squat, bench press, deadlift and overhead press, with long rests.",
       "schedule": [
         {
@@ -1670,7 +1670,7 @@
       "level": "intermediate",
       "weeks": null,
       "days_per_week": 3,
-      "access": "premium",
+      "access": "free",
       "description": "Three full-body sessions with short rests, for conditioning and a higher training density.",
       "schedule": [
         {

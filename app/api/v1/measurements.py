@@ -7,7 +7,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Path, Query, Response
 
 from app.api.deps import (
+    IMAGE_BODY,
     CurrentUser,
+    FileBody,
     IdempotencyKey,
     MeasurementsServiceDep,
     RedisDep,
@@ -20,7 +22,7 @@ from app.api.idempotency import remember_key, stored_status
 from app.core.instants import Day, LoggedDay
 from app.core.pagination import KeysetPage, KeysetParams
 from app.schemas.measurements import BodyMeasurement, MeasurementUpload
-from app.schemas.uploads import PhotoUploadRequest, ProgressPhoto, Upload
+from app.schemas.uploads import MAX_PHOTO_BYTES, PhotoUploadRequest, ProgressPhoto, Upload
 
 router = APIRouter(prefix="/api/v1", tags=["progress"], dependencies=[Depends(current_user)])
 
@@ -75,6 +77,24 @@ async def delete_measurement(
     await measurements.delete(caller.user.id, measured_on)
 
 
+@router.put(
+    "/progress-photos/{client_uuid}",
+    max_body_size=MAX_PHOTO_BYTES,
+    openapi_extra=IMAGE_BODY,
+    dependencies=[sync_limit],
+)
+async def put_photo(
+    client_uuid: uuid.UUID,
+    taken_on: Annotated[LoggedDay, Query()],
+    body: FileBody,
+    caller: CurrentUser,
+    uploads: UploadsServiceDep,
+) -> Upload:
+    """The image file is the body. Checked before the answer: `ready`, or 422 with why it is refused. Safe to
+    repeat with the phone's id of the photo."""
+    return await uploads.put_photo(caller.user.id, client_uuid, taken_on, body)
+
+
 @router.post(
     "/progress-photos/uploads",
     status_code=201,
@@ -84,7 +104,8 @@ async def delete_measurement(
 async def start_photo_upload(
     body: PhotoUploadRequest, caller: CurrentUser, uploads: UploadsServiceDep, response: Response
 ) -> Upload:
-    """PUT the file to `upload_url` with `upload_headers`, then `POST /v1/uploads/{id}/complete`. Safe to
+    """For installed apps (new ones send the file with PUT above): PUT it to `upload_url` with
+    `upload_headers`, then `POST /v1/uploads/{id}/complete`. Safe to
     repeat with the same `client_uuid`: `ready` when the photo is kept, `pending` while it is checked."""
     upload, is_new = await uploads.start_photo(caller.user.id, body)
     response.status_code = 201 if is_new else 200

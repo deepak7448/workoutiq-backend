@@ -267,7 +267,7 @@ UNIQUE (exercise_media_id, version).
 | target_ref | jsonb | e.g. `{"exercise": "face_pull", "kind": "video"}` |
 | declared_type | text | only signs the presigned PUT; the bytes decide (ARCHITECTURE §11a). No file name is stored (`declared_name` dropped in `0007`) |
 | declared_size | int8 | |
-| staging_key | text | `staging/{uuid}` in the private bucket |
+| staging_key | text | `staging/{uuid}` in the private bucket; "" for a photo sent straight to the API, whose row lives only while it is checked |
 | status | text | CHECK in (`awaiting_upload`, `pending`, `ready`, `rejected`, `expired`) (`0007`) |
 | reason | text NULL | why it was rejected, an `ErrorCode` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `upload_failed`); was `failure_key`, whose `errors.` prefix `0007` strips |
 | result | jsonb NULL | checks done (type, size, pixels, length) |
@@ -758,7 +758,7 @@ a deleted row comes back on the next start; a new key gets its row on the next d
 | `limits` | `{workout: {max_kg, max_reps, max_duration_s, max_exercises, max_sets_per_exercise}, daily: {workouts, health_uploads, new_activity_sessions, new_meals, new_photos}}`, each inside `limits_ranges` (`0007` adds `new_meals` 200 and `new_photos` 20 to a saved row) | `workout`: server and phone; `daily`: server only, except `new_photos` (public, for the phone's photo check) |
 | `image_sizes` | `{photo_max_side, thumb_side, avatar_side, webp_quality}`, inside `limits_ranges.image_sizes`, thumb below photo; default 2048 / 400 / 512 px, quality 85 (60–95) | the upload worker (new uploads only) |
 | `plans` | `{limits_enabled, free_routines, free_progress_ranges}`: `limits_enabled` bool (default false: the plan limits refuse nobody, D-24; a row saved before it existed reads as false); `free_routines` inside `limits_ranges.plans` (default 3); `free_progress_ranges` a list of `week` / `month` / `year`, at least one, no repeats (default week, month) (D-19) | premium programs, routines and progress; public |
-| `uploads` | `{photo_max_mb, max_photos_total}`, inside `limits_ranges.uploads` (1–10 MB, 100–2000 photos); default 10 / 1000 | upload start; public |
+| `uploads` | `{photo_max_mb, max_photos_total}`, inside `limits_ranges.uploads` (1–5 MB, 100–2000 photos); default 5 / 1000 | upload start; public |
 | `coach` | `{daily_messages, fixed_replies_per_day, max_output_tokens, monthly_budget_inr, price_per_mtok_in_inr, price_per_mtok_out_inr}`, inside `limits_ranges.coach` (1–100, 10–200, 200–2000, 100–50,000, 1–5000, 1–5000); default 30 / 50 / 800 / 5000 / 60 / 80, the two prices placeholders (D-2; `0008` adds the key) | the coach; server only (the phone reads `/v1/ai-coach/usage`) |
 | `sandbox_purchase_accounts` | a list of user ids (lowercase uuid text), at most `sandbox_purchase_accounts_max` (50), no repeats; default `[]` (`0011` adds the key; user decision 2026-12-11) | the live server (ENV=prod): whose store sandbox purchases give Premium; ignored on dev and staging; server only; admin-editable |
 

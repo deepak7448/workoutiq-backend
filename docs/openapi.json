@@ -939,13 +939,91 @@
         }
       }
     },
+    "/api/v1/me/avatar": {
+      "put": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Put Avatar",
+        "description": "The image file is the body. Checked before the answer: `ready`, or 422 with why it is refused.",
+        "operationId": "put_avatar_api_v1_me_avatar_put",
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upload"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Delete Avatar",
+        "description": "The stored file too, and an upload still running: it can't set the photo afterwards.",
+        "operationId": "delete_avatar_api_v1_me_avatar_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/avatar/uploads": {
       "post": {
         "tags": [
           "me"
         ],
         "summary": "Start Avatar Upload",
-        "description": "PUT the file to `upload_url` with `upload_headers`, then `POST /v1/uploads/{id}/complete`.",
+        "description": "For installed apps (new ones send the file with PUT above): PUT it to `upload_url` with\n`upload_headers`, then `POST /v1/uploads/{id}/complete`.",
         "operationId": "start_avatar_upload_api_v1_me_avatar_uploads_post",
         "requestBody": {
           "content": {
@@ -967,31 +1045,6 @@
                 }
               }
             }
-          },
-          "default": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/me/avatar": {
-      "delete": {
-        "tags": [
-          "me"
-        ],
-        "summary": "Delete Avatar",
-        "description": "The stored file too, and an upload still running: it can't set the photo afterwards.",
-        "operationId": "delete_avatar_api_v1_me_avatar_delete",
-        "responses": {
-          "204": {
-            "description": "Successful Response"
           },
           "default": {
             "description": "Default Response",
@@ -2930,14 +2983,14 @@
         }
       }
     },
-    "/api/v1/admin/media/{exercise_id}/{kind}/uploads": {
-      "post": {
+    "/api/v1/admin/media/{exercise_id}/image": {
+      "put": {
         "tags": [
           "admin"
         ],
-        "summary": "Start Upload",
-        "description": "PUT the file to `upload_url` with `upload_headers`, then `POST /v1/admin/media/uploads/{id}/complete`.\n422 `content_type` when the type doesn't suit the slot, `size` over the `uploads` setting.",
-        "operationId": "start_upload_api_v1_admin_media__exercise_id___kind__uploads_post",
+        "summary": "Put Image",
+        "description": "The image file is the body. Checked before the answer: 422 with why it is refused, and the slot shows\n`failed` unless it already had a file.",
+        "operationId": "put_image_api_v1_admin_media__exercise_id__image_put",
         "parameters": [
           {
             "name": "exercise_id",
@@ -2949,18 +3002,73 @@
               "pattern": "^[a-z0-9_]+$",
               "title": "Exercise Id"
             }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaRow"
+                }
+              }
+            }
           },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/media/{exercise_id}/video/uploads": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Start Video Upload",
+        "description": "PUT the file to `upload_url` with `upload_headers`, then `POST /v1/admin/media/uploads/{id}/complete`.\n422 `size` over the `uploads` setting.",
+        "operationId": "start_video_upload_api_v1_admin_media__exercise_id__video_uploads_post",
+        "parameters": [
           {
-            "name": "kind",
+            "name": "exercise_id",
             "in": "path",
             "required": true,
             "schema": {
-              "enum": [
-                "image",
-                "video"
-              ],
               "type": "string",
-              "title": "Kind"
+              "maxLength": 64,
+              "pattern": "^[a-z0-9_]+$",
+              "title": "Exercise Id"
             }
           }
         ],
@@ -2969,7 +3077,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MediaUploadRequest"
+                "$ref": "#/components/schemas/VideoUploadRequest"
               }
             }
           }
@@ -7509,13 +7617,125 @@
         }
       }
     },
+    "/api/v1/progress-photos/{client_uuid}": {
+      "put": {
+        "tags": [
+          "progress"
+        ],
+        "summary": "Put Photo",
+        "description": "The image file is the body. Checked before the answer: `ready`, or 422 with why it is refused. Safe to\nrepeat with the phone's id of the photo.",
+        "operationId": "put_photo_api_v1_progress_photos__client_uuid__put",
+        "parameters": [
+          {
+            "name": "client_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Uuid"
+            }
+          },
+          {
+            "name": "taken_on",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Taken On"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Upload"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "progress"
+        ],
+        "summary": "Delete Photo",
+        "description": "By the phone's id. Deletes the stored files too, and stops an upload still running. 204 also when there\nis nothing.",
+        "operationId": "delete_photo_api_v1_progress_photos__client_uuid__delete",
+        "parameters": [
+          {
+            "name": "client_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/progress-photos/uploads": {
       "post": {
         "tags": [
           "progress"
         ],
         "summary": "Start Photo Upload",
-        "description": "PUT the file to `upload_url` with `upload_headers`, then `POST /v1/uploads/{id}/complete`. Safe to\nrepeat with the same `client_uuid`: `ready` when the photo is kept, `pending` while it is checked.",
+        "description": "For installed apps (new ones send the file with PUT above): PUT it to `upload_url` with\n`upload_headers`, then `POST /v1/uploads/{id}/complete`. Safe to\nrepeat with the same `client_uuid`: `ready` when the photo is kept, `pending` while it is checked.",
         "operationId": "start_photo_upload_api_v1_progress_photos_uploads_post",
         "requestBody": {
           "content": {
@@ -7610,43 +7830,6 @@
                 }
               }
             }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Default Response"
-          }
-        }
-      }
-    },
-    "/api/v1/progress-photos/{client_uuid}": {
-      "delete": {
-        "tags": [
-          "progress"
-        ],
-        "summary": "Delete Photo",
-        "description": "By the phone's id. Deletes the stored files too, and stops an upload still running. 204 also when there\nis nothing.",
-        "operationId": "delete_photo_api_v1_progress_photos__client_uuid__delete",
-        "parameters": [
-          {
-            "name": "client_uuid",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Client Uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Successful Response"
           },
           "default": {
             "content": {
@@ -14548,35 +14731,6 @@
         ],
         "title": "MediaSlot"
       },
-      "MediaUploadRequest": {
-        "properties": {
-          "content_type": {
-            "type": "string",
-            "enum": [
-              "image/jpeg",
-              "image/png",
-              "image/webp",
-              "video/mp4",
-              "video/webm"
-            ],
-            "title": "Content Type"
-          },
-          "size": {
-            "type": "integer",
-            "maximum": 104857600.0,
-            "minimum": 1.0,
-            "title": "Size"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "content_type",
-          "size"
-        ],
-        "title": "MediaUploadRequest",
-        "description": "No file name: only the bytes decide what it is. The size limit in force is checked per kind."
-      },
       "Muscle": {
         "properties": {
           "id": {
@@ -15309,7 +15463,7 @@
           },
           "size": {
             "type": "integer",
-            "maximum": 10485760.0,
+            "maximum": 5242880.0,
             "minimum": 1.0,
             "title": "Size"
           },
@@ -18392,7 +18546,7 @@
           },
           "size": {
             "type": "integer",
-            "maximum": 10485760.0,
+            "maximum": 5242880.0,
             "minimum": 1.0,
             "title": "Size"
           }
@@ -18443,7 +18597,7 @@
           "video_max_s"
         ],
         "title": "Uploads",
-        "description": "`uploads`: checked when an upload starts and again by the worker. The D-14 ceilings in\napp/schemas/uploads.py stay the hard bounds (the ranges end there)."
+        "description": "`uploads`: checked when an image is received, or a staged upload starts and again by the\nworker. The D-14 ceilings in app/schemas/uploads.py stay the hard bounds (the ranges end there)."
       },
       "UserDelete": {
         "properties": {
@@ -18564,6 +18718,32 @@
           "max_seconds"
         ],
         "title": "VideoLimit"
+      },
+      "VideoUploadRequest": {
+        "properties": {
+          "content_type": {
+            "type": "string",
+            "enum": [
+              "video/mp4",
+              "video/webm"
+            ],
+            "title": "Content Type"
+          },
+          "size": {
+            "type": "integer",
+            "maximum": 104857600.0,
+            "minimum": 1.0,
+            "title": "Size"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "content_type",
+          "size"
+        ],
+        "title": "VideoUploadRequest",
+        "description": "No file name: only the bytes decide what it is. The size limit in force is checked too."
       },
       "WaterDay": {
         "properties": {

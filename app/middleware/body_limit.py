@@ -15,23 +15,25 @@ class ContentLengthLimitMiddleware:
     Content-Length, but it answers an oversized Content-Length with plain text, so this answers first.
     """
 
-    def __init__(self, app: ASGIApp, max_bytes: int, prefix_limits: dict[str, int]) -> None:
+    def __init__(self, app: ASGIApp, max_bytes: int, route_limits: dict[str, int]) -> None:
         self.app = app
         self.max_bytes = max_bytes
-        # Paths that allow other sizes (the 5 MB workout sync): the prefix itself and everything under it.
-        self.prefix_limits = prefix_limits
+        # Routes that allow other sizes (the workout sync, images): a pattern for "METHOD path" → the limit.
+        self.route_limits = route_limits
 
-    def limit_for(self, path: str) -> int:
-        for prefix, limit in self.prefix_limits.items():
-            if path == prefix or path.startswith(prefix + "/"):
+    def limit_for(self, route: str) -> int:
+        for pattern, limit in self.route_limits.items():
+            if re.fullmatch(pattern, route):
                 return limit
         return self.max_bytes
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and self.declared_length(scope) > self.limit_for(scope["path"]):
-            response = error_response(Request(scope), AppError(ErrorCode.PAYLOAD_TOO_LARGE))
-            await response(scope, receive, send)
-            return
+        if scope["type"] == "http":
+            limit = self.limit_for(f"{scope['method']} {scope['path']}")
+            if self.declared_length(scope) > limit:
+                response = error_response(Request(scope), AppError(ErrorCode.PAYLOAD_TOO_LARGE))
+                await response(scope, receive, send)
+                return
         await self.app(scope, receive, send)
 
     @staticmethod

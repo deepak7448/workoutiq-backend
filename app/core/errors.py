@@ -158,7 +158,8 @@ def plain_number(value: Any) -> int | float:
 def validation_error(request: Request, exc: RequestValidationError) -> AppError:
     errors = exc.errors()
     content_type = request.headers.get("content-type", "")
-    if content_type and not content_type.startswith("application/json"):
+    in_body = any(error["loc"][:1] == ("body",) for error in errors)  # not a file sent with a bad query
+    if in_body and content_type and not content_type.startswith("application/json"):
         return AppError(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
     if any(error["type"] == "json_invalid" for error in errors):
         return AppError(ErrorCode.BAD_REQUEST)

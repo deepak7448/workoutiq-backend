@@ -31,7 +31,7 @@ daily caps, image sizes, client names) stay private.
 | `plans.limits_enabled` | `false` | `true` / `false` | new (user decision 2026-12-16, D-24) | whether the free plan's limits apply: premium programs, `free_routines`, `free_progress_ranges` and the strength series. Off until people can buy Premium. The AI coach is Premium either way; public |
 | `plans.free_routines` | 3 | 1–20 | `FREE_CUSTOM_ROUTINES` in `services/users.py` | D-19 entitlement (product) |
 | `plans.free_progress_ranges` | `["week", "month"]` | a list of `week` / `month` / `year`, at least one, no repeats | `FREE_ANALYTICS_WEEKS` (then `plans.free_analytics_weeks`) | user decision 2026-12-10, D-19: the `/v1/progress` ranges the free plan gets; public |
-| `uploads.photo_max_mb` | 10 | 1–10 (D-14 ceiling) | `MAX_PHOTO_BYTES` as the only check | product size; `MAX_PHOTO_BYTES` stays the hard ceiling in the schema and the worker; public |
+| `uploads.photo_max_mb` | 5 (user 2026-12-20; was 10) | 1–5 (D-14 ceiling; a saved 10 counts as 5) | `MAX_PHOTO_BYTES` as the only check | product size; `MAX_PHOTO_BYTES` stays the hard ceiling in the schema and the worker; public |
 | `uploads.max_photos_total` | 1000 | 100–2000 | new (user decision 2026-12-10) | progress photos kept per person (422 `photo_limit_reached`); avatars don't count; public |
 | `uploads.image_max_mb` | 5 | 1–5 (D-14 ceiling) | new (D-14, user decision 2026-12-11) | admin exercise image size; only lowered; admin `lookups.uploadLimits`, not public |
 | `uploads.image_min_px` | 600 | 600–1200 (D-14 floor) | new (D-14) | admin exercise image: the shorter side at least this; only raised (stricter) |
@@ -122,6 +122,10 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `CACHE_TTL_S` | `app/services/catalogue.py` | code | infrastructure: response cache lifetime |
 | `SNIFF_BYTES` | `app/services/file_checks.py` | code | upload pipeline: how much the type sniffer reads |
 | `MAX_PIXELS` | `app/services/file_checks.py` | code | security: decompression-bomb limit |
+| `WHOLE_MAX_PIXELS` | `app/services/file_checks.py` | code | security: the limit for a PNG or WebP, which is decoded whole (memory) |
+| `MAX_JPEG_SCANS` | `app/services/file_checks.py` | code | security: a JPEG with thousands of scans would block the checks (ARCHITECTURE §11a) |
+| `JPEG_FRAMES` | `app/services/file_checks.py` | code | protocol: the JPEG start-of-frame markers |
+| `JPEG_BASELINE` | `app/services/file_checks.py` | code | protocol: only a baseline JPEG with one scan is decoded already scaled down |
 | `HISTORY_MESSAGES` | `app/services/coach/service.py` | code (ask) | earlier model messages sent with a follow-up (6 = 3 questions and answers); it bounds each answer's input tokens, i.e. the cost |
 | `MAX_CONTENT_CHARS` | `app/services/coach/service.py` | code | DB CHECK on `coach_messages.content` |
 | `TITLE_CHARS` | `app/services/coach/service.py` | code | DB CHECK on `coach_conversations.title` |
@@ -132,7 +136,11 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `EXIF_IFDS` | `app/services/file_checks.py` | code | format constant (EXIF tag numbers) |
 | `EXIF_XP_TAGS` | `app/services/file_checks.py` | code | format constant (Windows XP* tag numbers, UTF-16 text) |
 | `EXIF_USER_COMMENT` | `app/services/file_checks.py` | code | format constant (EXIF tag number) |
-| `CHECKS_AT_ONCE` | `app/services/file_checks.py` | code | infrastructure: decoded images held at once per worker (memory, ARCHITECTURE §11a) |
+| `CHECK_THREAD` | `app/services/file_checks.py` | code | infrastructure: one image decoded at a time per process (memory, ARCHITECTURE §11a) |
+| `IMAGE_READ_TIMEOUT_S` | `app/services/image_body.py` | code | security: how long a phone may take to send an image |
+| `BUSY_RETRY_AFTER_S` | `app/services/image_body.py` | code | infrastructure: `Retry-After` when no place is free |
+| `IMAGES_AT_ONCE` | `app/services/image_body.py` | code | infrastructure: images held in memory at once per process |
+| `IMAGES_PER_PERSON` | `app/services/image_body.py` | code | security: of these, one person's at most |
 | `WHITE` | `app/services/file_checks.py` | code | the colour transparent images are laid on (not a setting) |
 | `CACHE_TTL_S` | `app/services/meta.py` | code | infrastructure: how often settings are re-read |
 | `MAX_ENTRY_GRAMS` | `app/services/nutrition.py` | code | parsing bound (DB CHECK) |
@@ -157,7 +165,7 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `RECHECK_EVERY` | `app/services/subscriptions.py` | code | infrastructure: … and weren't checked in the last hour |
 | `RECHECK_BATCH` | `app/services/subscriptions.py` | code | infrastructure: 50 rows a run, so a run (≤10 s per store call) ends within the job's 10 min timeout (`RECONCILE_TIMEOUT_S`, app/worker/main.py) |
 | `LAPSED_AFTER` | `app/services/subscriptions.py` | code | infrastructure: a Google row this long past its period with no notification is labelled expired (its access already ended with the period) |
-| `PHOTO_STARTS_PER_HOUR` | `app/services/uploads.py` | code | rate limit protecting storage: 20 new photo uploads/h, progress photos and avatar together; starting the same photo again doesn't count |
+| `PHOTO_STARTS_PER_HOUR` | `app/services/uploads.py` | code | rate limit protecting storage: 20 new photo uploads/h, progress photos and avatar together; starting the same photo again doesn't count (sending its file again does: each is a check) |
 | `PUT_LINK_TTL_S` | `app/services/uploads.py` | code | security: presigned PUT lifetime |
 | `UPLOAD_TTL` | `app/services/uploads.py` | code | security: how long an upload may wait for its PUT |
 | `MAX_PIXELS` | `app/services/video.py` | code | security: largest video frame accepted (4K), a decode bound |

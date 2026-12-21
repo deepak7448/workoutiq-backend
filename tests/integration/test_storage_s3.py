@@ -15,7 +15,7 @@ from sqlalchemy import select
 from app.clients.storage import S3Storage, s3_storage
 from app.core.config import get_settings
 from app.models.body import ProgressPhoto
-from app.services.file_checks import checked_image
+from app.services.file_checks import checked_image, read_upload
 from scripts.create_bucket import prepare_bucket
 from tests.conftest import Api
 from tests.helpers import signed_in
@@ -61,7 +61,7 @@ async def test_presigned_put_check_and_owner_link(minio: S3Storage) -> None:
     wrong_type = await put(url, data, {"Content-Type": "text/html"})
     wrong_size = await put(url, data + b"more", {"Content-Type": "image/jpeg"})
     uploaded = await put(url, data, {"Content-Type": "image/jpeg"})
-    clean = await checked_image(minio, key, 10 * 1024 * 1024, 2048, 400, 85)
+    clean = await checked_image(await read_upload(minio, key, 10 * 1024 * 1024), 2048, 400, 85)
     await minio.write("users/s3-test/photo.webp", clean.data, "image/webp")
     link = await minio.presign_get("users/s3-test/photo.webp", "image/webp", 300)
     async with httpx.AsyncClient() as client:

@@ -1,7 +1,7 @@
 """The shared upload pipeline (ARCHITECTURE §11a; user rules 2026-12-10). Every uploaded file goes through it
-in the worker, after the presigned PUT and `complete`, before anything of it is visible:
+before anything of it is stored (an image sent to the API) or visible (a staged file, in the worker):
 
-1. size from a HEAD request, before downloading;
+1. size: while the image is received, or from a HEAD request before a staged file is downloaded;
 2. the real MIME type sniffed from the bytes (puremagic), on an allow-list. Only the bytes decide: there is
    no file name anywhere, and the declared Content-Type only signs the presigned PUT;
 3. no hidden content: nothing after the image's real end (an appended zip, script or executable), and no
@@ -18,10 +18,12 @@ and 3 (DECISIONS D-14, 2026-12-11).
 import asyncio
 import hashlib
 import io
+import math
 import re
-import threading
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import puremagic
@@ -52,6 +54,12 @@ def sniff_type(data: bytes) -> str | None:
 # A decompression-bomb limit: 40 MP covers phone cameras. Checked before any pixel is decoded (Pillow itself
 # only warns up to twice its limit).
 MAX_PIXELS = 40_000_000
+# A PNG or WebP is decoded whole, a JPEG already scaled down (measured: a 40 MP WebP takes 600 MB). The phone
+# sends WebP with a shorter side of 1536 px, so only a panorama over 3.3 times as long is refused.
+WHOLE_MAX_PIXELS = 12_000_000
+# A progressive JPEG has about 10 scans. Each one goes over the whole image again, so thousands of tiny
+# ones would keep the server busy for minutes.
+MAX_JPEG_SCANS = 30
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 # Some encoders pad the end of a file with a few zero or 0xFF bytes.
 MAX_PADDING_BYTES = 16
@@ -85,10 +93,14 @@ EXIF_USER_COMMENT = 0x9286
 PNG_NOT_SEARCHED = frozenset({b"IHDR", b"PLTE", b"IDAT", b"IEND", b"iCCP", b"zTXt", b"iTXt", b"eXIf"})
 WEBP_NOT_SEARCHED = frozenset({b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"EXIF"})
 PARSE_ERRORS = (OSError, SyntaxError, ValueError)
-# Each check of a 40 MP photo holds a few hundred MB: at most two at a time per worker, whatever arq runs
-# (measured: ten at once peaked at 5 GB). A thread semaphore, as the checks run in threads.
-CHECKS_AT_ONCE = threading.BoundedSemaphore(2)
+# One check at a time per process: the smallest server has 500 MB. In a thread of its own, so waiting checks
+# don't take the threads other requests use.
+CHECK_THREAD = ThreadPoolExecutor(max_workers=1, thread_name_prefix="file-check")
 WHITE = (255, 255, 255)
+JPEG_SOS, JPEG_EOI = 0xDA, 0xD9  # start of a scan, end of the image
+# Start-of-frame markers (C4, C8 and CC are other segments); baseline and extended sequential first.
+JPEG_FRAMES = frozenset({*range(0xC0, 0xD0)} - {0xC4, 0xC8, 0xCC})
+JPEG_BASELINE = frozenset({0xC0, 0xC1})
 
 
 class FileRefused(Exception):
@@ -134,9 +146,9 @@ def png_end(data: bytes) -> int:
     raise unreadable()
 
 
-def jpeg_end(data: bytes) -> int:
-    """The offset just past the EOI marker that ends the image, found by walking its segments (a payload
-    appended after it may hold FFD9 bytes too, so searching for the last one isn't enough)."""
+def jpeg_markers(data: bytes) -> Iterator[tuple[int, int, int]]:
+    """(marker, its offset, the offset just past it) of each segment up to EOI, which ends the image; a file
+    without it is unreadable."""
     at = 2
     while at + 1 < len(data):
         if data[at] != 0xFF:
@@ -145,15 +157,23 @@ def jpeg_end(data: bytes) -> int:
         if marker == 0xFF:  # fill byte
             at += 1
             continue
-        if marker == 0xD9:
-            return at + 2
+        if marker == JPEG_EOI:
+            yield marker, at, at + 2
+            return
         if 0xD0 <= marker <= 0xD7 or marker == 0x01:  # markers without a length
             at += 2
             continue
-        at += 2 + int.from_bytes(data[at + 2 : at + 4], "big")
-        if marker == 0xDA:
+        start, at = at, at + 2 + int.from_bytes(data[at + 2 : at + 4], "big")
+        if marker == JPEG_SOS:
             at = scan_data_end(data, at)
+        yield marker, start, at
     raise unreadable()  # no EOI: truncated
+
+
+def jpeg_end(data: bytes) -> int:
+    """Found by walking the segments: a payload appended after the image may hold FFD9 bytes too, so searching
+    for the last one isn't enough."""
+    return next(end for marker, _, end in jpeg_markers(data) if marker == JPEG_EOI)
 
 
 def scan_data_end(data: bytes, at: int) -> int:
@@ -270,6 +290,25 @@ def open_image(data: bytes, image_format: str) -> Any:
         raise unreadable() from None
 
 
+def most_pixels(data: bytes, image_format: str) -> int:
+    """Only a baseline JPEG with one scan of all its channels is decoded already scaled down; for any other,
+    libjpeg first holds the whole image (also a progressive one with a single scan)."""
+    if image_format != "JPEG":
+        return WHOLE_MAX_PIXELS
+    frames, scans = [], []
+    for marker, at, _ in jpeg_markers(data):
+        # The channel counts: SOF's after precision, height and width; SOS's first.
+        if marker in JPEG_FRAMES:
+            frames.append((marker, data[at + 9 : at + 10]))
+        elif marker == JPEG_SOS:
+            scans.append(data[at + 4 : at + 5])
+    if len(scans) > MAX_JPEG_SCANS:
+        raise unreadable()
+    if len(frames) == len(scans) == 1 and frames[0][0] in JPEG_BASELINE and frames[0][1] == scans[0]:
+        return MAX_PIXELS
+    return WHOLE_MAX_PIXELS
+
+
 def decode(data: bytes, max_side: int, min_side: int) -> Any:
     """Steps 2 to 4, and the shorter side at least `min_side`. Raises FileRefused. A JPEG is decoded at the
     smallest scale still at least `max_side` (libjpeg's draft mode), which saves most of the memory of a big
@@ -286,12 +325,17 @@ def decode(data: bytes, max_side: int, min_side: int) -> Any:
     image = open_image(data, image_format)
     if getattr(image, "n_frames", 1) > 1:
         raise FileRefused(ErrorCode.FILE_TYPE_NOT_ALLOWED)  # animated
-    if image.width * image.height > MAX_PIXELS:
+    if image.width * image.height > most_pixels(data, image_format):
         raise FileRefused(ErrorCode.FILE_TOO_LARGE)
     if min(image.width, image.height) < min_side:
         raise FileRefused(ErrorCode.IMAGE_TOO_SMALL)
     if image_format == "JPEG":
-        image.draft("RGB", (max_side, max_side))
+        # The smallest scale whose longer side is still at least `max_side`.
+        scale = max_side / max(image.width, image.height)
+        image.draft("RGB", (math.ceil(image.width * scale), math.ceil(image.height * scale)))
+        # Not scaled down enough to fit: a JPEG may be scaled by 1/8 at most.
+        if image.width * image.height > WHOLE_MAX_PIXELS:
+            raise FileRefused(ErrorCode.FILE_TOO_LARGE)
     try:
         image.load()  # a truncated or corrupt file fails here
         # After load(): a PNG's text chunks after the pixel data are read only then.
@@ -326,9 +370,9 @@ def flat_rgb(image: Image.Image) -> Image.Image:
 def clean_image(
     data: bytes, max_side: int, thumb_side: int | None, quality: int, min_side: int = 0
 ) -> CleanImage:
-    """Steps 2 to 5; CPU work, so run in a thread. Shrunk in place before anything else, so only the small
+    """Steps 2 to 5; CPU work, so run in CHECK_THREAD. Shrunk in place before anything else, so only the small
     image is turned and converted."""
-    with CHECKS_AT_ONCE, decode(data, max_side, min_side) as decoded:
+    with decode(data, max_side, min_side) as decoded:
         decoded.thumbnail((max_side, max_side))  # only ever shrinks, keeps the aspect ratio
         # Turned upright by its orientation tag before the tags are dropped.
         ImageOps.exif_transpose(decoded, in_place=True)
@@ -358,18 +402,15 @@ def log_refusal(refused: FileRefused, original: bytes) -> None:
 
 
 async def checked_image(
-    storage: Storage,
-    key: str,
-    max_bytes: int,
-    max_side: int,
-    thumb_side: int | None,
-    quality: int,
-    min_side: int = 0,
+    original: bytes, max_side: int, thumb_side: int | None, quality: int, min_side: int = 0
 ) -> CleanImage:
-    """The whole pipeline for an uploaded image at `key`. Raises FileRefused."""
-    original = await read_upload(storage, key, max_bytes)
+    """The pipeline for an image's bytes, after step 1. Raises FileRefused."""
+    check = partial(clean_image, original, max_side, thumb_side, quality, min_side)
     try:
-        return await asyncio.to_thread(clean_image, original, max_side, thumb_side, quality, min_side)
+        return await asyncio.get_running_loop().run_in_executor(CHECK_THREAD, check)
     except FileRefused as refused:
         log_refusal(refused, original)
         raise
+    except Exception as exc:  # a strange file the libraries stumble over, e.g. in its EXIF
+        log.warning("file_check_failed", error_type=type(exc).__name__)
+        raise unreadable() from None

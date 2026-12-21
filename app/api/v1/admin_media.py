@@ -1,15 +1,24 @@
-"""The admin's exercise media (API.md §19 `media.*`): uploads go presigned PUT → complete → poll, as for
-photos; the worker keeps only the re-encoded file as the slot's next version."""
+"""The admin's exercise media (API.md §19 `media.*`): an image is sent in one request; a video goes
+presigned PUT → complete → poll. Only the re-encoded file is kept, as the slot's next version."""
 
 import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Path
 
-from app.api.deps import AdminMediaServiceDep, CurrentUser, Page, PathKey, UploadsServiceDep, admin_access
+from app.api.deps import (
+    IMAGE_BODY,
+    AdminMediaServiceDep,
+    CurrentUser,
+    FileBody,
+    Page,
+    PathKey,
+    UploadsServiceDep,
+    admin_access,
+)
 from app.core.pagination import CataloguePage
-from app.schemas.admin_assets import MediaKind, MediaRow, MediaUploadRequest
-from app.schemas.uploads import Upload
+from app.schemas.admin_assets import MediaKind, MediaRow, VideoUploadRequest
+from app.schemas.uploads import ADMIN_IMAGE_MAX_MB, MB, Upload
 from app.services.admin.media import MEDIA_PURPOSES
 
 router = APIRouter(prefix="/api/v1/admin/media", tags=["admin"])
@@ -28,17 +37,27 @@ async def get_media(exercise_id: PathKey, media: AdminMediaServiceDep) -> MediaR
     return await media.row(exercise_id)
 
 
-@router.post("/{exercise_id}/{kind}/uploads", status_code=201, dependencies=admin_access("media", "create"))
-async def start_upload(
-    exercise_id: PathKey,
-    kind: Kind,
-    body: MediaUploadRequest,
-    media: AdminMediaServiceDep,
-    caller: CurrentUser,
+@router.put(
+    "/{exercise_id}/image",
+    max_body_size=ADMIN_IMAGE_MAX_MB * MB,
+    openapi_extra=IMAGE_BODY,
+    dependencies=admin_access("media", "create"),
+)
+async def put_image(
+    exercise_id: PathKey, body: FileBody, media: AdminMediaServiceDep, caller: CurrentUser
+) -> MediaRow:
+    """The image file is the body. Checked before the answer: 422 with why it is refused, and the slot shows
+    `failed` unless it already had a file."""
+    return await media.put_image(caller, exercise_id, body)
+
+
+@router.post("/{exercise_id}/video/uploads", status_code=201, dependencies=admin_access("media", "create"))
+async def start_video_upload(
+    exercise_id: PathKey, body: VideoUploadRequest, media: AdminMediaServiceDep, caller: CurrentUser
 ) -> Upload:
     """PUT the file to `upload_url` with `upload_headers`, then `POST /v1/admin/media/uploads/{id}/complete`.
-    422 `content_type` when the type doesn't suit the slot, `size` over the `uploads` setting."""
-    return await media.start_upload(caller, exercise_id, kind, body)
+    422 `size` over the `uploads` setting."""
+    return await media.start_video(caller, exercise_id, body)
 
 
 @router.post("/uploads/{upload_id}/complete", status_code=202, dependencies=admin_access("media", "create"))

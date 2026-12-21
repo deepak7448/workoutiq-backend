@@ -295,10 +295,11 @@ async def audit_rows(api: Api) -> int:
         return (await db.execute(select(func.count()).select_from(AuditLog))).scalar_one()
 
 
-# Written by part 3 (media uploads), checked by its own tests (tests/admin/test_media.py); a kept upload's
+# Written by part 3 (media uploads), checked by its own tests (tests/admin/test_media.py); a kept video's
 # audit row is written by the worker, not the route.
 ASSET_ROUTES = {
-    ("POST", "/api/v1/admin/media/{exercise_id}/{kind}/uploads"),
+    ("PUT", "/api/v1/admin/media/{exercise_id}/image"),
+    ("POST", "/api/v1/admin/media/{exercise_id}/video/uploads"),
     ("POST", "/api/v1/admin/media/uploads/{upload_id}/complete"),
     ("DELETE", "/api/v1/admin/media/{exercise_id}/{kind}"),
 }

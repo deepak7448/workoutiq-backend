@@ -36,12 +36,20 @@ from app.api.v1 import (
     workouts,
 )
 from app.schemas.errors import ErrorResponse
+from app.schemas.uploads import ADMIN_IMAGE_MAX_MB, MAX_PHOTO_BYTES, MB
 
 # Each router carries its full "/api/v1/..." prefix, so scope["route"].path is the whole route template for
 # the access log (FastAPI 0.166 keeps an include prefix out of the route's own path).
 # ARCHITECTURE §17: 1 MB JSON bodies, else 413 `payload_too_large` (see middleware/body_limit.py). The sync
 # workout routes allow 5 MB (workouts.SYNC_MAX_BODY_BYTES).
 MAX_JSON_BODY_BYTES = 1_000_000
+# The only routes that take more, as "METHOD path" patterns; each also has its `max_body_size`.
+ROUTE_BODY_LIMITS = {
+    rf"\w+ {workouts.SYNC_PREFIX}(/.*)?": workouts.SYNC_MAX_BODY_BYTES,
+    r"PUT /api/v1/progress-photos/[^/]+": MAX_PHOTO_BYTES,
+    r"PUT /api/v1/me/avatar": MAX_PHOTO_BYTES,
+    r"PUT /api/v1/admin/media/[^/]+/image": ADMIN_IMAGE_MAX_MB * MB,
+}
 
 api_router = APIRouter(responses={"default": {"model": ErrorResponse}}, max_body_size=MAX_JSON_BODY_BYTES)
 api_router.include_router(auth.router)

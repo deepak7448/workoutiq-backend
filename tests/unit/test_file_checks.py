@@ -5,11 +5,13 @@ import io
 import random
 import struct
 import zlib
+from collections.abc import Callable
 
 import pytest
 from PIL import Image, ImageCms, PngImagePlugin
 
 from app.core.messages import ErrorCode
+from app.services import file_checks
 from app.services.file_checks import FileRefused, clean_image
 from tests.fakes import EICAR
 
@@ -239,6 +241,12 @@ def test_a_decompression_bomb_is_refused() -> None:
     assert refused(bomb) == ErrorCode.FILE_TOO_LARGE
 
 
+@pytest.mark.parametrize("kind", ["PNG", "WEBP"])
+def test_a_big_png_or_webp_is_refused_as_it_is_decoded_whole(kind: str) -> None:
+    """A 40 MP WebP of 68 KB takes 600 MB to decode, more than the smallest server has."""
+    assert refused(encode(Image.new("RGB", (4001, 3000)), kind)) == ErrorCode.FILE_TOO_LARGE
+
+
 @pytest.mark.parametrize("kind", ["JPEG", "PNG", "WEBP"])
 def test_a_truncated_image_is_refused(kind: str) -> None:
     whole = encode(noise((200, 150), 10), kind)
@@ -304,3 +312,56 @@ def test_a_big_jpeg_is_decoded_small() -> None:
     clean = clean_image(big, 1024, 200, 85)
 
     assert (clean.width, clean.height) == (1024, 768)
+
+
+@pytest.mark.parametrize("mode", ["RGB", "CMYK"])
+def test_a_big_progressive_jpeg_is_refused_as_libjpeg_holds_it_whole(mode: str) -> None:
+    def progressive(size: tuple[int, int]) -> bytes:
+        return encode(Image.new(mode, size), progressive=True)
+
+    assert refused(progressive((4001, 3000))) == ErrorCode.FILE_TOO_LARGE
+    assert clean_image(progressive((4000, 3000)), 1024, None, 85).width == 1024
+
+
+def test_a_long_narrow_jpeg_is_decoded_small_too() -> None:
+    clean = clean_image(encode(Image.new("RGB", (30_000, 500))), 2048, None, 85)
+
+    assert (clean.width, clean.height) == (2048, 34)
+
+
+def test_a_jpeg_with_very_many_scans_is_refused_without_decoding_it() -> None:
+    jpeg = encode(Image.new("RGB", (800, 600)), progressive=True)
+    last_scan = jpeg[jpeg.rindex(b"\xff\xda") : -2]
+
+    def with_scans(more: int) -> bytes:
+        return jpeg[:-2] + last_scan * more + jpeg[-2:]
+
+    assert refused(with_scans(5000)) == ErrorCode.FILE_UNREADABLE
+
+
+async def test_whatever_the_libraries_stumble_over_is_unreadable(monkeypatch: pytest.MonkeyPatch) -> None:
+    def stumbles(*args: object, **kwargs: object) -> None:
+        raise TypeError("odd EXIF")
+
+    monkeypatch.setattr("PIL.ImageOps.exif_transpose", stumbles)
+
+    with pytest.raises(FileRefused) as caught:
+        await file_checks.checked_image(encode(noise((64, 64), 3)), 2048, None, 85)
+    assert caught.value.reason == ErrorCode.FILE_UNREADABLE
+
+
+def frame_marked_progressive(jpeg: bytes) -> bytes:
+    at = jpeg.index(b"\xff\xc0")
+    return jpeg[:at] + b"\xff\xc2" + jpeg[at + 2 :]
+
+
+def scan_of_one_channel(jpeg: bytes) -> bytes:
+    at = jpeg.index(b"\xff\xda") + 4
+    return jpeg[:at] + b"\x01" + jpeg[at + 1 :]
+
+
+@pytest.mark.parametrize("crafted", [frame_marked_progressive, scan_of_one_channel])
+def test_a_jpeg_with_one_scan_that_libjpeg_holds_whole_gets_the_lower_limit(
+    crafted: Callable[[bytes], bytes],
+) -> None:
+    assert refused(crafted(encode(Image.new("RGB", (4001, 3000))))) == ErrorCode.FILE_TOO_LARGE

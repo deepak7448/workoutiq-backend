@@ -1,5 +1,5 @@
-"""The admin's exercise media (API.md §19 `media.*`; DECISIONS D-14, 2026-12-11): presigned PUT → complete →
-the worker's check, the same pipeline as photos; only the re-encoded file is kept, as the slot's next
+"""The admin's exercise media (API.md §19 `media.*`; DECISIONS D-14, 2026-12-11): an image in one request, a
+video presigned PUT → complete → the worker's check; only the re-encoded file is kept, as the slot's next
 version."""
 
 import asyncio
@@ -14,14 +14,16 @@ import pytest
 from PIL import Image
 from sqlalchemy import delete, select, text, update
 
+from app.clients.video_encoder import CleanVideo
 from app.models.auth import User, UserRole
 from app.models.catalogue import MediaFile, MediaUpload
+from app.models.configuration import ConfigKey
 from app.services.admin import media as media_service
-from app.services.file_checks import checked_image
 from app.services.uploads import VIDEO_QUEUE, job_id
 from app.worker.jobs import uploads as upload_jobs
 from tests.admin.helpers import audit_actions, staff
 from tests.conftest import Api
+from tests.helpers import error_code, save_config
 from tests.integration.test_uploads import run_check
 
 pytestmark = pytest.mark.integration
@@ -48,26 +50,44 @@ def mp4(folder: Path) -> bytes:
     return out.read_bytes()
 
 
+async def put_image(api: Api, headers: dict[str, str], data: bytes, exercise: str = EXERCISE) -> Any:
+    return await api.client.put(f"{MEDIA}/{exercise}/image", headers=headers, content=data)
+
+
 async def start(
-    api: Api, headers: dict[str, str], kind: str, data: bytes, content_type: str, exercise: str = EXERCISE
+    api: Api, headers: dict[str, str], data: bytes, content_type: str = "video/mp4", exercise: str = EXERCISE
 ) -> Any:
     body = {"content_type": content_type, "size": len(data)}
-    return await api.client.post(f"{MEDIA}/{exercise}/{kind}/uploads", headers=headers, json=body)
+    return await api.client.post(f"{MEDIA}/{exercise}/video/uploads", headers=headers, json=body)
 
 
-async def upload(
-    api: Api, headers: dict[str, str], kind: str, data: bytes, content_type: str = "image/png"
-) -> dict[str, Any]:
-    """The admin's three steps (start, PUT, complete), then the worker's check. Returns the final Upload."""
-    started = await start(api, headers, kind, data, content_type)
+async def started_upload(api: Api, headers: dict[str, str], data: bytes) -> str:
+    """A video upload started, PUT and completed (pending): its id."""
+    started = await start(api, headers, data)
     assert started.status_code == 201, started.text
-    upload_id = started.json()["id"]
-    await api.storage.write(f"staging/{upload_id}", data, content_type)
+    upload_id = str(started.json()["id"])
+    await api.storage.write(f"staging/{upload_id}", data, "video/mp4")
     completed = await api.client.post(f"{MEDIA}/uploads/{upload_id}/complete", headers=headers)
     assert (completed.status_code, completed.json()["status"]) == (202, "pending")
+    return upload_id
+
+
+async def upload(api: Api, headers: dict[str, str], data: bytes) -> dict[str, Any]:
+    """The video's three steps, then the worker's check. Returns the final Upload."""
+    upload_id = await started_upload(api, headers, data)
     await run_check(api, upload_id)
     result: dict[str, Any] = (await api.client.get(f"{MEDIA}/uploads/{upload_id}", headers=headers)).json()
     return result
+
+
+@pytest.fixture
+def any_video_passes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For tests about what happens around the check (the check itself: tests/unit/test_video.py)."""
+
+    async def passed(*_: Any) -> CleanVideo:
+        return CleanVideo(b"clean", 320, 240, 1.0)
+
+    monkeypatch.setattr(media_service, "checked_video", passed)
 
 
 async def slot(api: Api, headers: dict[str, str], kind: str = "image") -> dict[str, Any]:
@@ -87,14 +107,11 @@ async def test_each_upload_is_kept_re_encoded_as_the_slots_next_version(edited_c
     before = await catalog_version(api)
     assert (await api.client.get(f"/api/v1/exercises/{EXERCISE}")).json()["media_status"] == "pending"
 
-    first = await upload(api, editor, "image", png())
-    second = await upload(api, editor, "image", png((900, 700)))
+    first = await put_image(api, editor, png())
+    second = await put_image(api, editor, png((900, 700)))
 
-    assert (first["status"], first["result"]) == (
-        "ready",
-        {"exercise_id": EXERCISE, "kind": "image", "version": 1},
-    )
-    assert second["result"]["version"] == 2
+    assert (first.status_code, second.status_code) == (200, 200), first.text
+    assert second.json()["media"]["image"] == await slot(api, editor)
     image = await slot(api, editor)
     assert image["status"] == "ready"
     assert image["current"]["version"] == 2
@@ -116,17 +133,17 @@ async def test_a_refused_file_marks_an_empty_slot_failed_but_never_a_ready_one(e
     api = edited_catalog
     admin = await staff(api)
 
-    small = await upload(api, admin, "image", png((800, 500)))  # shorter side under 600 px
-    text = await upload(api, admin, "image", b"<svg onload=alert(1)>" * 40)
+    small = await put_image(api, admin, png((800, 500)))  # shorter side under 600 px
+    text = await put_image(api, admin, b"<svg onload=alert(1)>" * 40)
 
-    assert (small["status"], small["reason"]) == ("rejected", "image_too_small")
-    assert text["reason"] == "file_type_not_allowed"
+    assert (small.status_code, error_code(small)) == (422, "image_too_small")
+    assert error_code(text) == "file_type_not_allowed"
     assert (await slot(api, admin))["status"] == "failed"
     assert (await api.client.get(f"/api/v1/exercises/{EXERCISE}")).json()["media_status"] == "failed"
     assert not any(key.startswith(("exercises/", "staging/")) for key in api.storage.objects)
 
-    await upload(api, admin, "image", png())
-    await upload(api, admin, "image", png((800, 500)))
+    await put_image(api, admin, png())
+    await put_image(api, admin, png((800, 500)))
 
     assert (await slot(api, admin))["status"] == "ready"
     assert [row[0] for row in await audit_actions(api)] == ["media.upload"]  # refusals change no content
@@ -137,7 +154,7 @@ async def test_a_video_is_kept_as_mp4_without_metadata(edited_catalog: Api, tmp_
     api = edited_catalog
     admin = await staff(api)
 
-    result = await upload(api, admin, "video", mp4(tmp_path), "video/mp4")
+    result = await upload(api, admin, mp4(tmp_path))
 
     assert result["status"] == "ready", result
     video = await slot(api, admin, "video")
@@ -152,39 +169,97 @@ async def test_a_video_is_kept_as_mp4_without_metadata(edited_catalog: Api, tmp_
         assert 0.9 <= float(file.duration_s or 0) <= 1.1
 
 
-async def test_the_start_checks_the_slot_type_and_the_size_in_force(edited_catalog: Api) -> None:
+async def test_an_image_over_the_limit_or_for_no_exercise_is_refused(edited_catalog: Api) -> None:
     api = edited_catalog
     admin = await staff(api)
 
-    wrong_type = await start(api, admin, "image", b"x", "video/mp4")
+    over_the_ceiling = await put_image(api, admin, b"x" * (5 * 2**20 + 1))
+    limits = {"photo_max_mb": 5, "max_photos_total": 1000, "image_max_mb": 1, "image_min_px": 600}
+    await save_config(api, ConfigKey.UPLOADS, limits | {"video_max_mb": 100, "video_max_s": 60})
+    over_the_setting = await put_image(api, admin, b"x" * (2**20 + 1))
+    unknown = await put_image(api, admin, png(), exercise="no_such_exercise")
+
+    assert (over_the_ceiling.status_code, error_code(over_the_ceiling)) == (413, "payload_too_large")
+    assert (over_the_setting.status_code, error_code(over_the_setting)) == (422, "file_too_large")
+    assert unknown.status_code == 404
+    assert api.storage.objects == {}
+
+
+async def test_only_staff_who_may_upload_can_send_an_image(edited_catalog: Api) -> None:
+    api = edited_catalog
+    support = await staff(api, "support")  # may only view media
+
+    assert (await put_image(api, support, png())).status_code == 403
+    assert (await put_image(api, {}, png())).status_code == 401
+    assert api.storage.objects == {}
+
+
+async def test_an_image_isnt_kept_when_storage_is_down(
+    edited_catalog: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = edited_catalog
+    admin = await staff(api)
+
+    async def down(*_: Any) -> None:
+        raise RuntimeError("storage is down")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(api.storage, "write", down)
+        failed = await put_image(api, admin, png())
+    again = await put_image(api, admin, png())
+
+    assert (failed.status_code, error_code(failed)) == (503, "upload_failed")
+    assert again.json()["media"]["image"]["current"]["version"] == 1
+
+
+async def test_an_image_whose_row_isnt_saved_leaves_no_file(
+    edited_catalog: Api, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = edited_catalog
+    admin = await staff(api)
+
+    async def broken(*_: Any, **__: Any) -> None:
+        raise RuntimeError("no row")
+
+    monkeypatch.setattr("app.repositories.media.add_file", broken)
+
+    assert (await put_image(api, admin, png())).status_code == 503
+    assert api.storage.objects == {}
+
+
+async def test_the_video_start_checks_the_type_and_the_size_in_force(edited_catalog: Api) -> None:
+    api = edited_catalog
+    admin = await staff(api)
+
+    wrong_type = await start(api, admin, b"x", "image/png")
     too_big = await api.client.post(
-        f"{MEDIA}/{EXERCISE}/image/uploads",
+        f"{MEDIA}/{EXERCISE}/video/uploads",
         headers=admin,
-        json={"content_type": "image/png", "size": 5 * 2**20 + 1},
+        json={"content_type": "video/mp4", "size": 100 * 2**20 + 1},
     )
-    unknown = await start(api, admin, "image", b"x", "image/png", exercise="no_such_exercise")
-    svg = await start(api, admin, "image", b"x", "image/svg+xml")
+    unknown = await start(api, admin, b"x", exercise="no_such_exercise")
 
     assert wrong_type.json()["error"]["fields"]["content_type"]["key"] == "errors.field_invalid"
     assert too_big.json()["error"]["fields"]["size"] == {
         "key": "errors.too_large",
-        "params": {"max": 5 * 2**20},
+        "params": {"max": 100 * 2**20},
     }
     assert unknown.status_code == 404
-    assert svg.status_code == 422
 
 
 async def test_remove_empties_the_slot_and_keeps_its_history(edited_catalog: Api) -> None:
     api = edited_catalog
     admin = await staff(api)
-    await upload(api, admin, "image", png())
+    await put_image(api, admin, png())
 
     removed = await api.client.delete(f"{MEDIA}/{EXERCISE}/image", headers=admin)
 
     image = removed.json()["media"]["image"]
     assert (image["status"], image["current"]) == ("pending", None)
     assert [f["version"] for f in image["history"]] == [1]
-    assert (await upload(api, admin, "image", png()))["result"]["version"] == 2  # numbers never reused
+    assert (await put_image(api, admin, png())).json()["media"]["image"]["current"][
+        "version"
+    ] == 2  # numbers never reused
     assert [row[0] for row in await audit_actions(api)] == ["media.upload", "media.delete", "media.upload"]
 
 
@@ -203,20 +278,12 @@ async def test_the_list_pages_every_live_exercise(edited_catalog: Api) -> None:
 async def test_an_upload_is_its_uploaders_and_its_screens_only(edited_catalog: Api) -> None:
     api = edited_catalog
     first = await staff(api, "content_editor", "first@example.com")
-    started = (await start(api, first, "image", png(), "image/png")).json()
+    started = (await start(api, first, b"x")).json()
     other = await staff(api, "admin", "other@example.com")
 
     assert (await api.client.get(f"{MEDIA}/uploads/{started['id']}", headers=other)).status_code == 404
     # A photo's poll route serves only photos, even to the uploader.
     assert (await api.client.get(f"/api/v1/uploads/{started['id']}", headers=first)).status_code == 404
-
-
-async def started_upload(api: Api, headers: dict[str, str], data: bytes) -> str:
-    """An image upload started, PUT and completed (pending): its id."""
-    started = (await start(api, headers, "image", data, "image/png")).json()
-    await api.storage.write(f"staging/{started['id']}", data, "image/png")
-    await api.client.post(f"{MEDIA}/uploads/{started['id']}/complete", headers=headers)
-    return str(started["id"])
 
 
 @pytest.mark.parametrize(
@@ -228,11 +295,12 @@ async def started_upload(api: Api, headers: dict[str, str], data: bytes) -> str:
     ],
     ids=["not_staff", "suspended", "no_permission"],
 )
+@pytest.mark.usefixtures("any_video_passes")
 async def test_a_file_from_someone_who_lost_access_is_dropped(edited_catalog: Api, lost_access: Any) -> None:
     """User decision 2026-12-11: checked under the row lock, just before the file would be kept."""
     api = edited_catalog
     editor = await staff(api, "content_editor")
-    upload_id = await started_upload(api, editor, png())
+    upload_id = await started_upload(api, editor, b"video")
     async with api.db() as db:
         await db.execute(lost_access)
         await db.commit()
@@ -242,7 +310,7 @@ async def test_a_file_from_someone_who_lost_access_is_dropped(edited_catalog: Ap
     async with api.db() as db:
         assert await db.scalar(select(MediaUpload.reason)) == "forbidden"
     admin = await staff(api, "admin", "boss@example.com")
-    assert (await slot(api, admin))["status"] == "pending"
+    assert (await slot(api, admin, "video"))["status"] == "pending"
     assert not any(key.startswith("exercises/") for key in api.storage.objects)
 
 
@@ -253,7 +321,7 @@ async def test_no_transaction_or_lock_is_held_while_the_file_is_checked(
     only to write the outcome."""
     api = edited_catalog
     editor = await staff(api, "content_editor")
-    upload_id = await started_upload(api, editor, png())
+    upload_id = await started_upload(api, editor, b"video")
     seen: list[int] = []
 
     async def checked_while_watching(*args: Any, **kwargs: Any) -> Any:
@@ -268,14 +336,14 @@ async def test_no_transaction_or_lock_is_held_while_the_file_is_checked(
             await other.execute(text("SELECT id FROM media_uploads FOR UPDATE NOWAIT"))
             await other.rollback()
         seen.append(idle)
-        return await checked_image(*args, **kwargs)
+        return CleanVideo(b"clean", 320, 240, 1.0)
 
-    monkeypatch.setattr(media_service, "checked_image", checked_while_watching)
+    monkeypatch.setattr(media_service, "checked_video", checked_while_watching)
 
     await run_check(api, upload_id)
 
     assert seen == [0]
-    assert (await slot(api, editor))["status"] == "ready"
+    assert (await slot(api, editor, "video"))["status"] == "ready"
 
 
 async def test_a_check_out_of_time_rejects_the_upload_and_marks_the_empty_slot_failed(
@@ -285,30 +353,31 @@ async def test_a_check_out_of_time_rejects_the_upload_and_marks_the_empty_slot_f
     ever."""
     api = edited_catalog
     editor = await staff(api, "content_editor")
-    upload_id = await started_upload(api, editor, png())
+    upload_id = await started_upload(api, editor, b"video")
 
     async def endless(*_: Any) -> list[str]:
         await asyncio.sleep(30)
         return []
 
-    monkeypatch.setitem(upload_jobs.CHECKS, "exercise_image", endless)
+    monkeypatch.setitem(upload_jobs.CHECKS, "exercise_video", endless)
 
     async with asyncio.timeout(5):  # not the sleep's 30 s
         await run_check(api, upload_id, time_limit_s=0.2)
 
     upload = (await api.client.get(f"{MEDIA}/uploads/{upload_id}", headers=editor)).json()
     assert (upload["status"], upload["reason"]) == ("rejected", "upload_failed")
-    assert (await slot(api, editor))["status"] == "failed"
+    assert (await slot(api, editor, "video"))["status"] == "failed"
 
 
+@pytest.mark.usefixtures("any_video_passes")
 async def test_a_worker_stopping_leaves_the_upload_pending_for_arqs_re_run(
     edited_catalog: Api, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A deploy: arq cancels the running job and runs it again after the restart."""
     api = edited_catalog
     editor = await staff(api, "content_editor")
-    upload_id = await started_upload(api, editor, png())
-    real = upload_jobs.CHECKS["exercise_image"]
+    upload_id = await started_upload(api, editor, b"video")
+    real = upload_jobs.CHECKS["exercise_video"]
     started = asyncio.Event()
 
     async def endless(*_: Any) -> list[str]:
@@ -316,7 +385,7 @@ async def test_a_worker_stopping_leaves_the_upload_pending_for_arqs_re_run(
         await asyncio.sleep(30)
         return []
 
-    monkeypatch.setitem(upload_jobs.CHECKS, "exercise_image", endless)
+    monkeypatch.setitem(upload_jobs.CHECKS, "exercise_video", endless)
     job = asyncio.create_task(run_check(api, upload_id))
     async with asyncio.timeout(5):
         await started.wait()
@@ -324,13 +393,13 @@ async def test_a_worker_stopping_leaves_the_upload_pending_for_arqs_re_run(
     with pytest.raises(asyncio.CancelledError):
         await job
     pending = (await api.client.get(f"{MEDIA}/uploads/{upload_id}", headers=editor)).json()
-    monkeypatch.setitem(upload_jobs.CHECKS, "exercise_image", real)
+    monkeypatch.setitem(upload_jobs.CHECKS, "exercise_video", real)
     await run_check(api, upload_id, job_try=2)  # arq's re-run
 
     done = (await api.client.get(f"{MEDIA}/uploads/{upload_id}", headers=editor)).json()
     assert pending["status"] == "pending"
     assert done["status"] == "ready"
-    assert (await slot(api, editor))["status"] == "ready"
+    assert (await slot(api, editor, "video"))["status"] == "ready"
 
 
 async def test_videos_are_refused_where_jobs_run_in_the_api_without_an_encoder(edited_catalog: Api) -> None:
@@ -340,24 +409,21 @@ async def test_videos_are_refused_where_jobs_run_in_the_api_without_an_encoder(e
     inline = api.app.state.settings.model_copy(update={"jobs_mode": "inline"})
     api.app.state.settings = inline
 
-    refused = await start(api, editor, "video", b"x" * 100, "video/mp4")
-    image = await start(api, editor, "image", b"x" * 100, "image/png")
+    refused = await start(api, editor, b"x" * 100)
+    image = await put_image(api, editor, png())
     api.app.state.settings = inline.model_copy(update={"video_encoder_url": "http://encoder.internal:8080"})
-    with_encoder = await start(api, editor, "video", b"x" * 100, "video/mp4")
+    with_encoder = await start(api, editor, b"x" * 100)
 
     assert (refused.status_code, refused.json()["error"]["code"]) == (503, "video_uploads_off")
-    assert (image.status_code, with_encoder.status_code) == (201, 201)
+    assert (image.status_code, with_encoder.status_code) == (200, 201)
 
 
 async def test_videos_are_checked_on_their_own_queue(edited_catalog: Api) -> None:
     api = edited_catalog
     editor = await staff(api, "content_editor")
-    video = (await start(api, editor, "video", b"x" * 100, "video/mp4")).json()
-    image = (await start(api, editor, "image", b"x" * 100, "image/png")).json()
 
-    for upload in (video, image):
-        await api.client.post(f"{MEDIA}/uploads/{upload['id']}/complete", headers=editor)
+    upload_id = await started_upload(api, editor, b"x" * 100)
 
     redis = api.app.state.redis
-    assert await redis.zrange(VIDEO_QUEUE, 0, -1) == [job_id(uuid.UUID(video["id"])).encode()]
-    assert await redis.zrange("arq:queue", 0, -1) == [job_id(uuid.UUID(image["id"])).encode()]
+    assert await redis.zrange(VIDEO_QUEUE, 0, -1) == [job_id(uuid.UUID(upload_id)).encode()]
+    assert await redis.zcard("arq:queue") == 0

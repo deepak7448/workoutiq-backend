@@ -29,7 +29,7 @@ async def test_app_config_defaults_come_from_the_code(api: Api) -> None:
     assert "client_names" not in body
     # The phone needs these to check a photo and gate the progress ranges before calling.
     assert body["plans"] == CONFIG_DEFAULTS[ConfigKey.PLANS]
-    assert body["uploads"] == {"photo_max_mb": 10, "max_photos_total": 1000, "new_photos": 20}
+    assert body["uploads"] == {"photo_max_mb": 5, "max_photos_total": 1000, "new_photos": 20}
 
 
 async def test_saved_config_wins(api: Api) -> None:

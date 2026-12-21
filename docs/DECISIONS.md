@@ -276,13 +276,15 @@ Today's admin limits are "prototype choices" (admin_demo.json `upload_limits`): 
 **Recommendation:** keep image/video limits; GLB ≤25 MB after compression; progress photos ≤10 MB in, stored
 re-encoded ≤2048 px. Antivirus scanning not needed because every file is re-encoded or parsed (say if you want it).
 
+**Changed (user, 2026-12-20):** images are sent to the API in one request and checked there, not staged in
+storage first; photos ≤5 MB in (was 10). Videos stay staged.
 **Decided (user, 2026-12-10, phase 5), photos:** ≤10 MB in; Pillow re-encodes in the worker to WebP ≤2048 px with
 a 400 px thumbnail (avatar 512 px), all three the `image_sizes` setting and 10 MB the `uploads.photo_max_mb`
 setting (the admin may lower them; 2048 px and 10 MB are the ceilings); every EXIF/GPS/XMP/ICC tag dropped; presigned PUT → `complete` → presigned
 GET (5 minutes) for the owner only, anyone else gets 404. **One shared upload pipeline** for every upload
 (ARCHITECTURE §11a): the real MIME type sniffed from the bytes (`python-magic`, never a name or extension: the
 API takes no file name), no hidden content (nothing after the image's end, no script/executable/test-virus markers
-in metadata or text chunks), a decompression-bomb limit (40 MP), one frame, `verify()` + `load()`, then the
+in metadata or text chunks), a decompression-bomb limit (40 MP; PNG and WebP 12 MP since 2026-12-20), one frame, `verify()` + `load()`, then the
 re-encode. **Malware: Python content checks plus re-encode; no ClamAV (user, 2026-12-10).** Revisit for video and
 GLB uploads (phase 9), which can't be re-encoded the same way.
 

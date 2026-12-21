@@ -410,7 +410,10 @@ async def active_admins_for_update(session: AsyncSession) -> list[uuid.UUID]:
 
 async def staging_keys(session: AsyncSession, user_id: uuid.UUID) -> list[str]:
     """Staging files sit under `staging/`, not the person's folder, so the purge deletes them by name."""
-    return list(await session.scalars(select(MediaUpload.staging_key).where(MediaUpload.user_id == user_id)))
+    query = select(MediaUpload.staging_key).where(
+        MediaUpload.user_id == user_id, MediaUpload.staging_key != ""
+    )
+    return list(await session.scalars(query))
 
 
 async def erase_account(session: AsyncSession, user_id: uuid.UUID) -> None:
@@ -486,7 +489,7 @@ async def old_uploads(session: AsyncSession, hours: int, limit: int) -> list[tup
         .where(older_than(MediaUpload.expires_at, "hours", hours))
         .limit(limit)
     )
-    return [(row.id, row.staging_key) for row in await session.execute(query)]
+    return [(row.id, row.staging_key or None) for row in await session.execute(query)]
 
 
 async def delete_uploads(session: AsyncSession, ids: list[uuid.UUID]) -> None:

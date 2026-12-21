@@ -1,13 +1,14 @@
 """Shared dependencies: db session, services, the signed-in caller, permissions and rate limits."""
 
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Annotated, Any
+from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Callable
+from typing import Annotated, Any, get_args
 
 from arq.connections import ArqRedis
 from fastapi import Depends, Header, Path, Request
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.requests import ClientDisconnect
 
 from app.api.idempotency import IDEMPOTENCY_KEY_PATTERN
 from app.clients.email import EmailClient
@@ -21,6 +22,7 @@ from app.core.permissions import can
 from app.core.security import same_secret
 from app.schemas.catalogue import KEY_MAX_LENGTH, KEY_PATTERN
 from app.schemas.routines import CLIENT_ID_PATTERN
+from app.schemas.uploads import ImageType
 from app.services import rate_limit as limits
 from app.services.account_deletion import AccountDeletionService
 from app.services.activity import ActivityService
@@ -244,11 +246,36 @@ NotificationsServiceDep = Annotated[NotificationsService, Depends(get_notificati
 SubscriptionsServiceDep = Annotated[SubscriptionsService, Depends(get_subscriptions_service)]
 
 
-def get_admin_media_service(uploads: UploadsServiceDep, settings: AppSettings) -> AdminMediaService:
-    return AdminMediaService(uploads, videos_on=settings.video_uploads_on)
+def get_admin_media_service(
+    uploads: UploadsServiceDep, settings: AppSettings, request: Request
+) -> AdminMediaService:
+    return AdminMediaService(uploads, request.app.state.rbac, videos_on=settings.video_uploads_on)
 
 
 AdminMediaServiceDep = Annotated[AdminMediaService, Depends(get_admin_media_service)]
+
+
+async def received(request: Request) -> AsyncIterator[bytes]:
+    try:
+        async for chunk in request.stream():
+            yield chunk
+    except ClientDisconnect:  # nobody reads the answer; without this it is logged as a crash
+        raise AppError(ErrorCode.UPLOAD_FAILED) from None
+
+
+def file_body(request: Request) -> AsyncIterable[bytes]:
+    """The raw request body, read by the service while it counts the bytes."""
+    return received(request)
+
+
+FileBody = Annotated[AsyncIterable[bytes], Depends(file_body)]
+# How the API description shows it. The declared type is ignored: only the bytes decide.
+IMAGE_BODY: dict[str, Any] = {
+    "requestBody": {
+        "required": True,
+        "content": {name: {"schema": {"type": "string", "format": "binary"}} for name in get_args(ImageType)},
+    }
+}
 
 
 def request_language(accept_language: Annotated[str | None, Header()] = None) -> Language:

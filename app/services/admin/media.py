@@ -1,7 +1,8 @@
-"""The admin's exercise media (API.md §19 `media.*`; DECISIONS D-14, 2026-12-11). An upload goes through the
-shared steps (presigned PUT → complete → the worker's check, services/uploads.py); the worker keeps only the
-re-encoded copy (images: WebP, services/file_checks.py; videos: MP4, services/video.py) as the slot's next
-version. Every version stays in the slot's history; removing only empties the slot.
+"""The admin's exercise media (API.md §19 `media.*`; DECISIONS D-14, 2026-12-11). An image is sent in
+one request and checked in memory (services/file_checks.py); a video goes through the staged steps (presigned
+PUT → complete → the worker's check, services/uploads.py and video.py). Only the re-encoded copy (WebP, MP4)
+is kept, as the slot's next version. Every version stays in the slot's history; removing only empties the
+slot.
 
 The files sit in the private bucket; public links for the apps come with the CDN (phase 11), so `url` stays
 null meanwhile."""
@@ -9,29 +10,35 @@ null meanwhile."""
 import asyncio
 import hashlib
 import uuid
+from collections.abc import AsyncIterable
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, get_args
+from typing import Any
 
+import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.clients.storage import Storage
 from app.core.errors import AppError, field_error
 from app.core.messages import ErrorCode, FieldError
 from app.core.pagination import CataloguePage, CatalogueParams
+from app.core.permissions import Matrix
 from app.models.catalogue import Exercise, ExerciseMedia, MediaFile, MediaUpload
 from app.repositories import admin_content, media
 from app.schemas import admin_assets as io
-from app.schemas.meta import ImageSizes, Uploads
-from app.schemas.uploads import MB, ImageType, Upload
+from app.schemas.uploads import MB, Upload
 from app.services import audit
 from app.services.auth import Caller
 from app.services.file_checks import FileRefused, checked_image
+from app.services.image_body import image_slot, read_image
 from app.services.meta import MetaService
-from app.services.uploads import CheckTools, UploadsService, staff_uploader, still_pending
+from app.services.uploads import CheckTools, UploadsService, remove_files, staff_uploader, still_pending
 from app.services.video import STORED_TYPE as VIDEO_TYPE
 from app.services.video import checked_video
 
-MEDIA_PURPOSES = ("exercise_image", "exercise_video")
+log = structlog.get_logger()
+
+MEDIA_PURPOSES = ("exercise_video",)
 IMAGE_TYPE = "image/webp"
 EXTENSIONS = {IMAGE_TYPE: "webp", VIDEO_TYPE: "mp4"}
 
@@ -104,9 +111,10 @@ def media_row(row: Exercise) -> io.MediaRow:
 class AdminMediaService:
     """Builds on the shared upload steps (UploadsService)."""
 
-    def __init__(self, uploads: UploadsService, videos_on: bool) -> None:
+    def __init__(self, uploads: UploadsService, rbac: Matrix, videos_on: bool) -> None:
         self.uploads = uploads
         self.session = uploads.session
+        self.rbac = rbac
         self.videos_on = videos_on  # Settings.video_uploads_on
 
     async def rows(self, params: CatalogueParams) -> CataloguePage[io.MediaRow]:
@@ -121,23 +129,45 @@ class AdminMediaService:
             raise AppError(ErrorCode.NOT_FOUND)
         return media_row(row)
 
-    async def start_upload(
-        self, caller: Caller, key: str, kind: io.MediaKind, body: io.MediaUploadRequest
-    ) -> Upload:
-        """The type must suit the slot and the size the `uploads` setting; the worker checks the bytes."""
-        if kind == "video" and not self.videos_on:
+    async def put_image(self, caller: Caller, key: str, body: AsyncIterable[bytes]) -> io.MediaRow:
+        with image_slot(caller.user.id):
+            if await media.exercise_id(self.session, key) is None:
+                raise AppError(ErrorCode.NOT_FOUND)
+            limits, sizes = await self.uploads.meta.uploads(), await self.uploads.meta.image_sizes()
+            await self.session.commit()  # no connection or transaction held while the file comes in
+            storage, uploader = self.uploads.storage, caller.user.id
+            try:
+                data = await read_image(body, limits.image_max_mb * MB)
+                image = await checked_image(
+                    data, sizes.photo_max_side, None, sizes.webp_quality, min_side=limits.image_min_px
+                )
+            except FileRefused as refused:
+                if await staff_uploader(self.session, self.rbac, uploader, "media"):
+                    await mark_failed(self.session, key, "image")
+                await self.session.commit()
+                raise AppError(refused.reason) from None
+            clean = CleanFile(image.data, IMAGE_TYPE, image.width, image.height)
+            try:
+                await keep_file(self.session, storage, self.rbac, uploader, key, "image", clean)
+            except AppError:
+                raise
+            except Exception as exc:
+                log.warning("upload_not_stored", error_type=type(exc).__name__)
+                raise AppError(ErrorCode.UPLOAD_FAILED) from None
+            await self.session.commit()
+        return await self.row(key)
+
+    async def start_video(self, caller: Caller, key: str, body: io.VideoUploadRequest) -> Upload:
+        """The size must suit the `uploads` setting; the worker checks the bytes."""
+        if not self.videos_on:
             raise AppError(ErrorCode.VIDEO_UPLOADS_OFF)
         if await media.exercise_id(self.session, key) is None:
             raise AppError(ErrorCode.NOT_FOUND)
-        if (body.content_type in get_args(ImageType)) != (kind == "image"):
-            raise field_error("content_type", FieldError.FIELD_INVALID)
-        limits = await self.uploads.meta.uploads()
-        max_bytes = (limits.image_max_mb if kind == "image" else limits.video_max_mb) * MB
+        max_bytes = (await self.uploads.meta.uploads()).video_max_mb * MB
         if body.size > max_bytes:
             raise field_error("size", FieldError.TOO_LARGE, max=max_bytes)
-        target = {"exercise": key, "kind": kind}
         return await self.uploads.stage(
-            caller.user.id, f"exercise_{kind}", body.content_type, body.size, target
+            caller.user.id, "exercise_video", body.content_type, body.size, {"exercise": key, "kind": "video"}
         )
 
     async def remove(self, caller: Caller, key: str, kind: io.MediaKind) -> io.MediaRow:
@@ -153,82 +183,93 @@ class AdminMediaService:
         return await self.row(key)
 
 
-async def clean_file(tools: CheckTools, row: MediaUpload, limits: Uploads, sizes: ImageSizes) -> CleanFile:
-    """The kind's pipeline with the limits in force. Raises FileRefused."""
-    storage = tools.storage
-    if row.target_ref["kind"] == "video":
-        video = await checked_video(
-            storage, row.staging_key, limits.video_max_mb * MB, limits.video_max_s, tools.video_encoder
-        )
-        return CleanFile(video.data, VIDEO_TYPE, video.width, video.height, video.duration_s)
-    image = await checked_image(
-        storage,
-        row.staging_key,
-        limits.image_max_mb * MB,
-        sizes.photo_max_side,
-        None,
-        sizes.webp_quality,
-        min_side=limits.image_min_px,
-    )
-    return CleanFile(image.data, IMAGE_TYPE, image.width, image.height)
-
-
-async def check_media(session: AsyncSession, tools: CheckTools, row: MediaUpload) -> list[str]:
-    """The worker's check of an exercise image or video: pending → ready (the slot's next version) |
-    rejected (the slot shows `failed` unless it already has a file). Before a file is kept, the uploader
-    must still be active staff allowed to upload media, and the exercise still there."""
-    key, kind = row.target_ref["exercise"], row.target_ref["kind"]
-    meta = MetaService(session, tools.configuration)
-    limits, sizes = await meta.uploads(), await meta.image_sizes()
-    await session.commit()  # no transaction open during the file check (a video takes minutes)
+async def check_video(session: AsyncSession, tools: CheckTools, row: MediaUpload) -> list[str]:
+    """The worker's check of an exercise video: pending → ready (the slot's next version) | rejected (the
+    slot shows `failed` unless it already has a file)."""
+    limits = await MetaService(session, tools.configuration).uploads()
+    await session.commit()  # no transaction open during the file check, which takes minutes
+    max_bytes = limits.video_max_mb * MB
     try:
-        clean = await clean_file(tools, row, limits, sizes)
+        video = await checked_video(
+            tools.storage, row.staging_key, max_bytes, limits.video_max_s, tools.video_encoder
+        )
     except FileRefused as refused:
-        if await still_pending(session, row):
+        if await still_pending(session, row.id):
             await refuse(session, row, refused.reason)
         return []
-    if not await still_pending(session, row):
+    if not await still_pending(session, row.id):
         return []
-    role = await staff_uploader(session, tools.rbac, row, "media")
+    clean = CleanFile(video.data, VIDEO_TYPE, video.width, video.height, video.duration_s)
+    key = row.target_ref["exercise"]
+    try:
+        version = await keep_file(session, tools.storage, tools.rbac, row.user_id, key, "video", clean)
+    except AppError as refusal:
+        row.status, row.reason = "rejected", refusal.code
+        return []
+    row.status, row.result = "ready", {"exercise_id": key, "kind": "video", "version": version}
+    return []
+
+
+async def keep_file(
+    session: AsyncSession,
+    storage: Storage,
+    rbac: Matrix,
+    user_id: uuid.UUID,
+    key: str,
+    kind: io.MediaKind,
+    clean: CleanFile,
+) -> int:
+    """Stores a checked file as the slot's next version, which it returns; the caller commits. Before that,
+    the uploader must still be active staff allowed to upload media (403), and the exercise still there
+    (404)."""
+    role = await staff_uploader(session, rbac, user_id, "media")
+    if role is None:
+        raise AppError(ErrorCode.FORBIDDEN)
     exercise = await media.exercise_id(session, key)
-    if role is None or exercise is None:
-        row.status, row.reason = "rejected", ErrorCode.FORBIDDEN if role is None else ErrorCode.NOT_FOUND
-        return []
+    if exercise is None:
+        raise AppError(ErrorCode.NOT_FOUND)
     slot = await media.locked_slot(session, exercise, kind)
     version = max((file.version for file in slot.files), default=0) + 1
     extension = EXTENSIONS[clean.content_type]
     object_key = f"exercises/{exercise}/{kind}/{uuid.uuid4()}.{extension}"
-    await tools.storage.write(object_key, clean.data, clean.content_type)
-    file = await media.add_file(
-        session,
-        exercise_media_id=slot.id,
-        version=version,
-        bucket="private",
-        object_key=object_key,
-        file_name=f"{key}_{kind}_v{version}.{extension}",
-        content_type=clean.content_type,
-        size_bytes=len(clean.data),
-        width_px=clean.width,
-        height_px=clean.height,
-        duration_s=None if clean.duration_s is None else Decimal(f"{clean.duration_s:.2f}"),
-        sha256=(await asyncio.to_thread(hashlib.sha256, clean.data)).digest(),
-        uploaded_by=row.user_id,
-    )
-    slot.current_file_id, slot.status = file.id, "ready"
-    await catalogue_write(
-        session, row.user_id, role, "media.upload", "media", key, kind=kind, version=version
-    )
-    row.status, row.result = "ready", {"exercise_id": key, "kind": kind, "version": version}
-    return []
+    await storage.write(object_key, clean.data, clean.content_type)
+    try:
+        file = await media.add_file(
+            session,
+            exercise_media_id=slot.id,
+            version=version,
+            bucket="private",
+            object_key=object_key,
+            file_name=f"{key}_{kind}_v{version}.{extension}",
+            content_type=clean.content_type,
+            size_bytes=len(clean.data),
+            width_px=clean.width,
+            height_px=clean.height,
+            duration_s=None if clean.duration_s is None else Decimal(f"{clean.duration_s:.2f}"),
+            sha256=(await asyncio.to_thread(hashlib.sha256, clean.data)).digest(),
+            uploaded_by=user_id,
+        )
+        slot.current_file_id, slot.status = file.id, "ready"
+        await catalogue_write(
+            session, user_id, role, "media.upload", "media", key, kind=kind, version=version
+        )
+    except Exception:
+        await remove_files(storage, object_key)
+        raise
+    return version
 
 
 async def refuse(session: AsyncSession, row: MediaUpload, reason: ErrorCode) -> None:
-    """The upload is rejected; an empty slot shows `failed` (a slot with a file keeps it)."""
     row.status, row.reason = "rejected", reason
-    exercise = await media.exercise_id(session, row.target_ref["exercise"])
+    await mark_failed(session, row.target_ref["exercise"], "video")
+
+
+async def mark_failed(session: AsyncSession, key: str, kind: io.MediaKind) -> None:
+    """After a refused file: an empty slot shows `failed` (a slot with a file keeps it)."""
+    exercise = await media.exercise_id(session, key)
     if exercise is None:
         return
-    slot = await media.locked_slot(session, exercise, row.target_ref["kind"])
+    slot = await media.locked_slot(session, exercise, kind)
     if slot.status != "ready":
         slot.status = "failed"
         await admin_content.bump_catalog_version(session)

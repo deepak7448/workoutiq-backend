@@ -1,7 +1,9 @@
 from fastapi import APIRouter, Depends
 
 from app.api.deps import (
+    IMAGE_BODY,
     CurrentUser,
+    FileBody,
     UploadsServiceDep,
     UsersServiceDep,
     current_user,
@@ -20,7 +22,7 @@ from app.schemas.me import (
     Settings,
     SettingsUpdate,
 )
-from app.schemas.uploads import Upload, UploadRequest
+from app.schemas.uploads import MAX_PHOTO_BYTES, Upload, UploadRequest
 
 # "Other reads: 300 / min per user" (ARCHITECTURE §9). current_user runs first, so the limit is per user.
 router = APIRouter(
@@ -67,9 +69,16 @@ async def set_active_program(
     return await users.set_active_program(caller.user, body)
 
 
+@router.put("/avatar", max_body_size=MAX_PHOTO_BYTES, openapi_extra=IMAGE_BODY, dependencies=[sync_limit])
+async def put_avatar(body: FileBody, caller: CurrentUser, uploads: UploadsServiceDep) -> Upload:
+    """The image file is the body. Checked before the answer: `ready`, or 422 with why it is refused."""
+    return await uploads.put_avatar(caller.user.id, body)
+
+
 @router.post("/avatar/uploads", status_code=201, dependencies=[sync_limit])
 async def start_avatar_upload(body: UploadRequest, caller: CurrentUser, uploads: UploadsServiceDep) -> Upload:
-    """PUT the file to `upload_url` with `upload_headers`, then `POST /v1/uploads/{id}/complete`."""
+    """For installed apps (new ones send the file with PUT above): PUT it to `upload_url` with
+    `upload_headers`, then `POST /v1/uploads/{id}/complete`."""
     return await uploads.start_avatar(caller.user.id, body)
 
 

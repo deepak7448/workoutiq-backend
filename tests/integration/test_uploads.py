@@ -1,4 +1,5 @@
-"""The shared upload pipeline on progress photos and the avatar (ARCHITECTURE §11a; user rule 2026-12-10):
+"""The staged photo flow of installed apps (new ones: test_direct_photos.py): the shared upload pipeline on
+progress photos and the avatar (ARCHITECTURE §11a; user rule 2026-12-10):
 only the sniffed bytes decide; every kept file is re-encoded, metadata-free and checked for hidden content."""
 
 import copy
@@ -300,7 +301,7 @@ async def test_new_photos_per_day_are_capped_but_avatars_are_not(api: Api) -> No
 async def test_the_total_photo_cap_is_422_and_avatars_dont_count(api: Api) -> None:
     signed = await sign_up(api, "asha@example.com")
     headers = bearer(signed["tokens"])
-    await save_config(api, ConfigKey.UPLOADS, {"photo_max_mb": 10, "max_photos_total": 100})
+    await save_config(api, ConfigKey.UPLOADS, {"photo_max_mb": 5, "max_photos_total": 100})
     async with api.db() as session:
         for n in range(100):
             session.add(

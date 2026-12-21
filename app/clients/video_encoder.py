@@ -3,12 +3,12 @@ parse untrusted files, so in staging and prod they run in a container with no ro
 secrets (`app/encoder.py`). The video worker sends it an upload's bytes and takes back the clean MP4."""
 
 import json
-from collections.abc import AsyncIterable
 from dataclasses import dataclass
 
 import httpx
 
 from app.core.messages import ErrorCode
+from app.core.streams import read_capped
 
 CLEAN_PATH = "/v1/clean"
 # The encoder answers with these headers next to the MP4 bytes.
@@ -33,16 +33,6 @@ class EncoderRefused(Exception):
 
 # The most of a refusal's JSON body read; the clean MP4 itself is capped at the upload's own limit.
 MAX_REFUSAL_BYTES = 4096
-
-
-async def read_capped(chunks: AsyncIterable[bytes], max_bytes: int) -> bytes | None:
-    """A request's or response's body, or None once it passes `max_bytes` (read no further)."""
-    data = bytearray()
-    async for chunk in chunks:
-        data += chunk
-        if len(data) > max_bytes:
-            return None
-    return bytes(data)
 
 
 def refusal_reason(body: bytes | None) -> str:

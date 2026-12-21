@@ -95,8 +95,8 @@ flowchart LR
   API --> ST
   S3 --> CDN
   M -->|GET media| CDN
-  M -->|PUT upload, presigned| S3
-  A -->|PUT upload, presigned| S3
+  M -->|photos, in one request| API
+  A -->|videos: PUT, presigned| S3
 ```
 
 | Container | What it is | Scales by |
@@ -614,8 +614,18 @@ everything above, unchanged).
 - **Local:** the native MinIO binary on localhost (`make minio`; DECISIONS D-12). **Prod:** AWS S3 in Mumbai
   (D-1). The app uses only the S3 API (`app/clients/storage.py`, `aioboto3`, behind the `Storage` interface; tests
   use `MemoryStorage`, one test runs against MinIO).
-- **Uploads never pass through the API.** The flow (phase 5: progress photos and the avatar; phase 9: admin media,
-  with its own `…/uploads/{id}/complete` and `GET …/uploads/{id}` under `/v1/admin/media`):
+- **Images are sent to the API in one request** (user decision 2026-12-20): PUT `/v1/progress-photos/{client_uuid}`,
+  `/v1/me/avatar`, `/v1/admin/media/{exercise_id}/image`, the file as the body. The service reads it into memory
+  while counting (5 MB ceiling; only these routes take more than 1 MB of body besides the workout sync:
+  `ROUTE_BODY_LIMITS`), runs the pipeline (§11a), stores only the clean copy and answers. No database connection
+  is held while the file comes in or is checked. `app/services/image_body.py` bounds it: 8 images at once per
+  process, 2 per person (else 503 + `Retry-After`), 1 minute to send one. From before its file is read until it is
+  stored a photo has a `pending` `media_uploads` row without a staging key: a delete, or a newer try, deletes the
+  row, and nothing is kept then. If storing fails the answer is 503 `upload_failed`, and the files written are
+  deleted while the row is still that try's (a newer try writes the same names).
+- **Staged uploads**: admin videos, and photos of installed apps that don't have the version above yet (the photo
+  part goes once everyone has it: `pending.md`). The flow (videos
+  with their own `…/uploads/{id}/complete` and `GET …/uploads/{id}` under `/v1/admin/media`):
   1. the client asks to upload (`POST …/uploads` with `content_type` and `size`, **no file name**) → the server
      checks the size limit, creates a `media_uploads` row (`awaiting_upload`, 1 h) and returns a **presigned PUT
      URL** (5 min) to `staging/{upload_id}` in the private bucket. Content-Type and the exact Content-Length are
@@ -652,15 +662,16 @@ everything above, unchanged).
 
 ### 11a. File uploads: the shared pipeline (user rules 2026-12-10)
 
-Every uploaded file goes through `app/services/file_checks.py` in the worker before anything of it is visible.
+Every uploaded file goes through `app/services/file_checks.py` before anything of it is stored
+(images sent to the API) or visible (staged files, in the worker).
 Admin images reuse it whole; admin videos (phase 9) reuse its size, sniffing and marker steps and add their own
 (7, 8 and 10 below; step 9, the 3D model check, went with the server's 3D model, D-22). The worker's
 `process_upload` picks the check by the upload's purpose (`app/worker/jobs/uploads.py`); each route answers only
 its own uploads (the uploader's, of that purpose).
 
-1. **Size**: the upload start refuses a `size` over the `uploads.photo_max_mb` setting (default 10 MB), the PUT is
-   signed for that exact length, and the worker checks it again with a HEAD request against the 10 MB ceiling
-   before downloading.
+1. **Size**: an image sent to the API is counted while it is read (`uploads.photo_max_mb`, default and ceiling
+   5 MB). A staged upload's start refuses a larger `size`, the PUT is signed for that exact length, and the worker
+   checks it again with a HEAD request before downloading.
 2. **Real type from the bytes only.** `puremagic` (pure Python, no system library; replaced python-magic 2026-12-18 for FastAPI Cloud) sniffs the MIME type; allowed: `image/jpeg`,
    `image/png`, `image/webp` (HEIC/HEIF would need `pillow-heif`; the phone converts to JPEG). The API never
    takes or stores a file name, and no code looks at one; the declared Content-Type only signs the PUT. Pillow
@@ -684,10 +695,14 @@ its own uploads (the uploader's, of that purpose).
      security review note).
 4. **Safe decode.** `Image.MAX_IMAGE_PIXELS` = 40 MP and the pixel count is checked before decoding
    (`file_too_large`); one frame only (animated → `file_type_not_allowed`); `verify()`, then a fresh open and
-   `load()` (truncated or corrupt → `file_unreadable`). **Memory:** at most 2 images are decoded at once per
-   worker process (`CHECKS_AT_ONCE`), a JPEG is decoded with libjpeg's draft mode already reduced towards the
+   `load()` (truncated or corrupt → `file_unreadable`). **Memory:** one image is decoded at a time per
+   process, in a thread of its own (`CHECK_THREAD`), a JPEG is decoded with libjpeg's draft mode already reduced towards the
    stored size, and the resize and EXIF rotation work in place. Ten 40 MP JPEGs checked at once peaked at 619 MB
-   RSS (5032 MB before the change); a PNG has no draft mode, so a 40 MP PNG still decodes whole.
+   RSS (5032 MB before the change); PNG and WebP have no draft mode and decode whole (a 40 MP WebP
+   took 600 MB), so they may have at most 12 MP (`WHOLE_MAX_PIXELS`), else `file_too_large`.
+   The same goes for any JPEG but a baseline one with a single scan of all its channels (for the others libjpeg
+   first holds the whole image: 344 MB at 40 MP), and for one still over 12 MP after the reduced decode; more than 30 scans (`MAX_JPEG_SCANS`) are refused, as each costs a pass over
+   the image (20,000 tiny ones took 50 s). Anything the libraries stumble over is `file_unreadable`.
 5. **Re-encode** from pixels only: WebP at `image_sizes.webp_quality` (default 85) and the sizes in force when
    the check runs
    (default ≤2048 px with a 400 px thumbnail, avatar 512 px, no thumbnail; images already stored keep their size), upright from the EXIF orientation, with no EXIF, GPS, XMP, ICC or comments; transparent images are laid on white. This is the main
@@ -980,7 +995,7 @@ phone ──POST /v1/ai-coach/chat (SSE, Idempotency-Key)──▶ api
 | Resource consumption (API4) | Rate limits, body size limit (1 MB JSON → 413 `payload_too_large`: `middleware/body_limit.py` for a declared Content-Length, FastAPI's router `max_body_size` for chunked bodies; 5 MB for a sync batch in phase 3), list `limit` caps, coach quotas, upload size bound in presigned URL |
 | Function-level auth (API5) | `require_perm(area, action)` on every admin route; a test walks all routes and fails if an `/admin` route lacks it |
 | Sensitive business flows (API6) | Purchases verified with the store server-side only (spec §26 "do not simulate successful payments") |
-| SSRF (API7) | The server never fetches client-supplied URLs; uploads go to presigned S3 keys we choose |
+| SSRF (API7) | The server never fetches client-supplied URLs; uploads go to storage keys we choose |
 | Misconfiguration (API8) | Security headers, CORS allow-list, debug off, docs (`/docs`, `/openapi.json`) on in dev only, non-root container |
 | Inventory (API9) | One OpenAPI file, `make openapi` → `docs/openapi.json`, committed; CI fails when it is out of date (phase 11). The walk-through with a test per item: [SECURITY.md](SECURITY.md) |
 | Unsafe consumption (API10) | Store webhooks verified (Google Pub/Sub OIDC token: Google's keys via PyJWT's cached `PyJWKClient`, audience, issuer, service-account email + `email_verified`; Apple: signed JWS chain to Apple Root CA G3, bundle id, via `app-store-server-library`). A webhook only says "look again": the state always comes from the store's server API (REVOKE / SUBSCRIPTION_REVOKED end access at once; a refund ends it only if the store no longer grants the period). No database transaction or row lock is held while a store is asked (deadlocks, pool exhaustion); one purchase's writes serialise on an advisory lock, restores take them in sorted order. Each store answer carries the database time it was asked (`clock_timestamp()`); a row holding a later answer or notification (`last_verified_at`) drops it, and a refund that arrives during a verify's store call makes it ask once more. **Play purchase acknowledgement:** the phone's `completePurchase`, only after `/verify` returns 200 (never the server); Google refunds a purchase not acknowledged within 3 days, so an unverified purchase is never kept by mistake. A purchase naming another account (appAccountToken / obfuscatedExternalAccountId) is refused (409); on the live server store test purchases give Premium only to the admin's `sandbox_purchase_accounts` |

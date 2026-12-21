@@ -299,7 +299,7 @@ class MediaUpload(UuidPk, Timestamps, Base):
     target_ref: Mapped[dict[str, Any]] = mapped_column(JSONB)
     declared_type: Mapped[str] = mapped_column(Text)
     declared_size: Mapped[int] = mapped_column(BigInteger)
-    staging_key: Mapped[str] = mapped_column(Text)
+    staging_key: Mapped[str] = mapped_column(Text)  # "" for a photo sent straight to the API
     status: Mapped[str] = mapped_column(Text)
     # An ErrorCode value: why it was rejected.
     reason: Mapped[str | None] = mapped_column(Text)

@@ -1,6 +1,7 @@
 """Phase 9 part 3 (API.md §19 `media.*`) against the admin: each AdminApi method's route, body and answer;
-the upload refusals against what the screens (MediaSlotCard) show. The mock uploads in one call; the server's
-flow is start → PUT → complete → poll, which the admin's HTTP client must follow (tests below)."""
+the upload refusals against what the screens (MediaSlotCard) show. The mock uploads in one call; so does an
+image on the server. A video is start → PUT → complete → poll, which the admin's HTTP client must follow
+(tests below)."""
 
 import json
 import re
@@ -10,8 +11,10 @@ from typing import Any
 import pytest
 
 from app.core.messages import ErrorCode
+from app.models.configuration import ConfigKey
+from app.schemas.meta import CONFIG_DEFAULTS
 from tests.admin.helpers import staff
-from tests.admin.test_media import EXERCISE, MEDIA, png, start
+from tests.admin.test_media import EXERCISE, MEDIA, any_video_passes, png, put_image, start
 from tests.admin.test_media import upload as media_upload
 from tests.conftest import Api
 from tests.contract.test_admin_api_contract import admin_api_methods, documented_admin_routes, drift
@@ -19,6 +22,9 @@ from tests.contract.test_admin_config_contract import ADMIN_SRC
 from tests.contract.test_admin_rules_contract import COPY_ADMIN as DESIGN_COPY
 from tests.contract.test_docs_drift import API_MD, BACKEND, section
 from tests.contract.test_error_bodies import assert_error
+from tests.helpers import save_config
+
+__all__ = ["any_video_passes"]  # a fixture used by name
 
 pytestmark = pytest.mark.contract
 
@@ -28,12 +34,12 @@ SERVICES = BACKEND / "app" / "services"
 
 # --- each method's route, body and answer ---
 
-# AdminApi method → (its TS answer, the server's status, body fields, answer schema). The upload answers an
-# Upload, which the HTTP client polls and turns into the admin's answer.
-ASSET_METHODS = {
+# AdminApi method → (its TS answer, the server's status, body fields, answer schema). An image is the body
+# itself (no JSON fields).
+ASSET_METHODS: dict[str, tuple[str, int, set[str], str]] = {
     "media.list": ("MediaRow[]", 200, set(), "CataloguePage_MediaRow_"),  # the client follows next_cursor
     "media.get": ("MediaRow", 200, set(), "MediaRow"),
-    "media.upload": ("MediaRow", 201, {"content_type", "size"}, "Upload"),
+    "media.upload": ("MediaRow", 200, set(), "MediaRow"),
     "media.remove": ("MediaRow", 200, set(), "MediaRow"),
 }
 
@@ -43,9 +49,10 @@ def schema_name(schema: dict[str, Any]) -> str:
 
 
 def body_fields(openapi: dict[str, Any], operation: dict[str, Any]) -> set[str]:
-    if "requestBody" not in operation:
+    body = operation.get("requestBody", {"content": {}})["content"].get("application/json")
+    if body is None:
         return set()
-    name = schema_name(operation["requestBody"]["content"]["application/json"]["schema"])
+    name = schema_name(body["schema"])
     return set(openapi["components"]["schemas"][name]["properties"])
 
 
@@ -111,12 +118,14 @@ def test_every_upload_refusal_has_admin_copy(copy_file: Path) -> None:
 
 
 async def test_a_refused_upload_carries_only_its_reason(edited_catalog: Api) -> None:
-    """The HTTP client builds the admin's answer from `reason`."""
+    """An image's is the error code; a video's is in the polled answer."""
     api = edited_catalog
     admin = await staff(api)
 
-    refused = await media_upload(api, admin, "image", b"%PDF-1.7 not an image")
+    image = await put_image(api, admin, b"%PDF-1.7 not an image")
+    refused = await media_upload(api, admin, b"%PDF-1.7 not a video")
 
+    assert_error(image, 422, "file_type_not_allowed")
     assert (refused["status"], refused["reason"], refused["result"]) == (
         "rejected",
         "file_type_not_allowed",
@@ -131,25 +140,37 @@ async def test_start_refusals_are_fields_the_slot_can_show(edited_catalog: Api) 
     api = edited_catalog
     admin = await staff(api)
 
-    video_as_image = await start(api, admin, "image", b"x", "video/mp4")
-    image_too_big = await start(api, admin, "image", b"x" * (5 * 2**20 + 1), "image/png")
+    image_as_video = await start(api, admin, b"x", "image/png")
+    limits = CONFIG_DEFAULTS[ConfigKey.UPLOADS] | {"video_max_mb": 10}  # type: ignore[operator]
+    await save_config(api, ConfigKey.UPLOADS, limits)
+    video_too_big = await start(api, admin, b"x" * (10 * 2**20 + 1))
 
-    assert set(assert_error(video_as_image, 422, "validation_failed")["fields"]) == {"content_type"}
-    assert assert_error(image_too_big, 422, "validation_failed")["fields"] == {
-        "size": {"key": "errors.too_large", "params": {"max": 5 * 2**20}}
+    assert set(assert_error(image_as_video, 422, "validation_failed")["fields"]) == {"content_type"}
+    assert assert_error(video_too_big, 422, "validation_failed")["fields"] == {
+        "size": {"key": "errors.too_large", "params": {"max": 10 * 2**20}}
     }
 
 
 # --- the flow the HTTP client follows ---
 
 
-async def test_an_upload_is_start_put_complete_poll(edited_catalog: Api) -> None:
+async def test_an_image_is_one_request(edited_catalog: Api) -> None:
+    editor = await staff(edited_catalog, "content_editor")
+
+    row = (await put_image(edited_catalog, editor, png())).json()
+
+    assert row["exercise_id"] == EXERCISE
+    assert row["media"]["image"]["current"]["version"] == 1
+
+
+@pytest.mark.usefixtures("any_video_passes")
+async def test_a_video_is_start_put_complete_poll(edited_catalog: Api) -> None:
     api = edited_catalog
     editor = await staff(api, "content_editor")
-    data = png()
+    data = b"a video"
 
-    started = await start(api, editor, "image", data, "image/png")
-    done = await media_upload(api, editor, "image", data)
+    started = await start(api, editor, data)
+    done = await media_upload(api, editor, data)
     row = (await api.client.get(f"{MEDIA}/{EXERCISE}", headers=editor)).json()
 
     assert started.status_code == 201
@@ -158,16 +179,16 @@ async def test_an_upload_is_start_put_complete_poll(edited_catalog: Api) -> None
     assert upload["upload_url"]
     # Both are signed into the link. A browser sets Content-Length itself from the body (fetch and XHR
     # refuse it as a header), so the client sends Content-Type and exactly `size` bytes.
-    assert upload["upload_headers"] == {"Content-Type": "image/png", "Content-Length": str(len(data))}
+    assert upload["upload_headers"] == {"Content-Type": "video/mp4", "Content-Length": str(len(data))}
     assert done["status"] == "ready"
     # The admin's answer is the MediaRow: the client reads it again after `ready`.
-    assert done["result"] == {"exercise_id": EXERCISE, "kind": "image", "version": 1}
-    assert row["media"]["image"]["current"]["version"] == 1
+    assert done["result"] == {"exercise_id": EXERCISE, "kind": "video", "version": 1}
+    assert row["media"]["video"]["current"]["version"] == 1
 
 
 async def test_an_unknown_media_type_is_one_problem_at_content_type(edited_catalog: Api) -> None:
     admin = await staff(edited_catalog)
 
-    svg = await start(edited_catalog, admin, "image", b"x", "image/svg+xml")
+    svg = await start(edited_catalog, admin, b"x", "image/svg+xml")
 
     assert set(assert_error(svg, 422, "validation_failed")["fields"]) == {"content_type"}

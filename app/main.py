@@ -14,7 +14,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.api.v1 import MAX_JSON_BODY_BYTES, api_router, workouts
+from app.api.v1 import MAX_JSON_BODY_BYTES, ROUTE_BODY_LIMITS, api_router
 from app.clients.ai import ai_client
 from app.clients.app_store import app_store_client
 from app.clients.email import QueuedEmailClient
@@ -70,7 +70,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             async with app.state.sessionmaker() as session:
                 await require_grievance_contact(session, app.state.configuration)
         async with AsyncExitStack() as resources:
-            # Private photos (presigned links only; nothing is uploaded through the API).
+            # Private photos (read through presigned links only).
             app.state.storage = await resources.enter_async_context(s3_storage(settings))
             app.state.google_id = await resources.enter_async_context(google_sign_in_client(settings))
             # The stores' servers (DECISIONS D-4); None where a store isn't set up.
@@ -113,7 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(
         ContentLengthLimitMiddleware,
         max_bytes=MAX_JSON_BODY_BYTES,
-        prefix_limits={workouts.SYNC_PREFIX: workouts.SYNC_MAX_BODY_BYTES},
+        route_limits=ROUTE_BODY_LIMITS,
     )
     app.add_middleware(AccessLogMiddleware, log_hash_salt=settings.log_hash_salt)
     app.add_middleware(

@@ -1,7 +1,8 @@
 """Private object storage over the S3 API only (ARCHITECTURE §11): presigned links for the phone, bytes for
 the upload worker. Production: AWS S3 in Mumbai (D-1); dev and tests: a local MinIO (D-12). Tests use a fake.
 
-Files never pass through the API: the phone PUTs to a presigned link and later reads through another one.
+Images reach it checked and clean, written by the API; admin videos and photos of older apps are staged
+through a presigned link first. Phones read through presigned links.
 """
 
 from collections.abc import AsyncIterator

@@ -1254,7 +1254,7 @@
       ]
     },
     "uploads": {
-      "photo_max_mb": 10,
+      "photo_max_mb": 5,
       "max_photos_total": 1000,
       "image_max_mb": 5,
       "image_min_px": 600,
@@ -1353,7 +1353,7 @@
       "uploads": {
         "photo_max_mb": {
           "min": 1,
-          "max": 10
+          "max": 5
         },
         "max_photos_total": {
           "min": 100,

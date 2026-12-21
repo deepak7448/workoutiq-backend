@@ -9,19 +9,17 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.schemas.admin_content import ContentStatus
 from app.schemas.catalogue import MediaStatus
-from app.schemas.uploads import MB, VIDEO_MAX_MB, ImageType, VideoType
+from app.schemas.uploads import MB, VIDEO_MAX_MB, VideoType
 
 MediaKind = Literal["image", "video"]
-# One Literal (not a union of two), so an unknown type is one problem at `content_type`.
-MediaType = Literal[ImageType, VideoType]
 
 
-class MediaUploadRequest(BaseModel):
-    """No file name: only the bytes decide what it is. The size limit in force is checked per kind."""
+class VideoUploadRequest(BaseModel):
+    """No file name: only the bytes decide what it is. The size limit in force is checked too."""
 
     model_config = ConfigDict(extra="forbid")
 
-    content_type: MediaType
+    content_type: VideoType
     size: Annotated[int, Field(ge=1, le=VIDEO_MAX_MB * MB)]
 
 

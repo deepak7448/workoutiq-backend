@@ -63,26 +63,30 @@ async def photo_upload(
     return await session.scalar(query.with_for_update())
 
 
+async def delete_upload(session: AsyncSession, upload_id: uuid.UUID) -> None:
+    await session.execute(delete(MediaUpload).where(MediaUpload.id == upload_id))
+
+
 async def delete_photo_upload(
     session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID
 ) -> str | None:
-    """Returns the staging key."""
+    """Returns the staging key, if it was staged."""
     query = (
         delete(MediaUpload)
         .where(MediaUpload.user_id == user_id, MediaUpload.client_uuid == client_uuid)
         .returning(MediaUpload.staging_key)
     )
-    return await session.scalar(query)
+    return await session.scalar(query) or None
 
 
 async def delete_avatar_uploads(session: AsyncSession, user_id: uuid.UUID) -> list[str]:
-    """Returns their staging keys."""
+    """Returns the staging keys of those that were staged."""
     query = (
         delete(MediaUpload)
         .where(MediaUpload.user_id == user_id, MediaUpload.purpose == "profile_photo")
         .returning(MediaUpload.staging_key)
     )
-    return list(await session.scalars(query))
+    return [key for key in await session.scalars(query) if key]
 
 
 async def photo_id(session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID) -> uuid.UUID | None:

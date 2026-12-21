@@ -232,8 +232,8 @@ UploadLimit = Annotated[int, AfterValidator(upload_limit)]
 
 
 class Uploads(BaseModel):
-    """`uploads`: checked when an upload starts and again by the worker. The D-14 ceilings in
-    app/schemas/uploads.py stay the hard bounds (the ranges end there)."""
+    """`uploads`: checked when an image is received, or a staged upload starts and again by the
+    worker. The D-14 ceilings in app/schemas/uploads.py stay the hard bounds (the ranges end there)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -425,7 +425,7 @@ CONFIG_DEFAULTS: dict[ConfigKey, JsonValue] = {
         "free_progress_ranges": ["week", "month"],
     },
     ConfigKey.UPLOADS: {
-        "photo_max_mb": 10,
+        "photo_max_mb": MAX_PHOTO_BYTES // MB,
         "max_photos_total": 1000,
         "image_max_mb": ADMIN_IMAGE_MAX_MB,
         "image_min_px": ADMIN_IMAGE_MIN_PX,
@@ -492,7 +492,7 @@ CONFIG_RULES: Rules = {
         "plans": {
             "free_routines": {"min": 1, "max": 20},
         },
-        # The ceilings are the user's (DECISIONS D-14): 10 MB photos in; admin images 5 MB and at least
+        # The ceilings are the user's (DECISIONS D-14): 5 MB photos in; admin images 5 MB and at least
         # 600 px (so that one may only go up); videos 100 MB and 60 s.
         "uploads": {
             "photo_max_mb": {"min": 1, "max": MAX_PHOTO_BYTES // MB},

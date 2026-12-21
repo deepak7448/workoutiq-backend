@@ -12,8 +12,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from app.clients.video_encoder import CLEAN_PATH, DURATION, HEIGHT, WIDTH, read_capped
+from app.clients.video_encoder import CLEAN_PATH, DURATION, HEIGHT, WIDTH
 from app.core.messages import ErrorCode
+from app.core.streams import read_capped
 from app.schemas.uploads import MB, VIDEO_MAX_MB, VIDEO_MAX_S
 from app.services.file_checks import FileRefused
 from app.services.video import STORED_TYPE, clean_video

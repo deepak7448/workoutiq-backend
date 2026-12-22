@@ -14,23 +14,45 @@
     ],
     "layer": "superficial",
     "views": [
+      "front"
+    ]
+  },
+  {
+    "id": "pectoralis_major_sternal",
+    "display_name": "Pectoralis major (sternocostal part)",
+    "common_name": "Middle chest",
+    "group": "chest",
+    "location": "Middle part of the chest, running from the breastbone and the upper rib cartilages to the front of the upper arm.",
+    "primary_function": "Brings the arm across the body (horizontal adduction), as in a flat press or a fly.",
+    "secondary_function": "Rotates the upper arm inward and helps pull the arm down from overhead.",
+    "related": [
+      "pectoralis_major_clavicular",
+      "pectoralis_major_abdominal",
+      "deltoid_anterior",
+      "triceps_lateral_head",
+      "pectoralis_minor",
+      "serratus_anterior"
+    ],
+    "layer": "superficial",
+    "views": [
       "front",
       "left",
       "right"
     ]
   },
   {
-    "id": "pectoralis_major_sternal",
-    "display_name": "Pectoralis major (sternal head)",
-    "common_name": "Mid and lower chest",
+    "id": "pectoralis_major_abdominal",
+    "display_name": "Pectoralis major (abdominal part)",
+    "common_name": "Lower chest",
     "group": "chest",
-    "location": "Larger lower part of the chest, running from the breastbone and upper ribs to the front of the upper arm.",
-    "primary_function": "Brings the arm across the body and down toward the side (horizontal adduction and adduction).",
-    "secondary_function": "Rotates the upper arm inward and helps pull the arm down from overhead.",
+    "location": "Lower edge of the chest, running from the tendon sheet over the top of the abdominal muscles to the front of the upper arm.",
+    "primary_function": "Pulls the arm down and in toward the body from a raised position (adduction and extension), as in a dip or a decline press.",
+    "secondary_function": "Helps bring the arm across the body and rotate it inward.",
     "related": [
-      "pectoralis_major_clavicular",
-      "deltoid_anterior",
-      "triceps_lateral_head"
+      "pectoralis_major_sternal",
+      "serratus_anterior",
+      "external_oblique",
+      "rectus_abdominis"
     ],
     "layer": "superficial",
     "views": [
@@ -50,7 +72,7 @@
     "related": [
       "pectoralis_major_sternal",
       "pectoralis_major_clavicular",
-      "trapezius",
+      "trapezius_lower",
       "serratus_anterior"
     ],
     "layer": "deep",
@@ -68,7 +90,9 @@
       "pectoralis_minor",
       "external_oblique",
       "latissimus_dorsi",
-      "pectoralis_major_sternal"
+      "pectoralis_major_sternal",
+      "pectoralis_major_abdominal",
+      "trapezius_lower"
     ],
     "layer": "superficial",
     "views": [
@@ -88,7 +112,7 @@
     "related": [
       "teres_major",
       "rhomboid_major",
-      "trapezius",
+      "trapezius_lower",
       "biceps_long_head"
     ],
     "layer": "superficial",
@@ -100,18 +124,17 @@
   },
   {
     "id": "trapezius",
-    "display_name": "Trapezius",
-    "common_name": "Traps",
+    "display_name": "Trapezius (upper)",
+    "common_name": "Upper traps",
     "group": "back",
-    "location": "Large diamond-shaped muscle from the base of the skull and neck down to the mid back, attaching to the collarbones and shoulder blades.",
-    "primary_function": "Moves and steadies the shoulder blades: the upper part lifts them, the middle part pulls them together, the lower part pulls them down.",
-    "secondary_function": "The upper part helps tilt and turn the head.",
+    "location": "Upper part of the trapezius, from the base of the skull and the back of the neck to the outer collarbone and the top of the shoulder.",
+    "primary_function": "Lifts the shoulder blades and the tips of the shoulders (elevation), as in a shrug.",
+    "secondary_function": "Helps turn the shoulder blades upward when the arms go overhead, and helps tilt and turn the head.",
     "related": [
-      "rhomboid_major",
-      "rhomboid_minor",
-      "deltoid_posterior",
-      "latissimus_dorsi",
-      "sternocleidomastoid"
+      "trapezius_middle",
+      "sternocleidomastoid",
+      "deltoid_lateral",
+      "supraspinatus"
     ],
     "layer": "superficial",
     "views": [
@@ -119,6 +142,49 @@
       "back",
       "left",
       "right"
+    ]
+  },
+  {
+    "id": "trapezius_middle",
+    "display_name": "Trapezius (middle)",
+    "common_name": "Middle traps",
+    "group": "back",
+    "location": "Middle part of the trapezius, running across from the spine at the base of the neck and top of the upper back to the bony ridge on top of the shoulder blade.",
+    "primary_function": "Pulls the shoulder blades back toward the spine (retraction), as at the end of a row.",
+    "secondary_function": "Holds the shoulder blades steady while the arms pull or lift.",
+    "related": [
+      "trapezius",
+      "trapezius_lower",
+      "rhomboid_major",
+      "rhomboid_minor",
+      "deltoid_posterior",
+      "teres_minor"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "trapezius_lower",
+    "display_name": "Trapezius (lower)",
+    "common_name": "Lower traps",
+    "group": "back",
+    "location": "Lower part of the trapezius, a fan from the spine of the mid back up to the inner end of the bony ridge on the shoulder blade.",
+    "primary_function": "Pulls the shoulder blades down (depression).",
+    "secondary_function": "Helps turn the shoulder blades upward so the arms can go overhead, working with the upper part and the serratus anterior.",
+    "related": [
+      "trapezius_middle",
+      "rhomboid_major",
+      "latissimus_dorsi",
+      "serratus_anterior",
+      "pectoralis_minor"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back"
     ]
   },
   {
@@ -131,7 +197,8 @@
     "secondary_function": "Helps rotate the shoulder blade downward and hold it against the ribcage.",
     "related": [
       "rhomboid_minor",
-      "trapezius",
+      "trapezius_middle",
+      "trapezius_lower",
       "latissimus_dorsi"
     ],
     "layer": "deep",
@@ -147,7 +214,7 @@
     "secondary_function": "Helps rotate the shoulder blade downward and hold it against the ribcage.",
     "related": [
       "rhomboid_major",
-      "trapezius"
+      "trapezius_middle"
     ],
     "layer": "deep",
     "views": []
@@ -244,8 +311,6 @@
     ],
     "layer": "superficial",
     "views": [
-      "front",
-      "back",
       "left",
       "right"
     ]
@@ -262,7 +327,7 @@
       "deltoid_lateral",
       "teres_minor",
       "rhomboid_major",
-      "trapezius",
+      "trapezius_middle",
       "infraspinatus"
     ],
     "layer": "superficial",
@@ -283,7 +348,7 @@
     "related": [
       "teres_major",
       "deltoid_posterior",
-      "trapezius",
+      "trapezius_middle",
       "infraspinatus",
       "supraspinatus"
     ],
@@ -383,6 +448,7 @@
     ],
     "layer": "superficial",
     "views": [
+      "front",
       "left",
       "right"
     ]
@@ -460,6 +526,7 @@
     "layer": "superficial",
     "views": [
       "front",
+      "back",
       "left",
       "right"
     ]
@@ -550,11 +617,14 @@
       "external_oblique",
       "internal_oblique",
       "transverse_abdominis",
-      "hip_flexors"
+      "hip_flexors",
+      "pectoralis_major_abdominal"
     ],
     "layer": "superficial",
     "views": [
-      "front"
+      "front",
+      "left",
+      "right"
     ]
   },
   {
@@ -569,7 +639,8 @@
       "internal_oblique",
       "rectus_abdominis",
       "transverse_abdominis",
-      "serratus_anterior"
+      "serratus_anterior",
+      "pectoralis_major_abdominal"
     ],
     "layer": "superficial",
     "views": [
@@ -703,6 +774,7 @@
     "layer": "superficial",
     "views": [
       "front",
+      "back",
       "left",
       "right"
     ]
@@ -812,9 +884,7 @@
     ],
     "layer": "superficial",
     "views": [
-      "front",
-      "left",
-      "right"
+      "front"
     ]
   },
   {
@@ -849,10 +919,8 @@
       "sartorius",
       "rectus_abdominis"
     ],
-    "layer": "superficial",
-    "views": [
-      "front"
-    ]
+    "layer": "deep",
+    "views": []
   },
   {
     "id": "gastrocnemius",
@@ -869,6 +937,7 @@
     ],
     "layer": "superficial",
     "views": [
+      "front",
       "back",
       "left",
       "right"
@@ -889,6 +958,7 @@
     ],
     "layer": "superficial",
     "views": [
+      "front",
       "back",
       "left",
       "right"

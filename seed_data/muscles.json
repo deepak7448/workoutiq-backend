@@ -50,10 +50,32 @@
     "related": [
       "pectoralis_major_sternal",
       "pectoralis_major_clavicular",
-      "trapezius"
+      "trapezius",
+      "serratus_anterior"
     ],
     "layer": "deep",
     "views": []
+  },
+  {
+    "id": "serratus_anterior",
+    "display_name": "Serratus anterior",
+    "common_name": "Serratus",
+    "group": "chest",
+    "location": "Side of the chest over the upper ribs, below the armpit, running from the ribs back to the inner edge of the shoulder blade.",
+    "primary_function": "Pulls the shoulder blade forward around the ribs (protraction), as when you push.",
+    "secondary_function": "Turns the shoulder blade upward so the arm can go overhead, and holds it flat against the ribs.",
+    "related": [
+      "pectoralis_minor",
+      "external_oblique",
+      "latissimus_dorsi",
+      "pectoralis_major_sternal"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
   },
   {
     "id": "latissimus_dorsi",
@@ -88,7 +110,8 @@
       "rhomboid_major",
       "rhomboid_minor",
       "deltoid_posterior",
-      "latissimus_dorsi"
+      "latissimus_dorsi",
+      "sternocleidomastoid"
     ],
     "layer": "superficial",
     "views": [
@@ -168,6 +191,24 @@
     ]
   },
   {
+    "id": "sternocleidomastoid",
+    "display_name": "Sternocleidomastoid",
+    "common_name": "Neck",
+    "group": "back",
+    "location": "Front and side of the neck, running from behind the ear down to the top of the breastbone and the inner collarbone.",
+    "primary_function": "Working on one side, turns the head to the opposite side and tilts it toward the same shoulder.",
+    "secondary_function": "Working on both sides, bends the neck forward and helps lift the upper ribs during deep breathing.",
+    "related": [
+      "trapezius"
+    ],
+    "layer": "superficial",
+    "views": [
+      "front",
+      "left",
+      "right"
+    ]
+  },
+  {
     "id": "deltoid_anterior",
     "display_name": "Deltoid (anterior)",
     "common_name": "Front shoulder",
@@ -198,7 +239,8 @@
     "related": [
       "deltoid_anterior",
       "deltoid_posterior",
-      "trapezius"
+      "trapezius",
+      "supraspinatus"
     ],
     "layer": "superficial",
     "views": [
@@ -220,7 +262,8 @@
       "deltoid_lateral",
       "teres_minor",
       "rhomboid_major",
-      "trapezius"
+      "trapezius",
+      "infraspinatus"
     ],
     "layer": "superficial",
     "views": [
@@ -240,12 +283,50 @@
     "related": [
       "teres_major",
       "deltoid_posterior",
-      "trapezius"
+      "trapezius",
+      "infraspinatus",
+      "supraspinatus"
     ],
     "layer": "superficial",
     "views": [
       "back"
     ]
+  },
+  {
+    "id": "infraspinatus",
+    "display_name": "Infraspinatus",
+    "common_name": "Rotator cuff (infraspinatus)",
+    "group": "shoulders",
+    "location": "Covers most of the back of the shoulder blade below its ridge, running to the back of the upper arm. One of the four rotator cuff muscles.",
+    "primary_function": "Rotates the upper arm outward.",
+    "secondary_function": "Helps keep the head of the upper arm centred in the shoulder socket.",
+    "related": [
+      "teres_minor",
+      "supraspinatus",
+      "deltoid_posterior",
+      "teres_major"
+    ],
+    "layer": "superficial",
+    "views": [
+      "back"
+    ]
+  },
+  {
+    "id": "supraspinatus",
+    "display_name": "Supraspinatus",
+    "common_name": "Rotator cuff (supraspinatus)",
+    "group": "shoulders",
+    "location": "Top of the shoulder blade above its ridge, running under the bony tip of the shoulder to the top of the upper arm. Mostly covered by the trapezius. One of the four rotator cuff muscles.",
+    "primary_function": "Starts lifting the arm out to the side (abduction), then works with the deltoid.",
+    "secondary_function": "Helps keep the head of the upper arm centred in the shoulder socket.",
+    "related": [
+      "infraspinatus",
+      "teres_minor",
+      "deltoid_lateral",
+      "trapezius"
+    ],
+    "layer": "deep",
+    "views": []
   },
   {
     "id": "biceps_long_head",
@@ -487,7 +568,8 @@
     "related": [
       "internal_oblique",
       "rectus_abdominis",
-      "transverse_abdominis"
+      "transverse_abdominis",
+      "serratus_anterior"
     ],
     "layer": "superficial",
     "views": [
@@ -802,7 +884,8 @@
     "secondary_function": "Helps keep the body steady when standing.",
     "related": [
       "gastrocnemius",
-      "tibialis_anterior"
+      "tibialis_anterior",
+      "fibularis"
     ],
     "layer": "superficial",
     "views": [
@@ -821,11 +904,31 @@
     "secondary_function": "Turns the sole of the foot inward (inversion).",
     "related": [
       "gastrocnemius",
-      "soleus"
+      "soleus",
+      "fibularis"
     ],
     "layer": "superficial",
     "views": [
       "front",
+      "left",
+      "right"
+    ]
+  },
+  {
+    "id": "fibularis",
+    "display_name": "Fibularis (peroneus) longus and brevis",
+    "common_name": "Outer lower leg",
+    "group": "calves",
+    "location": "Outer side of the lower leg along the thin outer bone (fibula). Its tendons pass behind the outer ankle bone to the foot.",
+    "primary_function": "Turns the sole of the foot outward (eversion).",
+    "secondary_function": "Helps point the foot down (plantar flexion) and steady the ankle when you stand on one leg.",
+    "related": [
+      "soleus",
+      "gastrocnemius",
+      "tibialis_anterior"
+    ],
+    "layer": "superficial",
+    "views": [
       "left",
       "right"
     ]

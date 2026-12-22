@@ -311,6 +311,7 @@
     ],
     "layer": "superficial",
     "views": [
+      "front",
       "left",
       "right"
     ]

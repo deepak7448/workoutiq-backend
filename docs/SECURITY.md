@@ -58,9 +58,9 @@ endpoints.
 
 - **3D model removed (user decision 2026-12-12, DECISIONS D-22):** the server takes and parses no 3D files any
   more (the GLB parser, the `anatomy_glb` upload purpose and the admin model routes are gone), so that upload
-  surface is closed. The public body-data snapshot `GET /v1/catalog` (about 145 KB in English, 240 KB in Hindi)
+  surface is closed. The public body-data snapshot `GET /v1/catalog` (about 145 KB)
   is rate-limited like every catalogue read (300 a minute per IP), answered from the Redis cache per catalogue
-  version and language (a miss runs 11 small queries), and holds only published content.
+  version (a miss runs 11 small queries), and holds only published content.
 
 ## Known gaps (accepted or open)
 

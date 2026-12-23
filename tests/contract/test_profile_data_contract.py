@@ -35,7 +35,7 @@ pytestmark = pytest.mark.contract
 MOBILE = Path(__file__).resolve().parents[3] / "workoutiq-mobile"
 ASSETS = MOBILE / "assets" / "data"
 MODULES = MOBILE / "lib" / "app" / "modules"
-PROGRESS_MATH = (MODULES / "progress" / "logic" / "progress_math.dart").read_text()
+PROGRESS_MATH = (MODULES / "progress" / "support" / "progress_math.dart").read_text()
 # The prototype's sample person: realistic values (the phone doesn't ship them).
 DEMO = json.loads((MOBILE.parent / "fitzone-design" / "data" / "demo.json").read_text())
 EMAIL = "asha@example.com"
@@ -121,7 +121,7 @@ GOAL_FIELDS = (
     "diet_type",
     "diet_modifiers",
 )
-PROFILE_FIELDS = ("date_of_birth", "height_cm", "sex_for_formulas", "anatomical_model", "units")
+PROFILE_FIELDS = ("date_of_birth", "height_cm", "gender", "anatomical_model", "units")
 
 
 def test_goals_and_profile_take_the_phone_profile_names() -> None:
@@ -260,17 +260,17 @@ async def test_the_onboarding_answers_round_trip(catalog_api: Api) -> None:
 
 
 ONBOARDING = json.loads((ASSETS / "onboarding.json").read_text())
-SEX_CHOICES = [option["id"] for option in ONBOARDING["fields"]["sex_for_formulas"]["options"]]
+GENDER_CHOICES = [option["id"] for option in ONBOARDING["fields"]["gender"]["options"]]
 
 
-@pytest.mark.parametrize("sex", SEX_CHOICES)
-async def test_every_sex_for_formulas_answer_is_accepted(api: Api, sex: str) -> None:
+@pytest.mark.parametrize("gender", GENDER_CHOICES)
+async def test_every_gender_answer_is_accepted(api: Api, gender: str) -> None:
     headers = await signed_in(api)
 
-    response = await api.client.patch("/api/v1/me/profile", json={"sex_for_formulas": sex}, headers=headers)
+    response = await api.client.patch("/api/v1/me/profile", json={"gender": gender}, headers=headers)
 
     assert response.status_code == 200, response.text
-    assert response.json()["sex_for_formulas"] == sex  # kept as answered
+    assert response.json()["gender"] == gender  # kept as answered
 
 
 # --- food and water (API.md §10) ---

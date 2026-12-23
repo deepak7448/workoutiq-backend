@@ -1,11 +1,9 @@
-"""Every error the phone can get has its own words in copy_states.json, English and Hindi (user, 2026-12-18:
+"""Every error the phone can get has its own words in copy_states.json (user, 2026-12-18:
 "all error messages meaningful"). Without them the app falls back to "Something went wrong on our side",
 which is wrong for a refusal."""
 
 import json
 from pathlib import Path
-
-import pytest
 
 from app.core.messages import ErrorCode, FieldError
 
@@ -20,9 +18,8 @@ ADMIN_ONLY = {
 }
 
 
-@pytest.mark.parametrize("doc", ["copy_states.json", "i18n/hi_IN/copy_states.json"])
-def test_every_phone_error_has_its_own_words(doc: str) -> None:
-    worded = json.loads((DATA / doc).read_text())["errors"]
+def test_every_phone_error_has_its_own_words() -> None:
+    worded = json.loads((DATA / "copy_states.json").read_text())["errors"]
     needed = {code.value for code in ErrorCode if code not in ADMIN_ONLY} | {key.value for key in FieldError}
 
     assert sorted(needed - worded.keys()) == []

@@ -10,7 +10,7 @@ import structlog
 from arq import Retry
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.services.admin.media import check_video, refuse
+from app.services.admin.media import REFUSALS, check_video
 from app.services.uploads import CheckTools, check_photo, give_up, remove_files, upload_to_check
 
 log = structlog.get_logger()
@@ -25,8 +25,6 @@ CHECKS = {
     "profile_photo": check_photo,
     "exercise_video": check_video,
 }
-# How a purpose's upload is rejected when its check can't finish (the others only mark the row).
-REFUSALS = {"exercise_video": refuse}
 
 
 async def check_upload(session: AsyncSession, tools: CheckTools, upload_id: uuid.UUID) -> None:

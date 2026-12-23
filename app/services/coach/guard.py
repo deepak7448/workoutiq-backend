@@ -1,7 +1,7 @@
 """coach.json, read once at startup from seed_data/ (a copy of fitzone-design/data): the fixed-reply groups
 (self_harm, red_flag, safety, checked in `fixed_reply_order`) with their patterns and replies
-(ARCHITECTURE §16 step 3), and the suggested prompts' labels. Hindi replies and labels come from the
-`i18n/hi_IN/coach.json` overlay."""
+(ARCHITECTURE §16 step 3), and the suggested prompts' labels. Replies are English only; the patterns still
+match Hindi and Hinglish messages, so a person typing in Hindi gets the safety reply too."""
 
 import re
 import unicodedata
@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Self
 
-from app.core.i18n import Language
 from app.core.seed_files import read_seed_json
 from app.models.coach import FIXED_KINDS
 
@@ -40,25 +39,21 @@ def labels(prompts: list[dict[str, Any]]) -> dict[str, str]:
 @dataclass(frozen=True)
 class CoachRules:
     fixed: list[tuple[FixedKind, list[re.Pattern[str]]]]  # in coach.json `fixed_reply_order`
-    replies: dict[Language, dict[FixedKind, str]]
-    prompt_labels: dict[Language, dict[str, str]]
+    replies: dict[FixedKind, str]
+    prompt_labels: dict[str, str]
 
     @classmethod
     def from_seed(cls, seed_dir: Path) -> Self:
-        english = read_seed_json(seed_dir, "coach.json")
-        hindi = read_seed_json(seed_dir, "i18n/hi_IN/coach.json")
-        order: list[FixedKind] = english["fixed_reply_order"]
+        coach = read_seed_json(seed_dir, "coach.json")
+        order: list[FixedKind] = coach["fixed_reply_order"]
         # Each group is saved as a message kind, which the database CHECK lists.
         unknown = set(order) - set(FIXED_KINDS)
         if unknown:
             raise ValueError(f"coach.json fixed_reply_order has groups the server doesn't know: {unknown}")
         return cls(
-            fixed=[(kind, compiled(english[kind]["patterns"])) for kind in order],
-            replies={
-                "en": {kind: english[kind]["reply"] for kind in order},
-                "hi": {kind: hindi[kind]["reply"] for kind in order},
-            },
-            prompt_labels={"en": labels(english["prompts"]), "hi": labels(hindi["prompts"])},
+            fixed=[(kind, compiled(coach[kind]["patterns"])) for kind in order],
+            replies={kind: coach[kind]["reply"] for kind in order},
+            prompt_labels=labels(coach["prompts"]),
         )
 
     def fixed_kind(self, text: str) -> FixedKind | None:

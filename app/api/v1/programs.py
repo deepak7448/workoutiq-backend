@@ -36,7 +36,7 @@ async def programs(
     return await catalog_response(
         request,
         catalogue,
-        lambda lang: catalogue.programs(filters, page, lang),
+        lambda: catalogue.programs(filters, page),
         (filters, page.limit, page.offset),
     )
 
@@ -46,9 +46,7 @@ async def program(
     program_id: PathKey, request: Request, catalogue: CatalogueServiceDep, caller: OptionalUser
 ) -> Response:
     premium = await catalogue.check_program_access(program_id, caller)
-    return await catalog_response(
-        request, catalogue, lambda lang: catalogue.program(program_id, lang), private=premium
-    )
+    return await catalog_response(request, catalogue, lambda: catalogue.program(program_id), private=premium)
 
 
 # The person's own routines and favourite exercises (API.md §7).

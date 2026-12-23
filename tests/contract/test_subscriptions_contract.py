@@ -1,6 +1,6 @@
 """Subscriptions (API.md §15, §20) against what the phone and the seed hold: the product keys and periods in
 subscription.json, the exact Subscription and SubscriptionPlan shapes, the error bodies of the new codes and
-their copy in copy_states.json (English and hi_IN), and the status codes the stores expect from the webhooks.
+their copy in copy_states.json, and the status codes the stores expect from the webhooks.
 Also: the OpenAPI rules of §15, what in_app_purchase sends, verify replays, the statuses the phone maps,
 the token without `plan`, and strict xfails: the phone sells nothing yet, and an admin gap."""
 
@@ -77,12 +77,8 @@ async def test_subscription_has_exactly_the_documented_keys(store_api: Api) -> N
 
 
 @pytest.mark.parametrize("code", NEW_CODES)
-def test_every_new_error_code_has_copy_in_both_languages(code: str) -> None:
-    english = read_seed_json(DESIGN_DATA, "copy_states.json")["errors"]
-    hindi = read_seed_json(DESIGN_DATA, "i18n/hi_IN/copy_states.json")["errors"]
-
-    assert english[code]
-    assert hindi[code]
+def test_every_new_error_code_has_copy(code: str) -> None:
+    assert read_seed_json(DESIGN_DATA, "copy_states.json")["errors"][code]
 
 
 async def test_purchase_errors_have_the_standard_body(store_api: Api) -> None:
@@ -382,8 +378,7 @@ def test_the_phone_buys_through_the_server() -> None:
 
 @pytest.mark.parametrize("status", get_args(SubscriptionStatus))
 def test_the_seed_has_copy_for_each_store_status(status: str) -> None:
-    for doc in ("subscription.json", "i18n/hi_IN/subscription.json"):
-        assert status in read_seed_json(DESIGN_DATA, doc)["status"], doc
+    assert status in read_seed_json(DESIGN_DATA, "subscription.json")["status"]
 
 
 async def test_started_at_is_the_stores_first_purchase_as_a_utc_instant(store_api: Api) -> None:

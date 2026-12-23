@@ -1,10 +1,7 @@
-from typing import Annotated
-
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 
 from app.api.caching import catalog_response
 from app.api.deps import CatalogueServiceDep, rate_limit
-from app.core.i18n import Language
 from app.schemas import catalogue as out
 
 router = APIRouter(
@@ -13,9 +10,6 @@ router = APIRouter(
 
 
 @router.get("/catalog", response_model=out.CatalogSnapshot)
-async def snapshot(
-    request: Request, catalogue: CatalogueServiceDep, lang: Annotated[Language | None, Query()] = None
-) -> Response:
-    """The whole published catalogue in one language, shaped like the phone's bundled seed files. Without
-    `lang`, Accept-Language decides."""
-    return await catalog_response(request, catalogue, catalogue.snapshot, lang=lang)
+async def snapshot(request: Request, catalogue: CatalogueServiceDep) -> Response:
+    """The whole published catalogue, shaped like the phone's bundled seed files."""
+    return await catalog_response(request, catalogue, catalogue.snapshot)

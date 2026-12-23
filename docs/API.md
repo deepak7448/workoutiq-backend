@@ -34,7 +34,6 @@ after log-in (`include=sets`, the whole food and water logs, C10, C11, `updated_
 | Header | Direction | Use |
 |---|---|---|
 | `Idempotency-Key` | request | Required on POSTs marked **IK**. Accepted on every PUT/DELETE (the phone sends it on every write). See ARCHITECTURE §8 |
-| `Accept-Language` | request | `hi`/`hi-IN` → Hindi catalogue text, else English |
 | `X-App-Version` | request | phone/admin version, for logs and `min_app_version` |
 | `X-Request-ID` | both | echoed; also in every error body |
 | `ETag` / `If-None-Match` | both | catalogue reads → 304 |
@@ -153,11 +152,11 @@ Field paths use the admin's form: `exercises[0].sets[2].reps`; an error about th
 | POST | `/v1/auth/verify-email` | P | `{email, code, password, full_name?, date_of_birth?, adult_confirmed: true, accepted: {terms, privacy_notice}}` → 200 `{user: Me, tokens: Tokens}` | the first sign-in after register: the register body plus `code`, same rules and field keys. **Stores the sign-up**: profile, consents (timestamped now), password, verified (ARCHITECTURE §6.1, D-21). Register only checks the body; the app sends what the register screen collected, or asks again if the code is opened later. A finished sign-up → 422 `code_invalid`. Any failure → 422 `code_invalid` (§2). 20/h per IP, 10/h + 30/day per email |
 | POST | `/v1/auth/verify-email/resend` | P | `{email}` → 202 `{verification: "sent"}` | always 202; a fresh code only for an unverified account. 60 s cool-down (was 30 s; demo.json `resend_cooldown_s` should follow), 5 / hour per email |
 | POST | `/v1/auth/login` | P | `{email, password}` → 200 `{user: Me, tokens: Tokens}` | spec §23 example. Signs out the account's other device (one device at a time, any client); when that sign-in was live, the owner gets a "new sign-in" email (client and time, no IP; "Not you? Reset your password"). 401 `invalid_credentials` (same for an unknown email and for an unfinished sign-up, which has no password yet; nothing is sent — the app can offer "finish sign-up", which registers again or resends the code), 403 `account_suspended` |
-| POST | `/v1/auth/refresh` | P (refresh token) | `{refresh_token}` → 200 `Tokens`. Admin: no body, `wiq_rt` cookie + `X-CSRF-Token` → **204** with new cookies | spec §23 example. Rotation. Two refreshes sent at once with the same token both get 200 (15 s grace after the rotation; both get the same next refresh token), so the phone needn't serialise refreshes. A replaced token after the 15 s → 401 `token_reused` and the sign-in ends. Signed in on another device since → 401 `session_replaced` (not theft). Signed out (even within 15 s) → 401 `unauthenticated`; expired JWT → 401 `token_expired`. The sign-in lasts 30 days from login; refreshing doesn't extend it |
+| POST | `/v1/auth/refresh` | P (refresh token) | `{refresh_token}` → 200 `Tokens`. Admin: no body, `wiq_rt` cookie + `X-CSRF-Token` → **204** with new cookies | spec §23 example. Rotation. Two refreshes sent at once with the same token both get 200 (15 s grace after the rotation; both get the same next refresh token), so the phone needn't serialise refreshes. A replaced token after the 15 s → 401 `token_reused` and the sign-in ends. Signed in on another device since → 401 `session_replaced` (not theft). Signed out (even within 15 s) → 401 `unauthenticated`; expired JWT → 401 `token_expired`. The sign-in lasts 30 days from a phone login and 12 hours from an admin login (admin security review S1, user 2026-12-23); refreshing doesn't extend it. An admin sign-in not refreshed for more than 45 min → 401 `token_expired` and the sign-in ends (sign-in review R1). An access token never outlives its sign-in: the last one before the end gets a shorter `access_expires_in` (staff session review S3); cookies last as long as the sign-in |
 | POST | `/v1/auth/logout` | U | → 204 | ends the sign-in of the access token (`fam` claim; a device that was already replaced leaves the new one alone) and blocks its access tokens at once; an expired access token is accepted here. A `refresh_token` in the body is ignored. Admin: clears cookies |
 | POST | `/v1/auth/password/forgot` | P | `{email}` → 202 | always 202 (no account-exists hint); a code is sent only to a verified account (an unfinished sign-up has no password) |
 | POST | `/v1/auth/password/reset` | P | `{email, code, new_password}` → 204 | ends the session at once. Code (D-6 default, phase 1); same 422 `code_invalid` and limits as verify-email |
-| POST | `/v1/auth/password/change` | U | `{current_password, new_password}` → 200 `Tokens`. Admin (cookies + `X-CSRF-Token`): → **204** with new cookies | this device stays signed in with a **new pair** (store it); the old pair stops at once, so a stolen copy of it is useless. Wrong current password → 422, field `current_password` key `errors.password_wrong` (counts toward the sign-in pause). While sign-in is paused for the email → 429 `rate_limited` with `Retry-After` and `params.retry_after_s` (the pause's time left; the password isn't checked, so the right one doesn't extend the pause; user decision 2026-12-12). 5 / min per user |
+| POST | `/v1/auth/password/change` | U | `{current_password, new_password}` → 200 `Tokens`. Cookies + `X-CSRF-Token`: → **204** with new cookies | this device stays signed in with a **new pair** (store it) of the same client: an admin sign-in stays admin and keeps its 12 h end, a phone one stays phone (sign-in review R2); the old pair stops at once, so a stolen copy of it is useless. Wrong current password → 422, field `current_password` key `errors.password_wrong` (counts toward the sign-in pause). The caller's sign-in has ended (signed out, replaced, past its end, or a staff sign-in idle for more than 45 min), also when that happens while the change runs → 401 `unauthenticated` and the password is not changed (staff session review S1, 2026-12-23). While sign-in is paused for the email → 429 `rate_limited` with `Retry-After` and `params.retry_after_s` (the pause's time left; the password isn't checked, so the right one doesn't extend the pause; user decision 2026-12-12). 5 / min per user |
 | POST | `/v1/auth/email/change` | U | `{new_email, password}` → 202 `{verification: "sent"}` | emails a code to the new address (template `change_email`); nothing changes yet. Wrong password → 422, field `password` key `errors.password_wrong` (counts toward the sign-in pause, as for password change). The address the account has now → 422, field `new_email` key `errors.already_used`. An address another account has → the same 202, and its owner gets `account_exists` (no hint). 5 / min per user, plus the code send limits |
 | POST | `/v1/auth/email/change/confirm` | U | `{new_email, code}` → 204 | the account signs in with the new email from now on; this device stays signed in. The code works only for the address it was sent to; same 422 `code_invalid` as verify-email. The old address is told (`email_changed`), and a reset code sent to it and its linked Google account stop working. An unfinished sign-up with the new address is removed |
 | GET | `/v1/auth/google/start?challenge=` | P | 302 | opened in the phone's browser; `challenge` = PKCE S256 of a secret the app made. To Google's account page, or back to the app with `error` (`unavailable`: not set up; `rate_limited`: 20 / hour per IP) |
@@ -166,7 +165,7 @@ Field paths use the admin's form: `exercises[0].sets[2].reps`; an error about th
 | POST | `/v1/auth/apple` | P | `{id_token, nonce, full_name?}` → 200 `{user, tokens, created}` | D-7 |
 | POST | `/v1/auth/admin/login` | P | `{email, password}` → 200 `Session` `{user_id, email, name, role}` + cookies `__Host-wiq_at`, `wiq_rt`, `__Host-wiq_csrf` | staff only; non-staff → 422 `not_staff` (admin `sign_in` copy). Wrong password → 401 `invalid_credentials` |
 
-`Tokens` = `{access_token, access_expires_in: 900, refresh_token, token_type: "Bearer"}`.
+`Tokens` = `{access_token, access_expires_in: 900, refresh_token, token_type: "Bearer"}` (`access_expires_in` is less in the sign-in's last 15 minutes).
 Note on existing emails: register answers 202 for an email that already has an account too, and emails the owner
 instead ("someone tried to use your address; sign in or reset your password"), so the endpoint can't be
 used to test which emails have accounts (OWASP). **Decided.** The app's register → code step (PLAN.md v0.4) stays
@@ -363,7 +362,7 @@ status semantics.
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
 | GET | `/v1/me` | U | → 200 `Me` `{id, email, email_verified, has_password, role, plan, status, profile, goals, settings, restored_at}` | also the admin's `auth.verify()` (FEATURES.md) |
-| PATCH | `/v1/me/profile` | U | partial `Profile` → 200 `Profile` | name, dob (18+), height (50–272 cm), sex_for_formulas (`male`/`female`/`prefer_not_to_say`, or null; kept as answered (onboarding.json); formulas use only male/female and treat the rest as not known), anatomical_model, units (`kg`/`lb`). Unknown fields → 422 |
+| PATCH | `/v1/me/profile` | U | partial `Profile` → 200 `Profile` | name, dob (18+), height (50–272 cm), gender (`male`/`female`/`prefer_not_to_say`, or null; kept as answered (onboarding.json); formulas use only male/female and treat the rest as not known), anatomical_model, units (`kg`/`lb`). Unknown fields → 422 |
 | PUT | `/v1/me/goals` | U | `Goals` (onboarding answers) → 200 `Goals` | each of `equipment_ids` must be catalogue equipment, else 422 on `equipment_ids[i]`. Write limit 120 / min |
 | PUT | `/v1/me/settings` | U | partial `{theme, language, hr_to_account, activity_to_account, water_target_glasses (1–60 or null: the app's suggestion), saved_muscles: [muscle_id] (at most 200, replaces the list), meal_plans: {plan_id: {meal_id: PlanMeal}} (replaces all; at most 50 plans of 40 meals; `PlanMeal {servings 0.5–4, items: [{food_id, portion_id, quantity}], slot?, name?}`: a changed meal, an own meal with its `slot`, or a removed one without items), saved_programs: [program_id] (at most 200, replaces the list), program_days: {program_id: {mon…sun: routine_id}} (replaces all; at most 50 programs; a day left out is a rest day)}` → 200 `Settings` | C8; `activity_to_account` is the activity switch (§9), with the same consent and delete rules |
 | PUT | `/v1/me/active-program` | U | `ActiveProgram {program_id: key|null}` → 200 `ActiveProgram` | unknown program → 422 on `program_id`; a premium program on the free plan → 403 `premium_required` while `plans.limits_enabled` is on (D-24). `Profile.active_program_id` shows it |
@@ -376,15 +375,15 @@ status semantics.
 
 ## 6. Catalogue, read only (`catalog.py`, `muscles.py`, `exercises.py`, `equipment.py`)
 
-All: auth P (catalogue is public content; premium content is marked, not hidden), `Accept-Language`, `ETag`, cached.
+All: auth P (catalogue is public content; premium content is marked, not hidden), `ETag`, cached. English only (user, 2026-12-23): `Accept-Language` is ignored.
 Drafts and archived rows are never returned.
 
 Built in phase 2. Every read answers with `ETag` and `Cache-Control: public, max-age=300`
-(`Vary: Accept-Language, Accept-Encoding`); a caller that sends `Accept-Encoding: gzip` gets the body gzipped
-(`Content-Encoding: gzip`; the snapshot: 147 KB → 23 KB in English, 244 KB → 28 KB in Hindi), others get plain JSON with the same ETag. Only these
+(`Vary: Accept-Encoding`); a caller that sends `Accept-Encoding: gzip` gets the body gzipped
+(`Content-Encoding: gzip`; the snapshot: 147 KB → 23 KB), others get plain JSON with the same ETag. Only these
 reads are compressed: their bodies hold no secret and echo nothing the caller sent (BREACH).
 `If-None-Match` with the same tag → **304** with no body (`*` is not a match). The tag is derived from the
-answers' format (raised when a field is added), the catalogue version, the language, the path and the **validated** filters and page, so a new seed or admin publish
+answers' format (raised when a field is added or removed), the catalogue version, the path and the **validated** filters and page, so a new seed or admin publish
 changes every tag at once and unknown query parameters are ignored. Responses are cached in Redis (gzipped) by the
 same key, except free-text searches (`q=`). Ids in paths and filters (`muscle`, `group`, `equipment`, `category`, `level`)
 are snake_case keys of at most 64 characters and `q` can't contain NUL; anything else → 422. A cursor is at most
@@ -392,9 +391,9 @@ are snake_case keys of at most 64 characters and `q` can't contain NUL; anything
 (ARCHITECTURE §14) and return `total`; `cursor` is opaque. An unknown id → 404 `not_found`.
 
 Filters: `muscle` = any role; `group` = a **primary** muscle in that muscle group; `category` = the exercise's own
-category (`chest`, `biceps`, …); `type` = `compound|isolation|stretching|cardio`; `q` = substring of the name (English or Hindi) or
+category (`chest`, `biceps`, …); `type` = `compound|isolation|stretching|cardio`; `q` = substring of the name or
 close to a word in it (pg_trgm `word_similarity` ≥ 0.4, so "bensh press" finds bench press), best match first.
-Muscles: `q` over display name, common name and Hindi name; `view` = muscles visible from that side; muscles of a
+Muscles: `q` over display name and common name; `view` = muscles visible from that side; muscles of a
 muscle group an admin deleted are hidden (lists, detail, snapshot). Lists without `q` keep the seed files' order
 (`position`, DECISIONS D-22; rows made in the admin come last); a muscle's exercises are primary first, then in
 that order. An exercise's `muscles` and `primary_muscles` keep the mapping's order. **Not built yet:** `popular=` (needs logged workouts and
@@ -411,16 +410,15 @@ the cron job; phase 3 or later).
 | GET | `/v1/exercises/{exercise_id}` | → 200 `Exercise` (instructions, muscles by role, equipment, media slots, similar ids) | spec §11 |
 | GET | `/v1/equipment` | → 200 `[Equipment]` | |
 | GET | `/v1/workout-categories` | → 200 `[WorkoutCategory]` | spec §12 |
-| GET | `/v1/catalog` | `?lang=en|hi` → 200 `CatalogSnapshot` | the whole published catalogue in one language, shaped like the phone's bundled seed files (below); built 2026-12-12 |
-| GET | `/v1/meta/catalog` | → 200 `{catalog_version, i18n_reviewed, updated_at}` | phone checks this before refreshing its bundled copy; `i18n_reviewed` is false until a native speaker reviews the Hindi; `Cache-Control: public, max-age=60` |
+| GET | `/v1/catalog` | → 200 `CatalogSnapshot` | the whole published catalogue, shaped like the phone's bundled seed files (below); built 2026-12-12 |
+| GET | `/v1/meta/catalog` | → 200 `{catalog_version, updated_at}` | phone checks this before refreshing its bundled copy; `Cache-Control: public, max-age=60` |
 
 **The snapshot, `GET /v1/catalog`** (user decision 2026-12-12, DECISIONS D-22): the phone fetches the body data
 in one request instead of reading its bundled JSON. Each list is the seed file of the same name, field for
 field (`muscles.json`, `muscle_groups.json`, `exercises.json`, `exercise_muscles.json`, `equipment.json`,
-`workout_categories.json`); in Hindi each row is the phone's merged `assets/data/hi_IN` document (English where
-there is no translation), and the mapping is the same in both languages. A contract test builds it from a fresh
-seed and compares it with those files in both languages (`tests/contract/test_catalog_snapshot.py`). `lang`
-picks the language; without it Accept-Language decides, like every read here (both give the same ETag). Only
+`workout_categories.json`). A contract test builds it from a fresh seed and compares it with those files
+(`tests/contract/test_catalog_snapshot.py`). It is English only: a `lang` query parameter or `Accept-Language`
+is ignored and `lang` in the body is always `en`. Only
 published, unarchived exercises and their mapping rows are in it; muscle groups an admin deleted, and their
 muscles and mapping rows, are not. **Order:** every list is in its file's order (each row's `position`, written
 by the seed; muscle groups by `order`), so the contract test compares the lists as they are. Exercises made in
@@ -429,7 +427,7 @@ secondary) and moves to the end of the mapping list. Intended differences from t
 - **Media.** `thumbnail` and `media` stay null until the CDN serves real files (phase 11); `media_status`
   follows the admin's media slots (`ready`, `failed` or `pending`).
 - **Wrapper.** The lists sit in one object with `catalog_version` (the same number as `/v1/meta/catalog`) and
-  `lang`.
+  `lang` (always `en`; the phone checks it).
 
 `popular` = most-logged exercises across all users in the last 30 days (spec §10 "Popular exercises"), computed by
 cron; until there is enough data it returns the curated order.
@@ -580,7 +578,7 @@ A weekly or monthly total is the sum over the days that have data, null when non
 
 | Method | Path | Auth | Request → Response | Notes |
 |---|---|---|---|---|
-| GET | `/v1/nutrition/foods` | P | `?q=&diet=&category=` Pg → `[Food]` (per 100 g, portions, `estimate: true`) | spec §23. `diet` = one diet tag (`veg`, `vegan`, `egg`, `non_veg`); `q` over the name and `hindi_name` (typos allowed) |
+| GET | `/v1/nutrition/foods` | P | `?q=&diet=&category=` Pg → `[Food]` (per 100 g, portions, `estimate: true`) | spec §23. `diet` = one diet tag (`veg`, `vegan`, `egg`, `non_veg`); `q` over the name (typos allowed) |
 | GET | `/v1/nutrition/foods/{food_id}` | P | → 200 `Food` | |
 | GET | `/v1/nutrition/meal-plans` | P / U★ | → 200 `[MealPlan]` (sample days, labelled) | "Personalized nutrition" is Premium (spec §26); which parts are free: D-19. Phase 2: the sample days are public (D-19 proposal); personalised plans aren't built |
 | GET | `/v1/nutrition/meals` | U | `?date=` or `?from=&to=` (inclusive, ≤ 31 days) → 200 `MealList {items: [Meal], day_totals: [DayTotals], estimate}` | by day, then logging order. Only one of `from` and `to` → 422 on `date`. **Without any date** (2026-12-15) → 200 Pg `{items: [Meal], next_cursor}`: the whole log, newest day first (within a day the order is stable but has no meaning; sort by `logged_at`), no `day_totals` because a page can end inside a day. `cursor` and a valid `limit` only count without dates; an invalid `limit` is refused (422) with dates too. Amounts are estimates in both |
@@ -648,8 +646,7 @@ Built 2026-12-11 (phase 6, DECISIONS D-2: Groq through LangChain, behind `app/cl
 `ChatRequest {conversation_id?, message?, prompt_id?}` (`message`: 1–1000 characters after trimming, no NUL or
 lone surrogate): exactly one of `message` and `prompt_id`, else 422 `body` `field_invalid`. `prompt_id` is a
 coach.json `prompts` id whose label has no `{placeholder}` (`beginner_chest`, `five_day_muscle`,
-`deadlift_alternatives`, `biceps_heads`, `home_no_equipment`); the server sends that label, in the caller's
-language, as the question. For the contextual chips (`alternatives_to`, `explain_muscle`, `adjust_plan`) the phone
+`deadlift_alternatives`, `biceps_heads`, `home_no_equipment`); the server sends that label as the question. For the contextual chips (`alternatives_to`, `explain_muscle`, `adjust_plan`) the phone
 sends its filled-in label as `message`. No `conversation_id` starts a new conversation, titled with the question's
 first 80 characters.
 
@@ -658,7 +655,7 @@ first 80 characters.
   `coach_disabled`, 429 `rate_limited` (10 / min), 503 `coach_quota_reached`, 404 (conversation), 429
   `coach_daily_limit`. Every refusal comes before the stream, as a normal error body.
 - A **self-harm, red-flag or safety** message (coach.json groups, checked in `fixed_reply_order`: self_harm,
-  red_flag, safety; first match wins) gets that group's fixed reply in the caller's language as one `delta`,
+  red_flag, safety; first match wins) gets that group's fixed reply as one `delta`,
   then `done {kind: self_harm|red_flag|safety, tokens: 0}`. This is for **every plan, also with the coach
   switched off**: no model call, and it doesn't count against the daily cap or the budget, so an emergency reply
   is never refused, and has no per-minute limit. It is saved in a conversation like any chat; a
@@ -677,8 +674,8 @@ first 80 characters.
 - **`kind` labels the answer**: in `done` and in `CoachMessage`, `model` = written by the AI (the phone shows
   "AI-generated · not medical advice" on it); `self_harm` / `red_flag` / `safety` = coach.json's fixed text;
   `error` = a failed answer (and its question, which is then left out of the model's history).
-- The reply language follows `Accept-Language` (fixed replies from the Hindi overlay; the model is told to
-  answer in Hindi).
+- Replies are English only (user, 2026-12-23): fixed replies come from coach.json and the model is told to
+  answer in English. The red-flag and safety patterns still catch Hindi and Hinglish messages.
 - The answer is saved when the stream ends, also when the phone hangs up halfway (what was sent is kept, and
   counted; a hang-up before the first word counts no output tokens).
 - **Idempotency-Key**: the same key and body again (within 24 h of the answer ending) replays the saved answer
@@ -787,7 +784,7 @@ against a real export, `tests/contract/test_privacy_contract.py`, and another ev
 
 ```
 (top-level)                    {format, exported_at, sample_data, profile, onboarding_answers, active_program_id, workouts, imported_workouts, unmatched_heart_rate, progress_records, routines, favourites, saved_muscles, meal_plans, saved_programs, program_days, weight_log, measurements, food_log, water_log, coach_chats, settings, sync, progress_photos, subscription, activity, consents, sign_in_links, reports, coach_usage}
-profile                        {email, plan, full_name, units, height_cm, date_of_birth, sex_for_formulas, anatomical_model, avatar_file}
+profile                        {email, plan, full_name, units, height_cm, date_of_birth, gender, anatomical_model, avatar_file}
 onboarding_answers             {goal, experience, activity_level, days_per_week, workout_minutes, equipment_preset, equipment_ids, diet_type, diet_modifiers}   (null before onboarding)
 workouts[]                     {id, client_uuid, routine_id, name, started_at, duration_s, notes, heart_rate, merged_import_id, sample_data, exercises}   (started_at in the offset the phone sent)
 workouts[].heart_rate          {average_bpm, max_bpm, device}   (null without one)
@@ -870,8 +867,12 @@ the API (`JOBS_MODE=inline`, ARCHITECTURE §10.2).
 
 ## 19. Admin API (`admin.py` + `admin_*.py`) — every `AdminApi` method in `workoutiq-admin/src/shared/lib/api/types.ts`
 
-All under `/v1/admin`, cookie auth + CSRF on writes, every write audited, list endpoints accept `limit` up to 500
-and return `total`. 409 `conflict` carries `details` for locked deletes and overlaps. Images are sent in one request; videos use the presigned flow
+All under `/v1/admin`. The admin web app reaches them through its own server-side forwarder
+(`workoutiq-admin/src/server/apiProxy.ts`, ARCHITECTURE §6.3): the browser calls the admin's own `/api/v1/…`, and the
+forwarder sends `Authorization: Bearer <access token>` (kept in NextAuth's encrypted cookie, never in the browser).
+CSRF is checked there (`Sec-Fetch-Site` must be `same-origin` when present; writes must carry the admin's `Origin`),
+so no CORS is needed for the admin; the backend's cookie + `X-CSRF-Token` mode is still accepted but unused. Every
+write audited, list endpoints accept `limit` up to 500 and return `total`. 409 `conflict` carries `details` for locked deletes and overlaps. Images are sent in one request; videos use the presigned flow
 (ARCHITECTURE §11).
 
 | AdminApi method | Method + path | Perm |
@@ -949,7 +950,7 @@ versions; the 3D model versions were removed on 2026-12-12, DECISIONS D-22: the 
 - Field problems are 422 with the API's one path style (§2): `routines[0].exercises[1].sets`, `portions[0].grams`,
   `movement_steps[2]`, the same from the schema and from the service's own rules; a taken name, slug or
   routine id is `errors.already_used`. Free text is refused (422 `too_long`) above its column's length (program
-  and routine name 80, routine focus 60, group name 40 on create and 60 on rename, food name and Hindi name 80,
+  and routine name 80, routine focus 60, group name 40 on create and 60 on rename, food name 80,
   portion label 80, food source 600) and when it holds a NUL character (`field_invalid`).
 - Program routine ids are global and never reused: no two routines share one, and a logged workout keeps its
   routine's id (`routine_ref`). A routine removed from a program is archived (hidden, its id stays taken). A new
@@ -957,8 +958,7 @@ versions; the 3D model versions were removed on 2026-12-12, DECISIONS D-22: the 
   names its routine by `routine_id`, or by `routine_index` (its place in `routines`, 0-based) for a new one; an
   id the admin sends that another routine has or had is 422 `already_used`. A program is saved routine by
   routine (by id):
-  what only the seed writes (Hindi text, target weights) stays while its English text is unchanged; a food's
-  portions likewise (by id). `estimated_minutes` in a routine is ignored (the server works it out).
+  what only the seed writes (target weights) stays; a food's portions likewise (by id). `estimated_minutes` in a routine is ignored (the server works it out).
 - Deleting a catalogue item (exercise, program, food, muscle group) always archives it (`archived_at`): it
   leaves every list and public read, history keeps pointing at it, its key, slug and name are never given out
   again, and the seed never brings it back.
@@ -1001,7 +1001,7 @@ Me            {id, email, email_verified, has_password, role: user|admin|content
                status, profile: Profile, goals: Goals|null, settings: Settings, restored_at|null}
                (plan: from the subscriptions, API.md §15; goals is null until PUT /v1/me/goals; restored_at: §4.6
                item 11)
-Profile       {full_name, date_of_birth, height_cm, sex_for_formulas: male|female|prefer_not_to_say|null,
+Profile       {full_name, date_of_birth, height_cm, gender: male|female|prefer_not_to_say|null,
                anatomical_model, units, active_program_id|null, avatar_url|null}   (avatar_url: a 5-minute link, owner only)
 Goals         {goal, experience, activity_level|null, days_per_week, workout_minutes, equipment_preset, equipment_ids,
                diet_type|null, diet_modifiers}   (onboarding.json names and values)
@@ -1115,8 +1115,8 @@ ActivityGoal  {id, metric: steps|active_minutes, period: daily|weekly, target, a
 Muscle        {id (key), display_name, common_name, group, location, primary_function, secondary_function|null,
                related: [id], layer: superficial|deep, views}
 MuscleGroup   {id, display_name, group_word, order, icon|null, icon_label|null}   (icon: the group's glyph described
-               for whoever draws it, English in both languages, not shown; icon_label: the glyph's screen-reader
-               label, translated. Both null on a group made in the admin)
+               for whoever draws it, not shown; icon_label: the glyph's screen-reader
+               label. Both null on a group made in the admin)
 Equipment     {id, display_name}
 WorkoutCategory {id, name, description, level, days_per_week, equipment_note}
 ExerciseCard  {id, name, category, difficulty: beginner|intermediate|advanced, exercise_type: compound|isolation|stretching|cardio,
@@ -1128,7 +1128,7 @@ Exercise      ExerciseCard + {slug, description, starting_position, movement_ste
                muscles: [{id, role}], media: {image: {status, url}, video: {status, url}}, similar: [id]}
                (similar = up to 6 exercises of the same kind — strength, stretching or cardio — sharing the
                most primary muscles)
-CatalogSnapshot {catalog_version, lang: en|hi, muscles: [Muscle], muscle_groups: [MuscleGroup],
+CatalogSnapshot {catalog_version, lang: en, muscles: [Muscle], muscle_groups: [MuscleGroup],
                exercises: [CatalogExercise], exercise_muscles: [CatalogMapping], equipment: [Equipment],
                workout_categories: [WorkoutCategory]}   (GET /v1/catalog: the seed files' shapes, §6)
 CatalogExercise {id, name, slug, category, description, difficulty: beginner|intermediate|advanced,
@@ -1143,7 +1143,7 @@ Program       {id, name, category_id, level, weeks, days_per_week, access: free|
                routines}
                schedule = [{day: mon…sun, routine_id|null}]; routines = [{id, name, focus, estimated_minutes,
                exercises: [{exercise_id, sets, reps, rest_s, notes}]}]
-Food          {id, display_name, hindi_name|null, diet_tags, category, state, per_100g, portions, estimate, source,
+Food          {id, display_name, diet_tags, category, state, per_100g, portions, estimate, source,
                note|null, flag|null}
                per_100g = {kcal, protein_g, carbs_g, fat_g}; portions = [{id, label, grams, approx, basis, flag|null}]
 MealPlan      {id, name, diet_type, modifiers, sample, meals: {breakfast|lunch|snack|dinner: [{food_id,

@@ -7,7 +7,6 @@ from app.api.deps import (
     ACCESS_COOKIE,
     CSRF_COOKIE,
     REFRESH_COOKIE,
-    AppSettings,
     AuthServiceDep,
     ClientIp,
     CurrentUser,
@@ -17,7 +16,6 @@ from app.api.deps import (
     current_user,
     rate_limit,
 )
-from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.messages import ErrorCode
 from app.core.security import new_csrf_token
@@ -94,16 +92,16 @@ async def google_sign_in(body: GoogleSignInRequest, google: GoogleSignInServiceD
 
 @router.post("/admin/login")
 async def admin_login(
-    body: LoginRequest, auth: AuthServiceDep, ip: ClientIp, response: Response, settings: AppSettings
+    body: LoginRequest, auth: AuthServiceDep, ip: ClientIp, response: Response
 ) -> AdminSession:
     session, tokens = await auth.admin_login(body.email, body.password, ip)
-    set_session_cookies(response, tokens, settings)
+    set_session_cookies(response, tokens)
     return session
 
 
 @router.post("/refresh", response_model=Tokens, responses={204: {"description": "Admin: new cookies"}})
 async def refresh(
-    request: Request, auth: AuthServiceDep, settings: AppSettings, body: RefreshRequest | None = None
+    request: Request, auth: AuthServiceDep, body: RefreshRequest | None = None
 ) -> Tokens | Response:
     """Phone: refresh token in the body → new pair in the body. Admin: `wiq_rt` cookie → new cookies, 204."""
     if body and body.refresh_token:
@@ -113,7 +111,7 @@ async def refresh(
         raise AppError(ErrorCode.UNAUTHENTICATED)
     check_csrf(request)
     response = Response(status_code=204)
-    set_session_cookies(response, await auth.refresh(cookie), settings)
+    set_session_cookies(response, await auth.refresh(cookie))
     return response
 
 
@@ -148,18 +146,14 @@ async def change_password(
     caller: CurrentUser,
     auth: AuthServiceDep,
     ip: ClientIp,
-    settings: AppSettings,
 ) -> Tokens | Response:
-    """This device stays signed in with a new pair. Phone (Bearer): the pair in the body. Admin (cookies):
-    new cookies, 204."""
-    phone = "Authorization" in request.headers
-    new_tokens = await auth.change_password(
-        caller, body.current_password, body.new_password, ip, "mobile" if phone else "admin"
-    )
-    if phone:
+    """This device stays signed in with a new pair of the same client (phone or admin). Bearer: the pair in
+    the body. Cookies: new cookies, 204."""
+    new_tokens = await auth.change_password(caller, body.current_password, body.new_password, ip)
+    if "Authorization" in request.headers:
         return new_tokens
     response = Response(status_code=204)
-    set_session_cookies(response, new_tokens, settings)
+    set_session_cookies(response, new_tokens)
     return response
 
 
@@ -183,9 +177,10 @@ async def confirm_email_change(
     await auth.confirm_email_change(caller.user, body.new_email, body.code, ip)
 
 
-def set_session_cookies(response: Response, tokens: Tokens, settings: Settings) -> None:
-    """httpOnly session cookies plus a readable CSRF cookie the admin echoes in `X-CSRF-Token`."""
-    refresh_max_age = settings.refresh_token_ttl_days * 86400
+def set_session_cookies(response: Response, tokens: Tokens) -> None:
+    """httpOnly session cookies plus a readable CSRF cookie the admin echoes in `X-CSRF-Token`. They last
+    as long as the sign-in, whichever client it is (a phone token may come by cookie too)."""
+    refresh_max_age = tokens.refresh_expires_in
     response.set_cookie(
         ACCESS_COOKIE,
         tokens.access_token,

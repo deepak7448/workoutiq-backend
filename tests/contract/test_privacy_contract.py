@@ -45,7 +45,7 @@ ADMIN_DEMO = WORKSPACE / "fitzone-design" / "data" / "admin_demo.json"
 EXPORT_HEADS = {re.split(r"[.\[]", path)[0] for path in SYNC_PRIVACY["export_fields"]}
 PHONE_LIB = WORKSPACE / "workoutiq-mobile" / "lib"
 SETTINGS_SRC = PHONE_LIB / "app" / "modules" / "settings"
-PHONE_EXPORT = SETTINGS_SRC / "controllers" / "data_export.dart"
+PHONE_EXPORT = PHONE_LIB / "app" / "data" / "services" / "data_export.dart"
 PHONE_ACCOUNT = SETTINGS_SRC.parents[1] / "data" / "services" / "account_service.dart"
 PHONE_DELETE = (
     SETTINGS_SRC / "controllers" / "delete_account_controller.dart",

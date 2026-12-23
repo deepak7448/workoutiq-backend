@@ -17,7 +17,10 @@ through an Alembic migration. Date: 2026-12-15.
 **Migration numbers (2026-12-16):** the first 27 migrations (`0000`–`0026`) were replaced by one, `0001`
 (`alembic/versions/0001_initial_schema.py`), which builds the same schema (user decision, before any deploy). The
 numbers in this document and in BUILD_PLAN.md / DECISIONS.md name those old steps: they say when a thing was added,
-not a file you can find today. New migrations go on from `0002`.
+not a file you can find today. **Again on 2026-12-23** (user, D-23): `0002`–`0008` (change-email codes, food
+preferences, water target / saved muscles, meal plans, saved programs / program days, the admin sign-in data step,
+English only) were folded into `0001`; a schema dump of both is the same. The live database is emptied first. New
+migrations go on from `0002`.
 
 Spec §22 lists 31 tables; 28 are here under the same names (marked **§22**). The other three (`anatomy_models`,
 `anatomy_meshes`, `anatomy_model_structures`) were removed in `0021` (user decision 2026-12-12, D-22). Tables the other sources need are
@@ -35,7 +38,7 @@ marked with their source. Table and column names here are the ones used in [API.
 | Foreign keys | Always declared. `ON DELETE CASCADE` from a user to their private rows; `RESTRICT` from personal data to catalogue rows (an exercise in someone's history can't be hard-deleted, see §15). |
 | Enums | `text` + `CHECK (col IN (…))`, not Postgres enum types: adding a value is a one-line migration. |
 | Catalogue ids | Catalogue rows have a UUID `id` **and** a `key text UNIQUE NOT NULL CHECK (key ~ '^[a-z0-9_]+$')` holding the id from `fitzone-design/data` (`flat_bench_press`, `pectoralis_major_clavicular`). The API shows `key` as the public `id`, because the phone, the admin and the apps' 3D mesh names all use these ids today (AGENTS.md "Muscle IDs … One ID per structure, everywhere"). Foreign keys use the UUID. **D-17: default taken in phase 2.** |
-| Translations | Catalogue rows have `i18n jsonb NOT NULL DEFAULT '{}'` shaped `{"hi": {"name": "…", "description": "…"}}` from `data/i18n/hi_IN/*.json`. |
+| Language | English only (user, 2026-12-23): `0008` dropped the Hindi `i18n` columns and `nutrition_foods.hindi_name`. |
 | Owner | Private rows have `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE` and an index starting with `user_id`. |
 | Extensions | `pgcrypto` (gen_random_uuid), `citext` (emails), `pg_trgm` (search), `btree_gist` (no-overlap featured dates). |
 | Naming | SQLAlchemy naming convention so constraint names are stable in migrations: `pk_%(table)s`, `fk_%(table)s_%(col)s_%(referred)s`, `uq_%(table)s_%(cols)s` (every column of the constraint, `column_0_N_name`), `ix_…`, `ck_…`. |
@@ -85,8 +88,8 @@ UNIQUE (provider, subject); index (user_id).
 | client | text | CHECK in (`mobile`, `admin`); the client of the current sign-in |
 | token_hash | bytea NOT NULL | SHA-256 of the live refresh token's id; tokens are never stored. The token it replaced is recognised through its derived successor (15 s after `rotated_at`), so one hash is enough (user decision 2026-12-10) |
 | rotated_at | ts NULL | last real rotation |
-| expires_at | ts NOT NULL | the sign-in's end: 30 days after sign-in, not extended by refresh |
-| revoked_at | ts NULL | logout, reset, theft, suspension |
+| expires_at | ts NOT NULL | the sign-in's end: 30 days after a phone sign-in, 12 hours after an admin sign-in; not extended by refresh |
+| revoked_at | ts NULL | logout, reset, theft, suspension, staff idle limit (an admin sign-in not refreshed for more than `ADMIN_IDLE_MINUTES`) |
 | created_at | ts | the sign-in |
 | last_used_at | ts | last refresh |
 No `updated_at`. Built by the phase 1 migration `0001` (edited in place before any deploy). Index (expires_at)
@@ -112,7 +115,7 @@ purge deletes rows `retention.email_code_days` after it.
 | full_name | text(80) NULL | onboarding `full_name` |
 | date_of_birth | date NULL | 18+ check at register |
 | height_cm | num(4,1) NULL | CHECK 50–272 |
-| sex_for_formulas | text NULL | CHECK in (`male`, `female`, `prefer_not_to_say`) (`0007`); optional, the answer as given (onboarding.json); formulas use only male/female and treat the rest as not known (PLAN.md decision 9) |
+| gender | text NULL | CHECK in (`male`, `female`, `prefer_not_to_say`); optional, the answer as given (onboarding.json); formulas use only male/female and treat the rest as not known (PLAN.md decision 9) |
 | anatomical_model | text NOT NULL DEFAULT 'male' | CHECK in (`male`, `female`) |
 | units | text NOT NULL DEFAULT 'kg' | CHECK in (`kg`, `lb`) (onboarding.json weight units) |
 | avatar_object_key | text NULL | private bucket |
@@ -133,7 +136,7 @@ purge deletes rows `retention.email_code_days` after it.
 ### `user_settings` (1 : 1; `user_id` PK) — export group "other settings"
 | theme | text DEFAULT 'dark' | CHECK in (`dark`, `light`, `system`) |
 |---|---|---|
-| language | text DEFAULT 'en' | CHECK in (`en`, `hi`) |
+| language | text DEFAULT 'en' | CHECK `= 'en'` (English only, `0008`; kept because the phone sends it) |
 | hr_to_account | bool NOT NULL DEFAULT false | "Save heart rate to your account" (sync_privacy.json `hr_sync.default` false) |
 | hr_to_account_changed_at | ts NULL | |
 | activity_to_account | bool NOT NULL DEFAULT false | "Save activity to your account" (D-8 option A, phase 4b): activity is stored only while on; off deletes day totals, sessions and connections (goals stay) |
@@ -170,12 +173,11 @@ count get max + 1, … (`int4`, so years of edits can't overflow it). The defaul
 |---|---|---|
 | display_name | text(60) UNIQUE | admin rename keeps it unique |
 | group_word | text(40) | |
-| icon, icon_label | text(300) NULL, text(80) NULL | the group's glyph described for whoever draws it (English only), and its screen-reader label (Hindi in `i18n`); `0023`, which also fills them from the seed files. NULL on a group made in the admin |
+| icon, icon_label | text(300) NULL, text(80) NULL | the group's glyph described for whoever draws it (English only), and its screen-reader label; `0023`, which also fills them from the seed files. NULL on a group made in the admin |
 | sort_order | int2 | `order` in JSON |
 | custom | bool DEFAULT false | created in the admin (only these can be deleted, and only when empty) |
 | updated_by, admin_edited_at | uuid NULL FK users SET NULL, ts NULL | see `exercises` (`0013`, `0015`) |
 | archived_at | ts NULL | an admin delete archives the group (`0015`); its name stays taken |
-| i18n | jsonb | |
 
 ### `anatomical_muscles` §22 — seed `muscles.json`
 | key | text UNIQUE | spec §6 id = the base name of the apps' 3D meshes |
@@ -186,7 +188,6 @@ count get max + 1, … (`int4`, so years of edits can't overflow it). The defaul
 | secondary_function | text(600) NULL | NULL for 3 muscles in the data |
 | layer | text | CHECK in (`superficial`, `deep`) |
 | views | text[] | subset of (`front`, `back`, `left`, `right`) |
-| i18n | jsonb | |
 No delete endpoint: muscles are never deleted (admin `types.ts` muscles.deleteGroup note). Index (group_id).
 
 ### `muscle_related` — `muscles.json related`
@@ -194,10 +195,10 @@ PK (muscle_id, related_muscle_id), both FK anatomical_muscles CASCADE; CHECK (mu
 `position int2` (the seed's list order, which the API keeps). No id/timestamps.
 
 ### `equipment` §22 — seed `equipment.json`
-`key`, `display_name text(60)`, `i18n`.
+`key`, `display_name text(60)`.
 
 ### `workout_categories` (spec §12; seed `workout_categories.json`)
-`key`, `name text(60)`, `description text(300)`, `level text`, `days_per_week int2`, `equipment_note text(200)`, `i18n`.
+`key`, `name text(60)`, `description text(300)`, `level text`, `days_per_week int2`, `equipment_note text(200)`.
 
 ### `exercises` §22 — seed `exercises.json`
 | Column | Type | Notes |
@@ -218,10 +219,7 @@ PK (muscle_id, related_muscle_id), both FK anatomical_muscles CASCADE; CHECK (mu
 | updated_by | uuid NULL FK users SET NULL | the staff member who last edited it (NULL once that account is purged) |
 | admin_edited_at | ts NULL | set by every admin write (edit, publish, delete); NULL = untouched seed row, which the seed may update (§17). Not `updated_by`: a purged staff account would blank that and reopen the row to the seed (`0015`) |
 | archived_at | ts NULL | soft delete (§15): every admin delete |
-| i18n | jsonb | |
-Indexes: GIN `name gin_trgm_ops`; (status, category); (difficulty). Hindi name search
-(`i18n->'hi'->>'name'`) has no index: Alembic can't compare expression indexes, and a few hundred rows scan in well under
-a millisecond; add one in a hand-written migration if the catalogue grows a lot.
+Indexes: GIN `name gin_trgm_ops`; (status, category); (difficulty).
 
 ### `exercise_equipment` §22 — `exercises.json equipment_ids`
 PK (exercise_id, equipment_id); FKs CASCADE / RESTRICT; `position int2` (the seed's list order, which the API
@@ -303,7 +301,6 @@ helper tables are added.
 | status | text DEFAULT 'draft' | programs: draft/published; custom routines: always `published` |
 | archived_at | ts NULL | an admin delete (§15) |
 | updated_by, admin_edited_at | uuid NULL FK users SET NULL, ts NULL | see `exercises` (`0013`, `0015`) |
-| i18n | jsonb | |
 CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL` and `category_id`, `level`,
 `days_per_week`, `description` NOT NULL (the public ProgramCard never has them null); `kind='custom_routine'` ⇒
 `owner_user_id IS NOT NULL AND client_id IS NOT NULL`. Partial UNIQUE (owner_user_id, client_id). Index (kind, status).
@@ -317,7 +314,6 @@ CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL` and `ca
 | estimated_minutes | int2 | |
 | position | int2 NULL | UNIQUE (plan_id, position) DEFERRABLE INITIALLY DEFERRED, so the seed can reorder routines in one transaction; NULL exactly when archived (CHECK `position_if_live`, `0016`) |
 | archived_at | timestamptz NULL | a program routine removed in the admin or dropped from the files: archived, never deleted, so its key stays taken (logged workouts keep it as `routine_ref`); hidden from every program view; the seed never revives or moves one (`0016`) |
-| i18n | jsonb | |
 
 ### `workout_plan_exercises` §22
 | routine_id | uuid FK workout_plan_routines CASCADE | |
@@ -329,7 +325,6 @@ CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL` and `ca
 | rest_s | int2 | CHECK 0–900 |
 | notes | text(200) NULL | |
 | target_kg | num(6,2) NULL | custom routines carry a kg |
-| i18n | jsonb | (+) the Hindi `notes` (programs.json overlay) |
 Index (exercise_id) for usage checks.
 
 ### `workout_plan_schedule` (+) — the week
@@ -518,7 +513,6 @@ goes off and on disconnect (the person's own settings).
 | key | text UNIQUE | `paneer` |
 |---|---|---|
 | display_name | text(80) | |
-| hindi_name | text(80) NULL | a search alias in Latin letters; NULL for 3 foods in the data |
 | diet_tags | text[] | subset of (`veg`, `vegan`, `egg`, `non_veg`) |
 | category, state | text | |
 | kcal_100g, protein_g_100g, carbs_g_100g, fat_g_100g | num(6,2) | CHECK ≥ 0 |
@@ -527,15 +521,14 @@ goes off and on disconnect (the person's own settings).
 | note, flag | text NULL | |
 | archived_at | ts NULL | an admin delete (§15) |
 | updated_by, admin_edited_at | uuid NULL FK users SET NULL, ts NULL | see `exercises` (`0013`, `0015`) |
-| i18n | jsonb | |
-GIN trigram on display_name and hindi_name.
+GIN trigram on display_name.
 
 ### `food_portions` (+) — `foods.json foods[].portions`
 `food_id` FK CASCADE, `key text`, `label text(80)`, `grams num(7,2) CHECK > 0`, `approx bool`, `basis text`,
-`flag text NULL`, `position int2`, `i18n`. UNIQUE (food_id, key).
+`flag text NULL`, `position int2`. UNIQUE (food_id, key).
 
 ### `meal_plans` §22 — `foods.json meal_plans.plans` (sample days, not prescriptions)
-`key`, `name text(80)`, `diet_type text`, `modifiers text[]`, `sample bool DEFAULT true`, `i18n`.
+`key`, `name text(80)`, `diet_type text`, `modifiers text[]`, `sample bool DEFAULT true`.
 
 ### `meal_plan_items` §22
 `meal_plan_id` FK CASCADE, `meal text CHECK in (breakfast, lunch, snack, dinner)`, `food_id` FK RESTRICT,
@@ -822,7 +815,7 @@ batch, each file is tried alone and only the rows whose files went are removed.
 | Account | Login blocked at once and a notice emailed; `purge_account` (queued at once; the nightly sweep retries) deletes every row and object; their reports stay without `description` and the staff `note` (user decision 2026-12-12); `deletion_log` row kept | backups age out: 14 days daily, weekly dumps 30 days (phase 11) |
 | Refresh tokens | deleted `refresh_token_days` (7) after expiry | config `retention` |
 | Email codes | deleted `email_code_days` (1) after expiry | config |
-| Staging uploads | rows and files deleted `staging_upload_hours` (24) after the PUT window; bucket rule `staging/` 1 day (phase 11) | config |
+| Staging uploads | rows and files deleted `staging_upload_hours` (24) after the PUT window; bucket rule `staging/` 1 day (phase 11). One still `pending` 1 h after its check was queued is rejected first (`upload_failed`; an empty media slot shows `failed`) | config; the 1 h is code (`STUCK_UPLOAD_HOURS`) |
 | Data exports | file deleted after `export_file_hours` (24; bucket rule `exports/` 1 day, phase 11), row after `export_row_days` (30) | config |
 | subscription_events | `store_events_months` (24) | config (store disputes) |
 | audit_logs | `audit_log_months` (24, at least 24: the database refuses younger, `0017`, and any TRUNCATE, `0018`) | config; DPDP Rules ask for logs ≥ 1 year |
@@ -856,7 +849,6 @@ Rules:
 - One transaction for the whole load; bumps `configuration.catalog_version` (an integer) only when something
   changed.
 - `featured_items` are loaded only into an empty table: once there, they belong to the admin.
-- Hindi overlays merge into `i18n.hi` by id.
 - `--with-demo` (dev and staging only, refused when `ENV=prod`) also loads the sample people and history.
 
 | File | Table(s) | Notes |
@@ -872,7 +864,6 @@ Rules:
 | `anatomy_manifest.json` | — (not read: the phone and the admin bundle the 3D body and its manifest, D-22) | |
 | `subscription.json` | `subscription_products` | example prices flagged; store product ids come from env (D-4) |
 | `admin_demo.json` | `featured_items` (real ids); `app_config` only repeats the code's configuration defaults and rules (a test keeps them equal) | `users`, `admin_staff`, `reports`, `subscribers`, `audit_log`, `analytics` are **sample** → only with `--with-demo`. `roles.matrix` → read by `core/permissions.py` at startup; `upload_limits` → config defaults (D-14) |
-| `i18n/hi_IN/*.json` | `i18n` columns of the tables above | |
 | `demo.json` | only with `--with-demo`: the demo user (email `demo@example.com`, see below), profile, goals, settings, history as `user_workouts`/sets, measurements, custom routine, favourites | demo password from env `DEMO_PASSWORD`, never from the JSON. **Phase 2 loads the verified account, profile (name, units, active program) and settings**; history (phase 3), measurements, goals, custom routine and favourites (phase 5) come with their tables |
 
 Read at runtime as **rules** (not tables): `coach.json` (self-harm/red-flag/safety patterns, prompts, access),

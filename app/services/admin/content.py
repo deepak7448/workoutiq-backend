@@ -312,13 +312,13 @@ class AdminContentService:
     async def muscles(self, params: CatalogueParams) -> CataloguePage[Muscle]:
         page = await repo.muscles(self.session, params)
         return CataloguePage(
-            items=[muscle_body(row, "en") for row in page.items],
+            items=[muscle_body(row) for row in page.items],
             next_cursor=page.next_cursor,
             total=page.total,
         )
 
     async def muscle(self, key: str) -> Muscle:
-        return muscle_body(await self.find_muscle(key), "en")
+        return muscle_body(await self.find_muscle(key))
 
     async def find_muscle(self, key: str, lock: bool = False) -> AnatomicalMuscle:
         row = await repo.muscle(self.session, key, lock)
@@ -494,8 +494,8 @@ class AdminContentService:
         exercises: dict[str, tuple[uuid.UUID, str]],
     ) -> list[uuid.UUID]:
         """Upserts the routines by id (a new one gets the next free id) and rewrites their exercises; returns
-        the routine row ids in order. Removed routines are archived. What only the seed writes stays: a Hindi
-        text while its English one is unchanged, and target weights."""
+        the routine row ids in order. Removed routines are archived. What only the seed writes stays: target
+        weights."""
         sent = [routine.id for routine in routines if routine.id]
         await repo.archive_routines_except(self.session, row.id, sent)
         new_keys = iter(await self.new_routine_keys(row.key or "", sent, len(routines) - len(sent)))
@@ -506,10 +506,7 @@ class AdminContentService:
         saved_rows = []
         for position, (key, routine) in enumerate(zip(keys, routines, strict=True)):
             saved = kept.get(key) or WorkoutPlanRoutine(plan_id=row.id, key=key)
-            focus = routine.focus.strip()
-            if saved.focus != focus:
-                saved.i18n = {}  # the Hindi focus no longer says the same
-            saved.name, saved.focus, saved.position = routine.name.strip(), focus, position
+            saved.name, saved.focus, saved.position = routine.name.strip(), routine.focus.strip(), position
             saved.estimated_minutes = estimated_minutes(routine.exercises)
             self.session.add(saved)
             saved_rows.append(saved)
@@ -527,8 +524,6 @@ class AdminContentService:
                         reps=item.reps.strip(),
                         rest_s=item.rest_s,
                         notes=item.notes,
-                        # The Hindi notes while the English ones are unchanged.
-                        i18n=old_item.i18n if old_item and old_item.notes == item.notes else {},
                         target_kg=old_item.target_kg if old_item else None,
                     )
                 )
@@ -575,11 +570,11 @@ class AdminContentService:
     async def foods(self, params: CatalogueParams) -> CataloguePage[Food]:
         page = await repo.foods(self.session, params)
         return CataloguePage(
-            items=[food_body(row, "en") for row in page.items], next_cursor=page.next_cursor, total=page.total
+            items=[food_body(row) for row in page.items], next_cursor=page.next_cursor, total=page.total
         )
 
     async def food(self, key: str) -> Food:
-        return food_body(await self.find_food(key), "en")
+        return food_body(await self.find_food(key))
 
     async def find_food(self, key: str, lock: bool = False) -> NutritionFood:
         row = await repo.food(self.session, key, lock)
@@ -635,10 +630,8 @@ class AdminContentService:
         check(fields)
 
     async def fill_food(self, row: NutritionFood, body: io.FoodInput) -> None:
-        """Portions are saved by id: a kept one keeps its row (people's logs point at it) and its Hindi
-        label while the English one is unchanged; the others go."""
+        """Portions are saved by id: a kept one keeps its row (people's logs point at it); the others go."""
         row.display_name = body.display_name.strip()
-        row.hindi_name = body.hindi_name.strip() or None
         row.category = body.category.strip()
         row.state = body.state.strip()
         row.kcal_100g = decimal(body.kcal)
@@ -669,10 +662,7 @@ class AdminContentService:
                 taken.add(key)
                 saved = FoodPortion(food_id=row.id, key=key)
                 self.session.add(saved)
-            label = portion.label.strip()
-            if saved.label != label:
-                saved.i18n = {}  # the Hindi label no longer says the same
-            saved.label = label
+            saved.label = portion.label.strip()
             saved.grams = decimal(portion.grams)
             saved.approx = portion.approx
             saved.basis = portion.basis

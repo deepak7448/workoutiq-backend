@@ -492,6 +492,16 @@ async def old_uploads(session: AsyncSession, hours: int, limit: int) -> list[tup
     return [(row.id, row.staging_key or None) for row in await session.execute(query)]
 
 
+async def stuck_uploads(session: AsyncSession, hours: int, limit: int) -> list[uuid.UUID]:
+    """Uploads whose check has been `pending` this long (`updated_at` moves to pending when it is queued)."""
+    query = (
+        select(MediaUpload.id)
+        .where(MediaUpload.status == "pending", older_than(MediaUpload.updated_at, "hours", hours))
+        .limit(limit)
+    )
+    return list(await session.scalars(query))
+
+
 async def delete_uploads(session: AsyncSession, ids: list[uuid.UUID]) -> None:
     await session.execute(delete(MediaUpload).where(MediaUpload.id.in_(ids)))
 

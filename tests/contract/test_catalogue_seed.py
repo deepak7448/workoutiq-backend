@@ -1,9 +1,6 @@
-"""The catalogue API serves the seed field for field, under the same readable ids, in English and Hindi.
-
-English is checked against fitzone-design/data (read in place). Hindi is checked against the phone's own
-documents, workoutiq-mobile/assets/data/hi_IN (the seed with the Hindi overlay merged in by
-tool/sync_data.dart), so a pass means the phone can switch from its bundled JSON to the API and show the same
-text."""
+"""The catalogue API serves the seed field for field, under the same readable ids, checked against
+fitzone-design/data (read in place), so a pass means the phone can switch from its bundled JSON to the API and
+show the same text."""
 
 import json
 from pathlib import Path
@@ -17,16 +14,14 @@ from tests.helpers import bearer, premium_plan, sign_up
 pytestmark = pytest.mark.contract
 
 ROOT = Path(__file__).resolve().parents[3]
-DOCS = {"en": ROOT / "fitzone-design" / "data", "hi": ROOT / "workoutiq-mobile" / "assets" / "data" / "hi_IN"}
+DATA = ROOT / "fitzone-design" / "data"
 ALL = {"limit": "500"}
 # API.md §20: media slots are objects with a status and the thumbnail is a URL, so these differ on purpose.
 REPLACED_BY_DESIGN = {"media", "thumbnail"}
 
-each_language = pytest.mark.parametrize("lang", ["en", "hi"])
 
-
-def read(lang: str, name: str) -> Any:
-    return json.loads((DOCS[lang] / name).read_text())
+def read(name: str) -> Any:
+    return json.loads((DATA / name).read_text())
 
 
 def by_id(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -39,13 +34,12 @@ def assert_same(api_row: dict[str, Any], seed_row: dict[str, Any], skip: set[str
     assert {k: api_row[k] for k in keys} == {k: seed_row[k] for k in keys}, seed_row.get("id")
 
 
-async def get(api: Api, path: str, lang: str = "en", **params: str) -> Any:
-    response = await api.client.get(path, params=params, headers={"Accept-Language": lang})
+async def get(api: Api, path: str, **params: str) -> Any:
+    response = await api.client.get(path, params=params)
     assert response.status_code == 200, response.text
     return response.json()
 
 
-@each_language
 @pytest.mark.parametrize(
     ("path", "file"),
     [
@@ -54,14 +48,13 @@ async def get(api: Api, path: str, lang: str = "en", **params: str) -> Any:
         ("/api/v1/workout-categories", "workout_categories.json"),
     ],
 )
-async def test_small_lists_are_the_seed(catalog_api: Api, lang: str, path: str, file: str) -> None:
-    assert by_id(await get(catalog_api, path, lang)) == by_id(read(lang, file))
+async def test_small_lists_are_the_seed(catalog_api: Api, path: str, file: str) -> None:
+    assert by_id(await get(catalog_api, path)) == by_id(read(file))
 
 
-@each_language
-async def test_muscles_are_the_seed(catalog_api: Api, lang: str) -> None:
-    served = by_id((await get(catalog_api, "/api/v1/muscles", lang, **ALL))["items"])
-    seed = by_id(read(lang, "muscles.json"))
+async def test_muscles_are_the_seed(catalog_api: Api) -> None:
+    served = by_id((await get(catalog_api, "/api/v1/muscles", **ALL))["items"])
+    seed = by_id(read("muscles.json"))
 
     assert served.keys() == seed.keys()
     for muscle_id, row in seed.items():
@@ -69,11 +62,10 @@ async def test_muscles_are_the_seed(catalog_api: Api, lang: str) -> None:
         assert_same(served[muscle_id], row)
 
 
-@each_language
-async def test_exercises_are_the_seed(catalog_api: Api, lang: str) -> None:
-    mapping = read("en", "exercise_muscles.json")
-    for row in read(lang, "exercises.json"):
-        body = await get(catalog_api, f"/api/v1/exercises/{row['id']}", lang)
+async def test_exercises_are_the_seed(catalog_api: Api) -> None:
+    mapping = read("exercise_muscles.json")
+    for row in read("exercises.json"):
+        body = await get(catalog_api, f"/api/v1/exercises/{row['id']}")
 
         assert_same(body, row, skip=REPLACED_BY_DESIGN)
         roles = sorted((m["muscle_id"], m["role"]) for m in mapping if m["exercise_id"] == row["id"])
@@ -81,7 +73,7 @@ async def test_exercises_are_the_seed(catalog_api: Api, lang: str) -> None:
 
 
 async def test_exercise_detail_keeps_every_seed_field(catalog_api: Api) -> None:
-    row = read("en", "exercises.json")[0]
+    row = read("exercises.json")[0]
     body = await get(catalog_api, f"/api/v1/exercises/{row['id']}")
 
     assert set(row) - set(body) - REPLACED_BY_DESIGN == set()
@@ -95,28 +87,22 @@ async def test_seed_list_order_is_kept(catalog_api: Api) -> None:
     assert exercise["equipment_ids"] == ["dumbbells", "bench"]
 
 
-@each_language
-async def test_programs_are_the_seed(catalog_api: Api, lang: str, monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_programs_are_the_seed(catalog_api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("app.services.users.plan_of", premium_plan)
     premium = bearer((await sign_up(catalog_api, "asha@example.com"))["tokens"])
-    seed = by_id(read(lang, "programs.json")["programs"])
-    # The phone's documents leave out the Premium mark (DECISIONS D-24); the canonical file has it.
-    access = {row["id"]: row["access"] for row in read("en", "programs.json")["programs"]}
+    seed = by_id(read("programs.json")["programs"])
 
-    cards = await get(catalog_api, "/api/v1/programs", lang, **ALL)
+    cards = await get(catalog_api, "/api/v1/programs", **ALL)
     assert set(by_id(cards["items"])) == set(seed)
     for program_id, row in seed.items():
-        response = await catalog_api.client.get(
-            f"/api/v1/programs/{program_id}", headers={"Accept-Language": lang} | premium
-        )
-        assert response.json() == row | {"access": access[program_id]}
+        response = await catalog_api.client.get(f"/api/v1/programs/{program_id}", headers=premium)
+        assert response.json() == row
 
 
-@each_language
-async def test_foods_are_the_seed(catalog_api: Api, lang: str) -> None:
-    served = by_id((await get(catalog_api, "/api/v1/nutrition/foods", lang, **ALL))["items"])
+async def test_foods_are_the_seed(catalog_api: Api) -> None:
+    served = by_id((await get(catalog_api, "/api/v1/nutrition/foods", **ALL))["items"])
 
-    for row in read(lang, "foods.json")["foods"]:
+    for row in read("foods.json")["foods"]:
         body = served[row["id"]]
         assert_same(body, row, skip={"portions"})
         assert [p["id"] for p in body["portions"]] == [p["id"] for p in row["portions"]], row["id"]
@@ -125,17 +111,18 @@ async def test_foods_are_the_seed(catalog_api: Api, lang: str) -> None:
 
 
 async def test_foods_keep_every_seed_field(catalog_api: Api) -> None:
-    row = read("en", "foods.json")["foods"][0]
+    row = read("foods.json")["foods"][0]
     body = await get(catalog_api, f"/api/v1/nutrition/foods/{row['id']}")
 
-    assert set(row) - set(body) == set()
+    # English only (user, 2026-12-23): the server no longer serves `hindi_name`, which content-curator is
+    # removing from foods.json (pending.md).
+    assert set(row) - set(body) - {"hindi_name"} == set()
     assert set(row["portions"][0]) - set(body["portions"][0]) == set()
 
 
-@each_language
-async def test_meal_plans_are_the_seed(catalog_api: Api, lang: str) -> None:
-    served = by_id(await get(catalog_api, "/api/v1/nutrition/meal-plans", lang))
-    seed = by_id(read(lang, "foods.json")["meal_plans"]["plans"])
+async def test_meal_plans_are_the_seed(catalog_api: Api) -> None:
+    served = by_id(await get(catalog_api, "/api/v1/nutrition/meal-plans"))
+    seed = by_id(read("foods.json")["meal_plans"]["plans"])
 
     assert set(served) == set(seed)
     for plan_id, row in seed.items():

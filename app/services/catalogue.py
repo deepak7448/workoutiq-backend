@@ -1,6 +1,6 @@
-"""The public catalogue: muscles, exercises, programs and foods, in English or Hindi.
+"""The public catalogue: muscles, exercises, programs and foods.
 
-Responses are cached in Redis as gzipped JSON per (path, validated parameters, language, catalogue version),
+Responses are cached in Redis as gzipped JSON per (path, validated parameters, catalogue version),
 and the same make the ETag, so a new seed or admin publish (which bumps the version) changes both at once
 (ARCHITECTURE §19).
 """
@@ -17,7 +17,6 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
-from app.core.i18n import Language, localized
 from app.core.messages import ErrorCode
 from app.core.pagination import CataloguePage, CatalogueParams
 from app.models.catalogue import AnatomicalMuscle, Exercise
@@ -33,9 +32,9 @@ from app.services.users import require_premium
 CACHE_TTL_S = 3600
 # Raise it when an answer gains or loses a field: the same catalogue version then gets new ETags and cache
 # entries, so no phone or cache keeps the old shape.
-BODY_FORMAT = 2
+BODY_FORMAT = 3
 Body = BaseModel | list[Any]
-# An exercise's translated texts (the rest are ids, enums and numbers).
+# An exercise's texts (the rest are ids, enums and numbers).
 EXERCISE_TEXTS = (
     "description",
     "starting_position",
@@ -64,10 +63,10 @@ class CatalogueService:
 
     # --- caching ---
 
-    async def etag(self, lang: Language, path: str, params: tuple[object, ...]) -> str:
+    async def etag(self, path: str, params: tuple[object, ...]) -> str:
         """`params` are validated models and values, serialised in their fixed field order."""
         version, _ = await self.catalog_version()
-        digest = hashlib.sha256(to_json([BODY_FORMAT, version, lang, path, params])).hexdigest()[:32]
+        digest = hashlib.sha256(to_json([BODY_FORMAT, version, path, params])).hexdigest()[:32]
         return f'"{digest}"'
 
     async def cached_gzip(self, etag: str, build: Callable[[], Awaitable[Body]], *, store: bool) -> bytes:
@@ -84,41 +83,46 @@ class CatalogueService:
 
     async def meta(self) -> out.CatalogMeta:
         version, updated_at = await self.catalog_version()
-        return out.CatalogMeta(catalog_version=version, i18n_reviewed=False, updated_at=updated_at)
+        return out.CatalogMeta(catalog_version=version, updated_at=updated_at)
 
     # --- muscles ---
 
-    async def muscle_groups(self, lang: Language) -> list[out.MuscleGroup]:
+    async def muscle_groups(self) -> list[out.MuscleGroup]:
         return [
             out.MuscleGroup(
                 id=group.key,
                 order=group.sort_order,
                 icon=group.icon,
-                **localized(group, lang, "display_name", "group_word", "icon_label"),
+                **values_of(group, "display_name", "group_word", "icon_label"),
             )
             for group in await repo.muscle_groups(self.session)
         ]
 
     async def muscles(
-        self, filters: out.MuscleFilters, request: CatalogueParams, lang: Language
+        self,
+        filters: out.MuscleFilters,
+        request: CatalogueParams,
     ) -> CataloguePage[out.Muscle]:
         rows = await repo.muscles(self.session, filters, request)
         return CataloguePage(
-            items=[muscle_body(row, lang) for row in rows.items],
+            items=[muscle_body(row) for row in rows.items],
             next_cursor=rows.next_cursor,
             total=rows.total,
         )
 
-    async def muscle(self, key: str, lang: Language) -> out.Muscle:
-        return muscle_body(await self.find(repo.muscle(self.session, key)), lang)
+    async def muscle(self, key: str) -> out.Muscle:
+        return muscle_body(await self.find(repo.muscle(self.session, key)))
 
     async def muscle_exercises(
-        self, key: str, role: str | None, request: CatalogueParams, lang: Language
+        self,
+        key: str,
+        role: str | None,
+        request: CatalogueParams,
     ) -> CataloguePage[out.MuscleExercise]:
         muscle = await self.find(repo.muscle(self.session, key))
         rows = await repo.muscle_exercises(self.session, muscle.id, role, request)
         return CataloguePage(
-            items=[out.MuscleExercise(**card(row, lang), role=row_role) for row, row_role in rows.items],
+            items=[out.MuscleExercise(**card(row), role=row_role) for row, row_role in rows.items],
             next_cursor=rows.next_cursor,
             total=rows.total,
         )
@@ -126,22 +130,24 @@ class CatalogueService:
     # --- exercises, equipment ---
 
     async def exercises(
-        self, filters: out.ExerciseFilters, request: CatalogueParams, lang: Language
+        self,
+        filters: out.ExerciseFilters,
+        request: CatalogueParams,
     ) -> CataloguePage[out.ExerciseCard]:
         rows = await repo.exercises(self.session, filters, request)
         return CataloguePage(
-            items=[out.ExerciseCard(**card(row, lang)) for row in rows.items],
+            items=[out.ExerciseCard(**card(row)) for row in rows.items],
             next_cursor=rows.next_cursor,
             total=rows.total,
         )
 
-    async def exercise(self, key: str, lang: Language) -> out.Exercise:
+    async def exercise(self, key: str) -> out.Exercise:
         row = await self.find(repo.exercise(self.session, key))
         slots = {slot.kind: out.MediaSlot(status=slot.status, url=None) for slot in row.media}
         pending = out.MediaSlot(status="pending", url=None)
         return out.Exercise(
-            **card(row, lang),
-            **localized(row, lang, *EXERCISE_TEXTS),
+            **card(row),
+            **values_of(row, *EXERCISE_TEXTS),
             slug=row.slug,
             recommended_sets=row.recommended_sets,
             equipment_match=row.equipment_match,
@@ -150,26 +156,26 @@ class CatalogueService:
             similar=list(await repo.similar_exercises(self.session, row)),
         )
 
-    async def equipment(self, lang: Language) -> list[out.Equipment]:
+    async def equipment(self) -> list[out.Equipment]:
         return [
-            out.Equipment(id=row.key, **localized(row, lang, "display_name"))
+            out.Equipment(id=row.key, **values_of(row, "display_name"))
             for row in await repo.equipment(self.session)
         ]
 
-    async def workout_categories(self, lang: Language) -> list[out.WorkoutCategory]:
+    async def workout_categories(self) -> list[out.WorkoutCategory]:
         return [
             out.WorkoutCategory(
                 id=row.key,
                 level=row.level,
                 days_per_week=row.days_per_week,
-                **localized(row, lang, "name", "description", "equipment_note"),
+                **values_of(row, "name", "description", "equipment_note"),
             )
             for row in await repo.workout_categories(self.session)
         ]
 
     # --- the snapshot ---
 
-    async def snapshot(self, lang: Language) -> out.CatalogSnapshot:
+    async def snapshot(self) -> out.CatalogSnapshot:
         """Everything published, in the shape and order of the phone's seed files, in a fixed number of
         queries."""
         version, _ = await self.catalog_version()
@@ -180,26 +186,27 @@ class CatalogueService:
         )
         return out.CatalogSnapshot(
             catalog_version=version,
-            lang=lang,
-            muscles=[muscle_body(row, lang) for row in await repo.all_muscles(self.session)],
-            muscle_groups=await self.muscle_groups(lang),
-            exercises=[catalog_exercise(row, lang) for row in exercises],
+            muscles=[muscle_body(row) for row in await repo.all_muscles(self.session)],
+            muscle_groups=await self.muscle_groups(),
+            exercises=[catalog_exercise(row) for row in exercises],
             exercise_muscles=[
                 out.CatalogMapping(exercise_id=key, muscle_id=link.muscle.key, role=link.role)
                 for key, link in links
             ],
-            equipment=await self.equipment(lang),
-            workout_categories=await self.workout_categories(lang),
+            equipment=await self.equipment(),
+            workout_categories=await self.workout_categories(),
         )
 
     # --- programs ---
 
     async def programs(
-        self, filters: out.ProgramFilters, request: CatalogueParams, lang: Language
+        self,
+        filters: out.ProgramFilters,
+        request: CatalogueParams,
     ) -> CataloguePage[out.ProgramCard]:
         rows = await repo.programs(self.session, filters, request)
         return CataloguePage(
-            items=[out.ProgramCard(**program_card(row, lang)) for row in rows.items],
+            items=[out.ProgramCard(**program_card(row)) for row in rows.items],
             next_cursor=rows.next_cursor,
             total=rows.total,
         )
@@ -219,11 +226,11 @@ class CatalogueService:
             await require_premium(self.meta_service, caller.user.id)
         return True
 
-    async def program(self, key: str, lang: Language) -> out.Program:
+    async def program(self, key: str) -> out.Program:
         row = await self.find(repo.program(self.session, key))
         days = sorted(row.schedule, key=lambda day: WEEKDAYS.index(day.weekday))
         return out.Program(
-            **program_card(row, lang),
+            **program_card(row),
             schedule=[
                 out.ScheduleDay(day=day.weekday, routine_id=day.routine.key if day.routine else None)
                 for day in days
@@ -233,14 +240,14 @@ class CatalogueService:
                     id=routine.key or "",
                     name=routine.name,
                     estimated_minutes=routine.estimated_minutes,
-                    **localized(routine, lang, "focus"),
+                    **values_of(routine, "focus"),
                     exercises=[
                         out.RoutineExercise(
                             exercise_id=item.exercise.key,
                             sets=item.sets,
                             reps=item.reps,
                             rest_s=item.rest_s,
-                            **localized(item, lang, "notes"),
+                            **values_of(item, "notes"),
                         )
                         for item in routine.exercises
                     ],
@@ -252,17 +259,19 @@ class CatalogueService:
     # --- nutrition ---
 
     async def foods(
-        self, filters: out.FoodFilters, request: CatalogueParams, lang: Language
+        self,
+        filters: out.FoodFilters,
+        request: CatalogueParams,
     ) -> CataloguePage[out.Food]:
         rows = await repo.foods(self.session, filters, request)
         return CataloguePage(
-            items=[food_body(row, lang) for row in rows.items], next_cursor=rows.next_cursor, total=rows.total
+            items=[food_body(row) for row in rows.items], next_cursor=rows.next_cursor, total=rows.total
         )
 
-    async def food(self, key: str, lang: Language) -> out.Food:
-        return food_body(await self.find(repo.food(self.session, key)), lang)
+    async def food(self, key: str) -> out.Food:
+        return food_body(await self.find(repo.food(self.session, key)))
 
-    async def meal_plans(self, lang: Language) -> list[out.MealPlan]:
+    async def meal_plans(self) -> list[out.MealPlan]:
         plans = []
         for plan in await repo.meal_plans(self.session):
             meals: dict[str, list[out.MealItem]] = {meal: [] for meal in MEALS}
@@ -279,7 +288,7 @@ class CatalogueService:
                     modifiers=plan.modifiers,
                     sample=plan.sample,
                     meals=meals,
-                    **localized(plan, lang, "name"),
+                    **values_of(plan, "name"),
                 )
             )
         return plans
@@ -291,21 +300,24 @@ class CatalogueService:
         return row
 
 
+def values_of(row: Any, *fields: str) -> dict[str, Any]:
+    """`{field: row.field}`, for the text fields a response copies from its row."""
+    return {field: getattr(row, field) for field in fields}
+
+
 def gzip_json(body: Body) -> bytes:
     # mtime=0: the same body always gives the same bytes.
     return gzip.compress(to_json(body), mtime=0)
 
 
-def muscle_body(row: AnatomicalMuscle, lang: Language) -> out.Muscle:
+def muscle_body(row: AnatomicalMuscle) -> out.Muscle:
     return out.Muscle(
         id=row.key,
         group=row.group.key,
         related=[muscle.key for muscle in row.related],
         layer=row.layer,
         views=row.views,
-        **localized(
-            row, lang, "display_name", "common_name", "location", "primary_function", "secondary_function"
-        ),
+        **values_of(row, "display_name", "common_name", "location", "primary_function", "secondary_function"),
     )
 
 
@@ -316,7 +328,7 @@ def media_status(row: Exercise) -> str:
     return "ready" if "ready" in statuses else "failed" if "failed" in statuses else "pending"
 
 
-def card(row: Exercise, lang: Language) -> dict[str, Any]:
+def card(row: Exercise) -> dict[str, Any]:
     """The ExerciseCard fields, shared by lists, a muscle's exercises and the detail."""
     return {
         "id": row.key,
@@ -327,11 +339,11 @@ def card(row: Exercise, lang: Language) -> dict[str, Any]:
         "primary_muscles": [m.muscle.key for m in row.muscles if m.role == "primary"],
         "thumbnail_url": None,
         "media_status": media_status(row),
-        **localized(row, lang, "name"),
+        **values_of(row, "name"),
     }
 
 
-def catalog_exercise(row: Exercise, lang: Language) -> out.CatalogExercise:
+def catalog_exercise(row: Exercise) -> out.CatalogExercise:
     return out.CatalogExercise(
         id=row.key,
         slug=row.slug,
@@ -344,11 +356,11 @@ def catalog_exercise(row: Exercise, lang: Language) -> out.CatalogExercise:
         thumbnail=None,
         media=None,
         media_status=media_status(row),
-        **localized(row, lang, "name", *EXERCISE_TEXTS),
+        **values_of(row, "name", *EXERCISE_TEXTS),
     )
 
 
-def program_card(row: WorkoutPlan, lang: Language) -> dict[str, Any]:
+def program_card(row: WorkoutPlan) -> dict[str, Any]:
     return {
         "id": row.key,
         "name": row.name,
@@ -357,15 +369,14 @@ def program_card(row: WorkoutPlan, lang: Language) -> dict[str, Any]:
         "weeks": row.weeks,
         "days_per_week": row.days_per_week,
         "access": row.access,
-        **localized(row, lang, "description"),
+        **values_of(row, "description"),
     }
 
 
-def food_body(row: NutritionFood, lang: Language) -> out.Food:
+def food_body(row: NutritionFood) -> out.Food:
     return out.Food(
         id=row.key,
         display_name=row.display_name,
-        hindi_name=row.hindi_name,
         diet_tags=row.diet_tags,
         category=row.category,
         state=row.state,
@@ -382,7 +393,7 @@ def food_body(row: NutritionFood, lang: Language) -> out.Food:
                 approx=p.approx,
                 basis=p.basis,
                 flag=p.flag,
-                **localized(p, lang, "label"),
+                **values_of(p, "label"),
             )
             for p in row.portions
         ],

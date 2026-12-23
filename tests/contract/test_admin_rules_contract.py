@@ -414,7 +414,7 @@ def food_input(item: dict[str, Any]) -> dict[str, Any]:
     portions = [{key: value for key, value in p.items() if value is not None} for p in item["portions"]]
     names = ("display_name", "category", "state", "diet_tags", "source")
     body: dict[str, Any] = {key: item[key] for key in names} | item["per_100g"]
-    return body | {"hindi_name": item["hindi_name"] or "", "portions": portions}
+    return body | {"portions": portions}
 
 
 def muscle_input(item: dict[str, Any]) -> dict[str, Any]:

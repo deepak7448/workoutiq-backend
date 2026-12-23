@@ -189,7 +189,6 @@ class Portion(BaseModel):
 class Food(BaseModel):
     id: str
     display_name: str
-    hindi_name: str | None
     diet_tags: list[str]
     category: str
     state: str
@@ -226,8 +225,6 @@ class MealPlan(BaseModel):
 
 class CatalogMeta(BaseModel):
     catalog_version: int
-    # The Hindi overlays are machine-written and not yet reviewed (pending.md "Content & copy").
-    i18n_reviewed: bool
     updated_at: datetime | None
 
 
@@ -270,10 +267,11 @@ class CatalogMapping(BaseModel):
 
 
 class CatalogSnapshot(BaseModel):
-    """The whole published catalogue in one language; each list is the seed file of the same name."""
+    """The whole published catalogue; each list is the seed file of the same name."""
 
     catalog_version: int
-    lang: Literal["en", "hi"]
+    # Always English. The phone checks it matches the language it asked for.
+    lang: Literal["en"] = "en"
     muscles: list[Muscle]
     muscle_groups: list[MuscleGroup]
     exercises: list[CatalogExercise]

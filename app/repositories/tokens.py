@@ -10,6 +10,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.auth import RefreshToken, User
 
 
+async def lock(session: AsyncSession, user_id: uuid.UUID) -> RefreshToken | None:
+    """Locks the user's row in `users` and returns their token row, locked too, until the commit.
+
+    The `users` lock makes sign-ins of one person run one after the other even when there is no token row
+    yet, or only a revoked one: the second always sees, and replaces, the first. The token-row lock makes a
+    sign-out or refresh sent meanwhile wait, then find its family gone."""
+    await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
+    return await session.scalar(select(RefreshToken).where(RefreshToken.user_id == user_id).with_for_update())
+
+
 async def start(
     session: AsyncSession,
     *,
@@ -19,15 +29,8 @@ async def start(
     token_hash: bytes,
     expires_at: datetime,
     now: datetime,
-) -> uuid.UUID | None:
-    """A new sign-in replaces the user's row, whatever the client. Returns the family it replaced if that one
-    was still live (its access tokens must stop at once).
-
-    The user's row in `users` is locked first, so sign-ins of one person run one after the other even when
-    there is no token row yet, or only a revoked one: the second always sees, and replaces, the first."""
-    await session.execute(select(User.id).where(User.id == user_id).with_for_update(key_share=True))
-    old = await session.scalar(select(RefreshToken).where(RefreshToken.user_id == user_id))
-    replaced = old.family_id if old and old.revoked_at is None and old.expires_at > now else None
+) -> None:
+    """A new sign-in replaces the user's row, whatever the client. Call `lock` first."""
     values = {
         "family_id": family_id,
         "client": client,
@@ -43,7 +46,6 @@ async def start(
         .values(user_id=user_id, **values)
         .on_conflict_do_update(index_elements=["user_id"], set_=values)
     )
-    return replaced
 
 
 async def rotate(
@@ -55,11 +57,13 @@ async def rotate(
     next_hash: bytes,
     now: datetime,
     grace: timedelta,
+    admin_used_since: datetime,
 ) -> RefreshToken | None:
     """One atomic UPDATE. Accepts the live token (and rotates it to `next_hash`), or, within `grace` of the
     last rotation, the token that rotation replaced: its successor is `next_hash`, which the row already holds
     (two refreshes sent at once). `rotated_at` only moves on a real rotation, so retries can't stretch the
-    window. None when the token isn't accepted."""
+    window. An admin sign-in must also have been used (signed in or refreshed) at or after `admin_used_since`.
+    None when the token isn't accepted."""
     rotating = RefreshToken.token_hash == presented
     just_replaced = (RefreshToken.token_hash == next_hash) & (RefreshToken.rotated_at > now - grace)
     statement = (
@@ -69,6 +73,7 @@ async def rotate(
             RefreshToken.family_id == family_id,
             RefreshToken.revoked_at.is_(None),
             RefreshToken.expires_at > now,
+            or_(RefreshToken.client != "admin", RefreshToken.last_used_at >= admin_used_since),
             or_(rotating, just_replaced),
         )
         .values(

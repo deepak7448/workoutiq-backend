@@ -47,7 +47,7 @@ async def foods(
     return await catalog_response(
         request,
         catalogue,
-        lambda lang: catalogue.foods(filters, page, lang),
+        lambda: catalogue.foods(filters, page),
         (filters, page.limit, page.offset),
         cache=filters.q is None,
     )
@@ -55,7 +55,7 @@ async def foods(
 
 @router.get("/foods/{food_id}", response_model=out.Food)
 async def food(food_id: PathKey, request: Request, catalogue: CatalogueServiceDep) -> Response:
-    return await catalog_response(request, catalogue, lambda lang: catalogue.food(food_id, lang))
+    return await catalog_response(request, catalogue, lambda: catalogue.food(food_id))
 
 
 @router.get("/meal-plans", response_model=list[out.MealPlan])

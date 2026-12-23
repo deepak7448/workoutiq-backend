@@ -20,8 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.clients.storage import DeleteFailed, Storage
 from app.repositories import privacy as repo
 from app.services.account_deletion import purge_account
+from app.services.admin.media import REFUSALS
 from app.services.export import LOST_EXPORT_HOURS
 from app.services.meta import MetaService
+from app.services.uploads import give_up
 
 log = structlog.get_logger()
 
@@ -35,6 +37,10 @@ PURGES_PER_RUN = 100
 ORPHAN_HEART_RATE_DAYS = 30
 # Nights the orphan sweep looks back past its 30 days, so a week of missed nightly purges still catches up.
 ORPHAN_HEART_RATE_WINDOW_DAYS = 7
+# A check still pending after this never finishes (a lost job): a video check, the longest, ends within about
+# 20 min with its 3 tries. The sweep rejects it with `upload_failed`, so the admin shows "upload again" and an
+# empty media slot `failed` instead of waiting for good (admin sign-in review R3).
+STUCK_UPLOAD_HOURS = 1
 
 Batch = Callable[[int], Awaitable[Sequence[Any]]]
 FileRows = list[tuple[uuid.UUID, str | None]]
@@ -124,6 +130,7 @@ async def purge_expired(
         ("stuck_exports", rows(repo.fail_stuck_exports, LOST_EXPORT_HOURS)),
         ("export_files", files(repo.expired_export_files, repo.mark_exports_expired)),
         ("exports", rows(repo.old_exports, keep.export_row_days)),
+        ("stuck_uploads", rows(give_up_stuck_uploads, STUCK_UPLOAD_HOURS)),
         ("uploads", files(repo.old_uploads, repo.delete_uploads, keep.staging_upload_hours)),
         ("audit_logs", rows(repo.old_audit_rows, keep.audit_log_months)),
         ("store_events", rows(repo.old_store_events, keep.store_events_months)),
@@ -143,6 +150,14 @@ async def purge_expired(
         log.error("purge_expired_incomplete", failed=failed, unpurged_accounts=unpurged, **removed)
         raise PurgeFailed(", ".join(failed))
     return removed
+
+
+async def give_up_stuck_uploads(session: AsyncSession, hours: int, limit: int) -> list[uuid.UUID]:
+    """Each one as the worker gives up on a check (locked, still pending, its own commit)."""
+    upload_ids = await repo.stuck_uploads(session, hours, limit)
+    for upload_id in upload_ids:
+        await give_up(session, upload_id, REFUSALS)
+    return upload_ids
 
 
 async def retry_purges(

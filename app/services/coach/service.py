@@ -24,7 +24,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.ai import CoachAI, Message, Usage
 from app.core.errors import AppError, field_error, rate_limited
-from app.core.i18n import Language
 from app.core.instants import utc_today
 from app.core.messages import ErrorCode, FieldError
 from app.core.pagination import KeysetPage, KeysetParams
@@ -118,13 +117,11 @@ class CoachService:
         # The model answer this request is about to stream, until its stream starts (see `finish`).
         self.unstarted: PendingAnswer | None = None
 
-    async def chat(
-        self, user: User, request: ChatRequest, lang: Language, answer_id: uuid.UUID
-    ) -> AsyncGenerator[Event]:
-        question = self.question(request, lang)
+    async def chat(self, user: User, request: ChatRequest, answer_id: uuid.UUID) -> AsyncGenerator[Event]:
+        question = self.question(request)
         fixed = self.rules.fixed_kind(question)
         if fixed:
-            return await self.fixed_reply(user, request, question, fixed, lang, answer_id)
+            return await self.fixed_reply(user, request, question, fixed, answer_id)
 
         await require_premium(self.meta, user.id)
         ai = await self.running_ai()
@@ -158,7 +155,7 @@ class CoachService:
         )
         # Nothing stays open while the model answers: the connection goes back to the pool.
         await self.session.commit()
-        messages = chat_messages(context, history, question, lang)
+        messages = chat_messages(context, history, question)
         answer = PendingAnswer(ai, user.id, conversation_id, question_id, answer_id, day, messages, limits)
         self.unstarted = answer
         return self.model_events(answer)
@@ -169,11 +166,10 @@ class CoachService:
         request: ChatRequest,
         question: str,
         kind: FixedKind,
-        lang: Language,
         answer_id: uuid.UUID,
     ) -> AsyncGenerator[Event]:
         """Saved like any chat, so it shows in the person's list (free users' too), up to the day's cap."""
-        reply = self.rules.replies[lang][kind]
+        reply = self.rules.replies[kind]
         limits = await self.meta.coach_limits()
         # Never refused (decision A): a conversation that is gone or someone else's gets a new one, not a 404.
         # Locked before the day's count, in the same order as a model answer (conversation, then usage).
@@ -297,10 +293,10 @@ class CoachService:
             raise AppError(ErrorCode.COACH_DISABLED)
         return self.ai
 
-    def question(self, request: ChatRequest, lang: Language) -> str:
+    def question(self, request: ChatRequest) -> str:
         if request.message is not None:
             return request.message
-        label = self.rules.prompt_labels[lang].get(request.prompt_id or "")
+        label = self.rules.prompt_labels.get(request.prompt_id or "")
         if label is None:
             raise field_error("prompt_id", FieldError.FIELD_INVALID)
         return label

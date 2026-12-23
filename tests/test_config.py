@@ -230,6 +230,41 @@ def test_smtp_port_and_timeout_are_bounded(env: pytest.MonkeyPatch, name: str, v
         load()
 
 
+TOKEN_LIFETIME_BOUNDS = {
+    "ACCESS_TOKEN_TTL_S": (60, 900),
+    "REFRESH_TOKEN_TTL_DAYS": (1, 90),
+    "ADMIN_REFRESH_TOKEN_TTL_HOURS": (1, 12),
+    # Not under the admin's 30-minute idle sign-out + one 15-minute access token (review S2).
+    "ADMIN_IDLE_MINUTES": (45, 60),
+}
+JUST_OUTSIDE = [(name, low - 1) for name, (low, _) in TOKEN_LIFETIME_BOUNDS.items()] + [
+    (name, high + 1) for name, (_, high) in TOKEN_LIFETIME_BOUNDS.items()
+]
+AT_THE_EDGE = [(name, edge) for name, edges in TOKEN_LIFETIME_BOUNDS.items() for edge in edges]
+
+
+@pytest.mark.parametrize(("name", "value"), JUST_OUTSIDE)
+def test_token_lifetimes_are_bounded(env: pytest.MonkeyPatch, name: str, value: int) -> None:
+    env.setenv(name, str(value))
+
+    with pytest.raises(ValidationError, match=name.lower()):
+        load()
+
+
+@pytest.mark.parametrize(("name", "value"), AT_THE_EDGE)
+def test_token_lifetimes_at_their_bounds_load(env: pytest.MonkeyPatch, name: str, value: int) -> None:
+    env.setenv(name, str(value))
+
+    assert getattr(load(), name.lower()) == value
+
+
+def test_default_token_lifetimes_load(env: pytest.MonkeyPatch) -> None:
+    settings = load()
+
+    assert (settings.access_token_ttl_s, settings.refresh_token_ttl_days) == (900, 30)
+    assert (settings.admin_refresh_token_ttl_hours, settings.admin_idle_minutes) == (12, 45)
+
+
 # --- the AI coach (DECISIONS D-2) ---
 
 

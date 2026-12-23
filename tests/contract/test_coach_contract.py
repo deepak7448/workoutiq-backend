@@ -23,7 +23,6 @@ pytestmark = pytest.mark.contract
 
 DATA = Path(__file__).resolve().parents[3] / "fitzone-design" / "data"
 SEED_COACH = json.loads((DATA / "coach.json").read_text())
-SEED_COACH_HI = json.loads((DATA / "i18n" / "hi_IN" / "coach.json").read_text())
 
 COACH_API = section(API_MD, "13")
 CONVERSATIONS = "/api/v1/ai-coach/conversations"
@@ -142,8 +141,6 @@ async def test_the_same_key_replays_the_same_stream_without_a_second_answer(api:
 def test_api_md_lists_the_coach_json_prompts() -> None:
     assert documented_prompt_ids("whose label has no") == prompt_ids(SEED_COACH, placeholder=False)
     assert documented_prompt_ids("contextual") == prompt_ids(SEED_COACH, placeholder=True)
-    # A Hindi caller's prompt_id is looked up in the Hindi overlay (`Accept-Language`).
-    assert prompt_ids(SEED_COACH_HI, placeholder=False) == prompt_ids(SEED_COACH, placeholder=False)
 
 
 @pytest.mark.parametrize("prompt", SEED_COACH["prompts"], ids=[p["id"] for p in SEED_COACH["prompts"]])
@@ -306,5 +303,4 @@ def test_openapi_pages_the_lists_and_deletes_with_204(openapi: dict[str, Any]) -
     "code", ["coach_daily_limit", "coach_disabled", "coach_quota_reached", "premium_required"]
 )
 def test_each_coach_refusal_has_copy(code: str) -> None:
-    for doc in ("copy_states.json", "i18n/hi_IN/copy_states.json"):
-        assert json.loads((DATA / doc).read_text())["errors"].get(code), doc
+    assert json.loads((DATA / "copy_states.json").read_text())["errors"].get(code)

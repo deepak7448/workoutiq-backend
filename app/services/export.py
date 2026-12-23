@@ -50,7 +50,7 @@ log = structlog.get_logger()
 
 BUILD_EXPORT_JOB = "build_data_export"
 # Each export reads every row and photo of the person: a bound on that work, not a product choice.
-# The app says this number in its text: `export_daily_limit` in copy_states.json (en and hi_IN). Change both.
+# The app says this number in its text: `export_daily_limit` in copy_states.json. Change both.
 EXPORTS_PER_DAY = 3
 # A running export older than this lost its job (the queue was emptied, the worker died between tries): the
 # next request and the nightly sweep mark it failed. Longer than a live job can run (3 tries of at most 15 min

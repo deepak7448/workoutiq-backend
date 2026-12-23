@@ -633,7 +633,6 @@ async def test_a_schedule_day_names_one_routine_of_the_program(catalog_api: Api,
         ),
         ("muscle-groups", {"name": "G" * 41, "order": 9}, "name"),
         ("foods", food_body(display_name="F" * 81), "display_name"),
-        ("foods", food_body(hindi_name="H" * 81), "hindi_name"),
         ("foods", food_body(portions=[{"label": "L" * 81, "grams": 100}]), "portions[0].label"),
     ],
 )
@@ -693,16 +692,12 @@ async def test_a_nul_character_is_a_field_error(
     assert field in response.json()["error"]["fields"]
 
 
-async def test_saving_a_program_keeps_its_hindi_text_and_target_weights(edited_catalog: Api) -> None:
+async def test_saving_a_program_keeps_its_target_weights(edited_catalog: Api) -> None:
     api = edited_catalog
     editor = await staff(api, "content_editor")
     async with api.db() as db:
         key = await db.scalar(
-            text(
-                "SELECT p.key FROM workout_plans p JOIN workout_plan_routines r ON r.plan_id = p.id"
-                " JOIN workout_plan_exercises e ON e.routine_id = r.id"
-                " WHERE p.kind = 'program' AND r.i18n <> '{}' AND e.i18n <> '{}' LIMIT 1"
-            )
+            text("SELECT key FROM workout_plans WHERE kind = 'program' ORDER BY key LIMIT 1")
         )
         await db.execute(
             text(
@@ -713,7 +708,7 @@ async def test_saving_a_program_keeps_its_hindi_text_and_target_weights(edited_c
         )
         await db.commit()
     seed_only = text(
-        "SELECT r.key, r.i18n, e.position, e.i18n, e.target_kg FROM workout_plans p"
+        "SELECT r.key, e.position, e.target_kg FROM workout_plans p"
         " JOIN workout_plan_routines r ON r.plan_id = p.id"
         " JOIN workout_plan_exercises e ON e.routine_id = r.id WHERE p.key = :k ORDER BY r.key, e.position"
     )
@@ -728,42 +723,14 @@ async def test_saving_a_program_keeps_its_hindi_text_and_target_weights(edited_c
     )
 
     assert saved.status_code == 200, saved.text
-    assert saved.json() == held
+    # The server works out each routine's `estimated_minutes` (API.md §19), so a seed value may change.
+    assert without_minutes(saved.json()) == without_minutes(held)
     async with api.db() as db:
         assert (await db.execute(seed_only, {"k": key})).all() == before
 
 
-async def test_saving_a_food_keeps_its_hindi_portion_labels(edited_catalog: Api) -> None:
-    api = edited_catalog
-    editor = await staff(api, "content_editor")
-    async with api.db() as db:
-        key = await db.scalar(
-            text(
-                "SELECT f.key FROM nutrition_foods f JOIN food_portions p ON p.food_id = f.id"
-                " WHERE p.i18n <> '{}' ORDER BY f.key LIMIT 1"
-            )
-        )
-    labels = text(
-        "SELECT p.key, p.i18n FROM food_portions p JOIN nutrition_foods f ON f.id = p.food_id"
-        " WHERE f.key = :k ORDER BY p.key"
-    )
-    async with api.db() as db:
-        before = (await db.execute(labels, {"k": key})).all()
-    food = (await api.client.get(f"{ADMIN}/foods/{key}", headers=editor)).json()
-    portions = [{k: v for k, v in p.items() if v is not None} for p in food["portions"]]
-    body = {k: food[k] for k in ("display_name", "category", "state", "diet_tags", "source")} | food[
-        "per_100g"
-    ]
-
-    saved = await api.client.put(
-        f"{ADMIN}/foods/{key}",
-        headers=editor,
-        json=body | {"hindi_name": food["hindi_name"] or "", "portions": portions},
-    )
-
-    assert saved.status_code == 200, saved.text
-    async with api.db() as db:
-        assert (await db.execute(labels, {"k": key})).all() == before
+def without_minutes(program: dict[str, Any]) -> dict[str, Any]:
+    return program | {"routines": [routine | {"estimated_minutes": None} for routine in program["routines"]]}
 
 
 async def test_a_published_program_takes_only_published_exercises(edited_catalog: Api) -> None:

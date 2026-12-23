@@ -54,8 +54,7 @@ class EmailRejected(Exception):
         self.code = code
 
 
-# English only for now; a Hindi copy would sit next to each file as `<template>.hi.html` / `.hi.txt`.
-# The copy is interim (D-5 copy, content-curator).
+# English only. The copy is interim (D-5 copy, content-curator).
 TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "templates" / "email"
 
 

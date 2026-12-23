@@ -38,7 +38,7 @@ async def test_patch_profile_changes_only_sent_fields(api: Api) -> None:
         ),
         ({"height_cm": 300}, "height_cm", "errors.too_large"),
         ({"plan": "premium"}, "plan", "errors.field_invalid"),
-        ({"sex_for_formulas": "other"}, "sex_for_formulas", "errors.field_invalid"),
+        ({"gender": "other"}, "gender", "errors.field_invalid"),
     ],
 )
 async def test_patch_profile_validation(api: Api, body: dict[str, object], field: str, key: str) -> None:
@@ -141,6 +141,7 @@ async def test_saved_programs_and_program_days(api: Api) -> None:
         (plan_meal(slot="brunch"), "meal_plans.veg_day.own_1.slot"),
         (plan_meal(name="x" * 41), "meal_plans.veg_day.own_1.name"),
         ({"meal_plans": {f"plan_{i}": {} for i in range(51)}}, "meal_plans"),
+        ({"language": "hi"}, "language"),  # English only (user, 2026-12-23)
         ({"water_target_glasses": 0}, "water_target_glasses"),
         ({"water_target_glasses": 61}, "water_target_glasses"),
         ({"saved_muscles": ["trapezius"] * 201}, "saved_muscles"),
@@ -186,8 +187,8 @@ async def test_prefer_not_to_say_is_kept_as_the_answer(api: Api) -> None:
     headers = await signed_in(api)
 
     response = await api.client.patch(
-        "/api/v1/me/profile", headers=headers, json={"sex_for_formulas": "prefer_not_to_say"}
+        "/api/v1/me/profile", headers=headers, json={"gender": "prefer_not_to_say"}
     )
 
     assert response.status_code == 200
-    assert response.json()["sex_for_formulas"] == "prefer_not_to_say"
+    assert response.json()["gender"] == "prefer_not_to_say"

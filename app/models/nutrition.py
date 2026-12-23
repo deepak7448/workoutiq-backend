@@ -9,19 +9,18 @@ from sqlalchemy import CheckConstraint, ForeignKey, Index, Numeric, SmallInteger
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, CatalogueKey, Timestamps, Translated, UuidPk, key_check, max_length, one_of
+from app.db.base import Base, CatalogueKey, Timestamps, UuidPk, key_check, max_length, one_of
 from app.models.auth import owner_fk
 from app.models.catalogue import trigram_index
 
 MEALS = ("breakfast", "lunch", "snack", "dinner")
 
 
-class NutritionFood(UuidPk, Timestamps, CatalogueKey, Translated, Base):
+class NutritionFood(UuidPk, Timestamps, CatalogueKey, Base):
     __tablename__ = "nutrition_foods"
     __table_args__ = (
         key_check(),
         max_length("display_name", 80),
-        max_length("hindi_name", 80),
         max_length("source", 600),
         CheckConstraint("diet_tags <@ ARRAY['veg', 'vegan', 'egg', 'non_veg']", name="diet_tags"),
         CheckConstraint(
@@ -29,12 +28,9 @@ class NutritionFood(UuidPk, Timestamps, CatalogueKey, Translated, Base):
             name="per_100g_not_negative",
         ),
         trigram_index("ix_nutrition_foods_display_name_trgm", "display_name"),
-        trigram_index("ix_nutrition_foods_hindi_name_trgm", "hindi_name"),
     )
 
     display_name: Mapped[str] = mapped_column(Text)
-    # A search alias in Latin letters ("paneer"), not a translation.
-    hindi_name: Mapped[str | None] = mapped_column(Text)
     diet_tags: Mapped[list[str]] = mapped_column(ARRAY(Text))
     category: Mapped[str] = mapped_column(Text)
     state: Mapped[str] = mapped_column(Text)
@@ -55,7 +51,7 @@ class NutritionFood(UuidPk, Timestamps, CatalogueKey, Translated, Base):
     portions: Mapped[list["FoodPortion"]] = relationship(order_by=lambda: FoodPortion.position, lazy="raise")
 
 
-class FoodPortion(UuidPk, Timestamps, Translated, Base):
+class FoodPortion(UuidPk, Timestamps, Base):
     __tablename__ = "food_portions"
     __table_args__ = (
         UniqueConstraint("food_id", "key"),
@@ -73,7 +69,7 @@ class FoodPortion(UuidPk, Timestamps, Translated, Base):
     position: Mapped[int] = mapped_column(SmallInteger)
 
 
-class MealPlan(UuidPk, Timestamps, CatalogueKey, Translated, Base):
+class MealPlan(UuidPk, Timestamps, CatalogueKey, Base):
     """Sample days, not prescriptions."""
 
     __tablename__ = "meal_plans"

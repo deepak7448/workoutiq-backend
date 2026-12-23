@@ -14,7 +14,6 @@ from app.api.deps import (
     CoachServiceDep,
     CurrentUser,
     IdempotencyKey,
-    Lang,
     RedisDep,
     current_user,
     personal_reads,
@@ -52,7 +51,6 @@ async def chat(
     caller: CurrentUser,
     coach: CoachServiceDep,
     redis: RedisDep,
-    lang: Lang,
 ) -> EventSourceResponse:
     """Red-flag and safety messages get their fixed reply on any plan; a model answer is Premium. Refusals
     (403, 404, 422, 429 `coach_daily_limit`, 503 `coach_disabled` / `coach_quota_reached`) are normal error
@@ -64,7 +62,7 @@ async def chat(
     if first is not None:
         return EventSourceResponse(sse(await coach.replay(caller.user, uuid.UUID(first))))
     try:
-        events = await coach.chat(caller.user, body, lang, answer_id)
+        events = await coach.chat(caller.user, body, answer_id)
     except Exception:
         await release_key(redis, caller.user.id, "coach", idempotency_key)
         raise

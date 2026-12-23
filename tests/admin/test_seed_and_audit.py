@@ -75,8 +75,7 @@ async def test_the_seed_keeps_admin_edits_even_after_the_editor_is_purged(
         await api.client.put(
             f"{ADMIN}/foods/roti",
             headers=editor,
-            json=food_input
-            | {"hindi_name": food["hindi_name"] or "", "portions": portions, "source": "Edited"},
+            json=food_input | {"portions": portions, "source": "Edited"},
         ),
     ]
     async with api.db() as db:
@@ -116,14 +115,12 @@ async def test_the_seed_archives_a_dropped_routine_and_never_revives_it(
     def drop_fb_c(content: dict[str, Any]) -> None:
         program = next(p for p in content["programs"] if p["id"] == "full_body_3day")
         program["routines"] = [r for r in program["routines"] if r["id"] != "fb_c"]
-        if "schedule" in program:  # not in the Hindi overlay
-            program["schedule"] = [
-                d | {"routine_id": None} if d["routine_id"] == "fb_c" else d for d in program["schedule"]
-            ]
-            program["days_per_week"] = 2
+        program["schedule"] = [
+            d | {"routine_id": None} if d["routine_id"] == "fb_c" else d for d in program["schedule"]
+        ]
+        program["days_per_week"] = 2
 
     edit_json(copy / "programs.json", drop_fb_c)
-    edit_json(copy / "i18n" / "hi_IN" / "programs.json", drop_fb_c)
 
     dropped = await load(api, read_seed(copy))
     restored = await load(api, seed_data)

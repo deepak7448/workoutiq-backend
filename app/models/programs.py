@@ -21,13 +21,13 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.db.base import Base, Timestamps, Translated, UuidPk, max_length, one_of
+from app.db.base import Base, Timestamps, UuidPk, max_length, one_of
 from app.models.catalogue import Exercise, WorkoutCategory
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
 
-class WorkoutPlan(UuidPk, Timestamps, Translated, Base):
+class WorkoutPlan(UuidPk, Timestamps, Base):
     __tablename__ = "workout_plans"
     __table_args__ = (
         one_of("kind", "program", "custom_routine"),
@@ -95,7 +95,7 @@ class WorkoutPlan(UuidPk, Timestamps, Translated, Base):
     schedule: Mapped[list["WorkoutPlanSchedule"]] = relationship(lazy="raise")
 
 
-class WorkoutPlanRoutine(UuidPk, Timestamps, Translated, Base):
+class WorkoutPlanRoutine(UuidPk, Timestamps, Base):
     __tablename__ = "workout_plan_routines"
     __table_args__ = (
         # Deferred, so the seed can reorder a program's routines inside one transaction.
@@ -123,9 +123,7 @@ class WorkoutPlanRoutine(UuidPk, Timestamps, Translated, Base):
     )
 
 
-class WorkoutPlanExercise(UuidPk, Timestamps, Translated, Base):
-    """`i18n` holds the Hindi `notes` (programs.json overlay)."""
-
+class WorkoutPlanExercise(UuidPk, Timestamps, Base):
     __tablename__ = "workout_plan_exercises"
     __table_args__ = (
         UniqueConstraint("routine_id", "position"),

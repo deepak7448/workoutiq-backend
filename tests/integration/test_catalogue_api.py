@@ -1,4 +1,4 @@
-"""Public catalogue reads (API.md §6, §7, §10): mapping tests (spec §30), filters, search, pagination, Hindi,
+"""Public catalogue reads (API.md §6, §7, §10): mapping tests (spec §30), filters, search, pagination,
 ETag, drafts and premium bodies."""
 
 from collections import defaultdict
@@ -6,7 +6,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import func, update
 
 from app.models.catalogue import Exercise, MuscleGroup
 from app.seed.load import load_catalogue
@@ -16,8 +16,6 @@ from tests.conftest import Api
 from tests.helpers import bearer, error_code, plan_limits_on, premium_plan, sign_up
 
 pytestmark = pytest.mark.integration
-
-HINDI = {"Accept-Language": "hi-IN,hi;q=0.9,en;q=0.8"}
 
 
 async def get(api: Api, path: str, **params: Any) -> Any:
@@ -116,10 +114,6 @@ async def test_search_finds_bench_press_even_with_a_typo(catalog_api: Api, q: st
     assert "flat_bench_press" in await ids(catalog_api, "/api/v1/exercises", q=q)
 
 
-async def test_search_in_hindi(catalog_api: Api) -> None:
-    assert "flat_bench_press" in await ids(catalog_api, "/api/v1/exercises", q="बेंच")
-
-
 async def test_pages_are_stable_and_complete(catalog_api: Api) -> None:
     everything = await ids(catalog_api, "/api/v1/exercises")
     walked: list[str] = []
@@ -160,7 +154,8 @@ async def test_exercise_detail(catalog_api: Api) -> None:
         "video": {"status": "pending", "url": None},
     }
     assert body["thumbnail_url"] is None
-    assert "decline_bench_press" in body["similar"]
+    # Decline bench targets the lower chest (pectoralis_major_abdominal) since the 2026-12-22 pec split.
+    assert "dumbbell_bench_press" in body["similar"]
     assert "flat_bench_press" not in body["similar"]
 
 
@@ -236,48 +231,14 @@ def strings_in(body: Any) -> set[str]:
     return set().union(*map(strings_in, values))
 
 
-async def test_the_snapshot_language_is_lang_else_accept_language(catalog_api: Api) -> None:
-    by_query = await catalog_api.client.get("/api/v1/catalog", params={"lang": "hi"})
-    by_header = await catalog_api.client.get("/api/v1/catalog", headers=HINDI)
-    query_wins = await catalog_api.client.get("/api/v1/catalog", params={"lang": "en"}, headers=HINDI)
-    unknown = await catalog_api.client.get("/api/v1/catalog", params={"lang": "fr"})
+async def test_the_snapshot_is_english_whatever_the_caller_asks(catalog_api: Api) -> None:
+    plain = await catalog_api.client.get("/api/v1/catalog")
+    hindi = await catalog_api.client.get(
+        "/api/v1/catalog", params={"lang": "hi"}, headers={"Accept-Language": "hi"}
+    )
 
-    assert by_query.headers["ETag"] == by_header.headers["ETag"]
-    assert by_query.json()["lang"] == "hi"
-    assert query_wins.json()["lang"] == "en"
-    assert (unknown.status_code, error_code(unknown)) == (422, "validation_failed")
-
-
-# --- Hindi ---
-
-
-async def test_hindi_with_english_fallback_per_field(catalog_api: Api) -> None:
-    async with catalog_api.db() as db:
-        exercise = await db.scalar(select(Exercise).where(Exercise.key == "flat_bench_press"))
-        assert exercise is not None
-        english_description = exercise.description
-        hindi = {k: v for k, v in exercise.i18n["hi"].items() if k != "description"}
-        exercise.i18n = {"hi": hindi}
-        await db.commit()
-
-    english = await get(catalog_api, "/api/v1/exercises/flat_bench_press")
-    response = await catalog_api.client.get("/api/v1/exercises/flat_bench_press", headers=HINDI)
-    body = response.json()
-
-    assert body["name"] == hindi["name"] != english["name"]
-    assert body["description"] == english_description  # missing in the overlay → English
-    assert body["recommended_sets"] == english["recommended_sets"]
-    assert body["difficulty"] == "intermediate"  # enum values stay ids; the apps label them
-
-
-async def test_hindi_reaches_nested_text(catalog_api: Api) -> None:
-    program = (await catalog_api.client.get("/api/v1/programs/full_body_3day", headers=HINDI)).json()
-    food = (await catalog_api.client.get("/api/v1/nutrition/foods/paneer", headers=HINDI)).json()
-
-    assert program["routines"][0]["focus"] != "Full body"
-    assert program["routines"][0]["name"] == "Full body A"  # names stay English (i18n README)
-    assert food["display_name"] == "Paneer"
-    assert food["portions"][-1]["label"] == "ग्राम"
+    assert plain.json()["lang"] == hindi.json()["lang"] == "en"
+    assert plain.headers["ETag"] == hindi.headers["ETag"]
 
 
 # --- caching ---
@@ -287,13 +248,10 @@ async def test_etag_gives_304_until_the_catalogue_changes(catalog_api: Api, seed
     first = await catalog_api.client.get("/api/v1/exercises")
     etag = first.headers["ETag"]
     again = await catalog_api.client.get("/api/v1/exercises", headers={"If-None-Match": etag})
-    hindi = await catalog_api.client.get("/api/v1/exercises", headers={**HINDI, "If-None-Match": etag})
 
     assert first.headers["Cache-Control"] == "public, max-age=300"
-    assert "Accept-Language" in first.headers["Vary"]
     assert (again.status_code, again.content) == (304, b"")
     assert again.headers["ETag"] == etag
-    assert hindi.status_code == 200  # another language is another ETag
 
     async with catalog_api.db() as db:
         await db.execute(update(Exercise).where(Exercise.key == "plank").values(name="Changed"))
@@ -306,32 +264,23 @@ async def test_etag_gives_304_until_the_catalogue_changes(catalog_api: Api, seed
     assert after.headers["ETag"] != etag
 
 
-@pytest.mark.parametrize("lang", ["en", "hi"])
 async def test_a_new_group_icon_label_changes_the_snapshot_and_its_etag(
-    catalog_api: Api, seed_data: SeedData, lang: str
+    catalog_api: Api, seed_data: SeedData
 ) -> None:
     async def snapshot(etag: str = "") -> Any:
-        url = f"/api/v1/catalog?lang={lang}"
-        return await catalog_api.client.get(url, headers={"If-None-Match": etag})
+        return await catalog_api.client.get("/api/v1/catalog", headers={"If-None-Match": etag})
 
     before = await snapshot()
     chest, *others = seed_data.groups
-    overlay = seed_data.hindi["muscle_groups"]
-    changed = replace(
-        seed_data,
-        groups=[chest.model_copy(update={"icon_label": "New label"}), *others],
-        hindi=seed_data.hindi
-        | {"muscle_groups": overlay | {"chest": overlay["chest"] | {"icon_label": "नया लेबल"}}},
-    )
+    changed = replace(seed_data, groups=[chest.model_copy(update={"icon_label": "New label"}), *others])
     async with catalog_api.app.state.engine.begin() as conn:
         await load_catalogue(conn, changed)
 
     after = await snapshot(before.headers["ETag"])
 
     assert after.status_code == 200
-    label = {"en": "New label", "hi": "नया लेबल"}[lang]
-    assert after.json()["muscle_groups"][0]["icon_label"] == label
-    assert after.json()["muscle_groups"][0]["icon"] == chest.icon  # English in both languages
+    assert after.json()["muscle_groups"][0]["icon_label"] == "New label"
+    assert after.json()["muscle_groups"][0]["icon"] == chest.icon
 
 
 async def test_a_new_body_format_changes_the_etag(catalog_api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -360,7 +309,7 @@ async def test_bodies_are_gzipped_for_callers_that_accept_it(catalog_api: Api) -
     assert zipped.headers["ETag"] == plain.headers["ETag"]
     assert (again.status_code, again.content) == (304, b"")
     for response in (plain, zipped, again):
-        assert {"Accept-Language", "Accept-Encoding"} <= set(response.headers["Vary"].split(", "))
+        assert "Accept-Encoding" in response.headers["Vary"].split(", ")
 
 
 async def test_unknown_query_parameters_make_no_new_cache_entries(catalog_api: Api) -> None:
@@ -422,7 +371,6 @@ async def test_catalog_meta(catalog_api: Api) -> None:
     body = await get(catalog_api, "/api/v1/meta/catalog")
 
     assert body["catalog_version"] >= 1
-    assert body["i18n_reviewed"] is False
 
 
 # --- programs ---

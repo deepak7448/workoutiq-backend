@@ -152,7 +152,6 @@ workoutiq-backend/
       permissions.py       roles, the RBAC matrix (from admin_demo.json roles.matrix), ownership checks
       logging.py           structlog JSON + redaction
       errors.py       (+)  AppError classes + the one error format
-      i18n.py         (+)  Accept-Language → en / hi, overlay picking
     models/                SQLAlchemy 2 ORM models, one file per area (auth.py, catalogue.py, workouts.py, …)
     schemas/               Pydantic v2 request/response models, one file per area
     repositories/          DB access only (queries); no business rules
@@ -291,7 +290,7 @@ exception handlers turn AppError / HTTPException / ValidationError / anything el
 | Token | Form | Life | Where kept |
 |---|---|---|---|
 | Access | JWT (HS256, `kid` header so keys can rotate), claims: `iss` (`workoutiq-<env>`), `aud` (`workoutiq-api`), `typ`, `sub` (user UUID), `fam` (family id), `role`, `iat`, `exp`, `jti`; all required on decode. No `plan` claim (removed in phase 8: a token would keep Premium for 15 min after a refund; every Premium check reads `subscriptions`) | 15 min | Phone: memory + secure storage. Admin: httpOnly cookie `__Host-wiq_at` |
-| Refresh | JWT with `jti` + `fam` (family id). The SHA-256 of its `jti` is stored in the user's one `refresh_tokens` row. | 30 days from sign-in (not extended by refresh) | Phone: secure storage (Keychain / Keystore). Admin: httpOnly cookie `wiq_rt`, path `/api/v1/auth` |
+| Refresh | JWT with `jti` + `fam` (family id). The SHA-256 of its `jti` is stored in the user's one `refresh_tokens` row. | 30 days from a phone sign-in, 12 hours from an admin sign-in (admin security review S1, user 2026-12-23); not extended by refresh. An admin sign-in not refreshed for more than 45 minutes (`ADMIN_IDLE_MINUTES`, 45–60, sign-in review R1) ends on its next refresh: 401 `token_expired`, row revoked. A password change checks the sign-in is still live under the sign-in lock, after the password hash (staff session review S1). All lifetimes are bounded at settings load (R5) | Phone: secure storage (Keychain / Keystore). Admin: httpOnly cookie `wiq_rt`, path `/api/v1/auth` |
 
 **One device at a time (user decision 2026-12-10; replaces the earlier one-row-per-refresh-token design).**
 Each user has exactly one `refresh_tokens` row, `UNIQUE (user_id)`, **across clients**: signing in on the admin
@@ -320,8 +319,9 @@ instead, make the key `(user_id, client)`: one line in the model and migration, 
   - same family but neither rule matches → theft: the row is revoked, the family blocked, 401 `token_reused`.
 - Logout revokes the row if it is still the access token's family (`fam` claim, so the phone needn't send the
   refresh token; a replaced device signing out leaves the new one alone). Password reset and account deletion
-  revoke the row. **Password change** gives this device a new family and pair (phone: 200 `Tokens`; admin: 204
-  with new cookies) and blocks the old family, so a stolen copy of the old tokens stops too. Suspension revokes
+  revoke the row. **Password change** gives this device a new family and pair (Bearer: 200 `Tokens`; cookies: 204
+  with new cookies) and blocks the old family, so a stolen copy of the old tokens stops too. The new family keeps
+  the sign-in's client (`cli`), not the transport's; an admin one keeps its original 12 h end (sign-in review R2). Suspension revokes
   the row and makes every later call return 403 `account_suspended`.
 - **Redis down while blocking:** the block (and the sign-in email) runs after the database commit; a Redis error
   there is logged (`family_block_failed`, `email_not_queued`) and the request still succeeds. The ended family's
@@ -340,18 +340,38 @@ Only our API verifies tokens, so an asymmetric key adds setup with no gain today
 
 ### 6.3 Admin sessions
 
-The admin's plan (workoutiq-admin/FEATURES.md "Replacing the mock") asks for **httpOnly cookies** and `GET /me` to
-re-check the role. So:
+**Today's design (updated 2026-12-23, admin security review S13).** The admin web app (Next.js) never lets the
+browser hold a backend token and never calls the API from the browser:
 
-- `POST /v1/auth/admin/login` signs in staff only (role in `user_roles`) and sets `__Host-wiq_at` + `wiq_rt`
-  cookies (`Secure`, `HttpOnly`, `SameSite=Strict`) plus a readable `__Host-wiq_csrf` cookie. `__Host-` means
-  Secure, path `/`, no Domain, so no subdomain can plant one; `wiq_rt` keeps its path `/api/v1/auth` and so
-  can't take the prefix.
-- Every write made with the cookie (admin writes, `logout`, and `refresh`, which reads `wiq_rt` when the body has
-  no token and answers 204 with new cookies) sends `X-CSRF-Token` equal to `__Host-wiq_csrf` (double-submit,
-  compared with `hmac.compare_digest`). Missing/mismatched → 403 `csrf_failed`. `POST /v1/auth/admin/login` returns the admin's `Session`
-  `{user_id, email, name, role}`.
-- CORS allows only `ADMIN_ORIGIN`, with credentials.
+- Staff sign in with NextAuth on the admin's own server. Its `authorize()` calls `POST /v1/auth/admin/login`
+  (staff only: role in `user_roles`), which answers the staff member's `Session` `{user_id, email, name, role}`
+  and sets `__Host-wiq_at` + `wiq_rt`. The admin server reads the two tokens from those `Set-Cookie` lines and
+  keeps them inside NextAuth's encrypted, httpOnly session cookie. The sign-in carries `cli: admin` in the token
+  itself.
+- The browser calls `/api/v1/…` on the admin's own origin. A server-side forwarder
+  (`workoutiq-admin/src/server/apiProxy.ts`) sends each call on to the API with `Authorization: Bearer <access>`,
+  refreshes with `POST /v1/auth/refresh` (refresh token in the body) and ends the sign-in with
+  `POST /v1/auth/logout` (Bearer, expired access token accepted). So the API sees Bearer calls from one server,
+  never browser cookies, and the cookie + `X-CSRF-Token` checks below don't run for the admin.
+- CSRF is handled by the forwarder: it refuses any call whose `Sec-Fetch-Site` is present and not `same-origin`,
+  and any write whose `Origin` isn't the admin's own. It forwards only `/v1/admin/*` and `GET /v1/me`, one safe
+  path segment at a time.
+- Staff session limits are the admin's own: 30 minutes without an admin call, and 12 hours from sign-in at most
+  (`workoutiq-admin/src/server/auth.ts`). Either one ends the backend sign-in too. The API enforces both as well:
+  the 12 h end, and a 45-minute idle limit on refresh (an active admin refreshes at least every 15 min, so
+  30 + 15 never ends a session the admin still holds). An access token never outlives the 12 h end. A sign-in
+  ended by idle, theft (`token_reused`) or replacement logs `sign_in_ended` with the reason and a hashed user id
+  (no audit row, user decision 2026-12-23).
+- **No CORS is needed for the admin**: the browser only talks to the admin's origin. `ADMIN_ORIGIN` (CORS with
+  credentials, `app/main.py`) is now unused by the admin; removing it, or keeping it for a future browser client,
+  is a backend decision (not made here).
+
+**Still supported by the backend (cookie mode, unused by today's admin).** `POST /v1/auth/admin/login` also sets a
+readable `__Host-wiq_csrf` cookie; `__Host-` means Secure, path `/`, no Domain, so no subdomain can plant one, and
+`wiq_rt` keeps its path `/api/v1/auth` so can't take the prefix. A call authenticated by the access cookie (not a
+Bearer header) must, on writes (admin writes, `logout`, and `refresh`, which reads `wiq_rt` when the body has no
+token and answers 204 with new cookies), send `X-CSRF-Token` equal to `__Host-wiq_csrf` (double-submit, compared
+with `hmac.compare_digest`). Missing/mismatched → 403 `csrf_failed`.
 
 ### 6.4 Roles (RBAC)
 
@@ -550,7 +570,7 @@ Jobs:
   site") is the `client_names` setting (§15, editable in the admin), resolved by the API when it queues the
   email and passed as the `client_name` param, so the email worker still needs no database. Rendered once per send; console prints the text part, SMTP
   sends `multipart/alternative` (stdlib `email.message.EmailMessage`). Previews: `docs/email-previews/`
-  (`make email-previews`; a test keeps them current). A Hindi copy would be `<name>.hi.html` / `.hi.txt`.
+  (`make email-previews`; a test keeps them current).
 - **Look:** Look B light tokens with a dark-mode block (`prefers-color-scheme` + Outlook `[data-ogsc]`/`[data-ogsb]`);
   hex values only in `base.html`'s colour block; table layout, max 600 px, inline styles; text wordmark
   ("workout" ink, "IQ" spark), no web font; the code in a large, copyable panel. No images, links, tracking,
@@ -825,7 +845,7 @@ Status codes: 400 malformed JSON · 401 · 403 · 404 · 405 · 409 · 413 · 41
 
 ---
 
-## 14. Versioning, pagination, search, i18n
+## 14. Versioning, pagination, search, language
 
 - **Versioning:** everything under `/api/v1` (spec §23). Additive changes (new fields, new endpoints) stay in v1.
   A breaking change gets `/api/v2` for that router only, and v1 stays for at least two app releases. Clients
@@ -840,13 +860,9 @@ Status codes: 400 malformed JSON · 401 · 403 · 404 · 405 · 409 · 413 · 41
   `app/core/pagination.py`; a cursor the server didn't issue is 422 `field_invalid`.
 - **Search and filtering** (spec §10): exercises by `q` (name, Postgres `pg_trgm` similarity + `ILIKE`),
   `muscle`, `group`, `equipment`, `difficulty`, `category`, `type`; foods by `q`, `diet`, `category`.
-- **i18n (en / hi):** catalogue text is returned in the language from `Accept-Language` (`hi`, `hi-IN` → Hindi;
-  anything else → English; with several languages, the supported one with the highest `q` wins;
-  `app/core/i18n.py`, matching by babel's `negotiate_locale`). Hindi comes from the overlays `fitzone-design/data/i18n/hi_IN/*.json`, stored in an
-  `i18n` JSONB column per catalogue row; a missing Hindi field falls back to English. App UI copy is **not**
-  served by the API (it stays in the apps). Error and message texts are copy keys, so they need no server
-  translation. The admin stays English (`i18n/README.md`). The Hindi overlays are machine-written and unreviewed
-  (pending.md "Content & copy") — the API passes that on as `"i18n_reviewed": false` in `/v1/meta/catalog`.
+- **Language:** English only (user, 2026-12-23; Hindi removed). `Accept-Language` is ignored
+  and catalogue text is the seed's English. App UI copy is **not** served by the API (it stays in the apps).
+  Error and message texts are copy keys, so they need no server translation.
 
 ---
 
@@ -928,8 +944,7 @@ phone ──POST /v1/ai-coach/chat (SSE, Idempotency-Key)──▶ api
       response ends (a background task of the EventSourceResponse, which also runs when the phone hung up
       before the stream started) it is made 24 h if the answer was saved, else released; a model answer that
       never started then also gives the day's message back. A repeat replays the saved answer (any plan)
-   1. auth; the question: `message` (no NUL / lone surrogate), or a chip's label (`prompt_id`) in the caller's
-      language → 422
+   1. auth; the question: `message` (no NUL / lone surrogate), or a chip's label (`prompt_id`) → 422
    2. fixed replies, in coach.json `fixed_reply_order` (self_harm, red_flag, safety; first match wins), on the
       NFKC-normalised text without invisible format characters → that group's reply, no model call, saved in
       the conversation (locked FOR KEY SHARE before the day's count; one that is gone or not the caller's →
@@ -949,7 +964,7 @@ phone ──POST /v1/ai-coach/chat (SSE, Idempotency-Key)──▶ api
    6. save the question as kind `error` (it becomes `model` when its answer is kept, so a stream that never
       ran leaves no lone question), commit (no connection held while streaming), then stream from the provider with the
       system prompt (fitness only, no diagnosis, no injury treatment, estimates labelled, refer to a
-      professional, reply in the caller's language) and max_tokens = coach.max_output_tokens
+      professional, reply in English) and max_tokens = coach.max_output_tokens
    7. when the stream ends — also on a provider failure or when the phone hangs up (sse-starlette closes the
       event generator; `aclosing` passes that on to the coach's generator and the provider's stream, and the
       save runs in a shielded cancel scope, before the request ends) — first charge the day's tokens and cost
@@ -977,7 +992,7 @@ phone ──POST /v1/ai-coach/chat (SSE, Idempotency-Key)──▶ api
 - The self-harm, red-flag and safety regexes are read from `coach.json` at startup (not copied into Python), and the
   `fitzone-design/tools/check_coach.py` English, Hindi and Hinglish cases are the server's tests
   (`tests/unit/test_coach_guard.py`, and every case through the API in `tests/integration/test_coach.py`).
-- Hindi: the reply language follows `Accept-Language` (fixed replies from `i18n/hi_IN/coach.json`).
+- Replies are English only; the patterns still catch Hindi and Hinglish messages (kept for safety).
 - Activity summaries as coach context come later (activity spec §9; pending.md #6) and only if the person turned
   activity sync on.
 - Users can report a coach answer (admin report type `coach_answer`); the report stores the message id, not a copy
@@ -1065,7 +1080,7 @@ deletes it. Heart rate is never part of it (D-16 governs heart rate).
 
 | Target (p95, server time) | How |
 |---|---|
-| Catalogue reads < 50 ms | Redis cache per (path, validated parameters, language, catalogue version, answer format), 1 h TTL; the ETag is a hash of the same, so a 304 needs one primary-key read. The key is built only from the validated filters and page in their fixed field order: unknown query parameters are ignored and can't create entries. Free-text searches (`q=`) aren't cached (they still get an ETag). No `If-None-Match: *`. The cache is its **own Redis** (`CACHE_REDIS_URL`; dev DB 3, tests DB 4): in production a separate instance with `maxmemory` + `allkeys-lru`, so evictions never touch sessions, rate limits or jobs; `Cache-Control: public, max-age=300` (`private` for a premium program body); 304s. Version bumps on every seed change and admin publish. Bodies are stored **gzipped** (compressed once per build, not per request) and sent gzipped to callers with `Accept-Encoding: gzip` (`Vary: Accept-Language, Accept-Encoding`, one ETag for both); only these public reads are compressed, since their bodies hold no secret and echo no input (BREACH) (`app/api/caching.py`, `app/services/catalogue.py`) |
+| Catalogue reads < 50 ms | Redis cache per (path, validated parameters, catalogue version, answer format), 1 h TTL; the ETag is a hash of the same, so a 304 needs one primary-key read. The key is built only from the validated filters and page in their fixed field order: unknown query parameters are ignored and can't create entries. Free-text searches (`q=`) aren't cached (they still get an ETag). No `If-None-Match: *`. The cache is its **own Redis** (`CACHE_REDIS_URL`; dev DB 3, tests DB 4): in production a separate instance with `maxmemory` + `allkeys-lru`, so evictions never touch sessions, rate limits or jobs; `Cache-Control: public, max-age=300` (`private` for a premium program body); 304s. Version bumps on every seed change and admin publish. Bodies are stored **gzipped** (compressed once per build, not per request) and sent gzipped to callers with `Accept-Encoding: gzip` (`Vary: Accept-Language, Accept-Encoding`, one ETag for both); only these public reads are compressed, since their bodies hold no secret and echo no input (BREACH) (`app/api/caching.py`, `app/services/catalogue.py`) |
 | Sync PUT < 150 ms for 40 sets | One transaction, bulk upsert of sets (`INSERT … ON CONFLICT`), PR/recovery refresh moved to the worker |
 | History page < 80 ms | Keyset pagination, index `(user_id, started_at DESC)` |
 | Admin lists < 200 ms | Indexed filters; dashboard KPIs precomputed by cron |
@@ -1093,7 +1108,7 @@ DB pool: 10 per API replica (asyncpg), `statement_timeout` 5 s for API, 60 s for
 Decided here: FastAPI layout per spec §23 with marked additions · `workoutiq-backend/` folder name · arq · HS256 JWT
 with kid rotation · refresh rotation with family reuse detection · cookies + CSRF for admin · owner-only 404 ·
 DB-first idempotency + Redis replay · last-write-wins · presigned uploads · one error format with copy keys ·
-cursor pagination · Hindi via overlay JSONB · `/api` base URL so the Flutter `/v1/...` paths stay as written.
+cursor pagination · English only · `/api` base URL so the Flutter `/v1/...` paths stay as written.
 
 Open (DECISIONS.md, some since decided there): D-1 hosting/region (decided: AWS Mumbai) · D-2 AI provider and limits · D-4 payments · D-5 email provider and copy (SMTP decided) ·
 D-6 reset by code or link · D-7 Google/Apple accounts · D-8 activity data level · D-9 retention · D-10 two phones ·

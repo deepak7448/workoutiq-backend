@@ -12,7 +12,6 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parents[1]
 SOURCE = BACKEND.parent / "fitzone-design" / "data"
 COPY = BACKEND / "seed_data"
-HINDI = "i18n/hi_IN"
 # `make seed` loads the catalogue (app/seed/read.py); the server reads the rest at startup.
 CATALOGUE = [
     "equipment",
@@ -25,9 +24,8 @@ CATALOGUE = [
 ]
 FILES = sorted(
     [f"{name}.json" for name in CATALOGUE]
-    + [f"{HINDI}/{name}.json" for name in CATALOGUE]
     + ["exercise_muscles.json", "subscription.json", "demo.json", "admin_demo.json"]
-    + ["progress.json", "copy_profile.json", "coach.json", f"{HINDI}/coach.json"]
+    + ["progress.json", "copy_profile.json", "coach.json"]
 )
 
 
@@ -50,6 +48,10 @@ def sync() -> None:
     wanted, have = {name: SOURCE / name for name in FILES}, json_files(COPY)
     for name in have.keys() - wanted.keys():
         have[name].unlink()
+    # Folders the removed files leave empty (deepest first), e.g. the old i18n/hi_IN.
+    for folder in sorted((p for p in COPY.rglob("*") if p.is_dir()), reverse=True):
+        if not any(folder.iterdir()):
+            folder.rmdir()
     for name, path in wanted.items():
         target = COPY / name
         target.parent.mkdir(parents=True, exist_ok=True)

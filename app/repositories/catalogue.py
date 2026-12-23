@@ -115,10 +115,7 @@ async def muscles(
     if filters.view:
         query = query.where(AnatomicalMuscle.views.contains([filters.view]))
     if filters.q:
-        hindi_name = AnatomicalMuscle.i18n["hi"]["display_name"].astext
-        found, rank = text_search(
-            filters.q, AnatomicalMuscle.display_name, AnatomicalMuscle.common_name, hindi_name
-        )
+        found, rank = text_search(filters.q, AnatomicalMuscle.display_name, AnatomicalMuscle.common_name)
         query = query.where(found)
         order.insert(0, rank.desc())
     return await page(session, query.order_by(*order), request)
@@ -188,7 +185,7 @@ async def exercises(
     if filters.type:
         query = query.where(Exercise.exercise_type == filters.type)
     if filters.q:
-        found, rank = text_search(filters.q, Exercise.name, Exercise.i18n["hi"]["name"].astext)
+        found, rank = text_search(filters.q, Exercise.name)
         query = query.where(found)
         order.insert(0, rank.desc())
     return await page(session, query.order_by(*order), request)
@@ -337,7 +334,7 @@ async def foods(
     if filters.category:
         query = query.where(NutritionFood.category == filters.category)
     if filters.q:
-        found, rank = text_search(filters.q, NutritionFood.display_name, NutritionFood.hindi_name)
+        found, rank = text_search(filters.q, NutritionFood.display_name)
         query = query.where(found)
         # "paneer" is a whole word of "Palak paneer" too: the closest whole name goes first.
         order[:0] = [rank.desc(), func.similarity(filters.q, NutritionFood.display_name).desc()]

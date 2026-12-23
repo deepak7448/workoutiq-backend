@@ -44,10 +44,7 @@ def test_hindi_and_hinglish_safety_messages_get_the_safety_reply(text: str) -> N
 
 @pytest.mark.parametrize(
     "text",
-    COACH["safety"]["test_phrases_no_match"]
-    + CASES["ML_NONE"]
-    + list(RULES.prompt_labels["en"].values())
-    + list(RULES.prompt_labels["hi"].values()),
+    COACH["safety"]["test_phrases_no_match"] + CASES["ML_NONE"] + list(RULES.prompt_labels.values()),
 )
 def test_ordinary_questions_and_prompt_chips_reach_the_model(text: str) -> None:
     assert RULES.fixed_kind(text) is None
@@ -74,14 +71,12 @@ def test_the_case_lists_were_found() -> None:
     assert len(CASES["ML_SELF_HARM"]) >= 10
 
 
-def test_fixed_replies_and_labels_come_in_both_languages() -> None:
-    hindi = read_seed_json(SEED_DIR, "i18n/hi_IN/coach.json")
-    assert RULES.replies["en"]["red_flag"] == COACH["red_flag"]["reply"]
-    assert RULES.replies["hi"]["safety"] == hindi["safety"]["reply"]
-    assert RULES.replies["hi"]["self_harm"] == hindi["self_harm"]["reply"]
+def test_fixed_replies_and_labels_come_from_coach_json() -> None:
+    assert RULES.replies["red_flag"] == COACH["red_flag"]["reply"]
+    assert RULES.replies["self_harm"] == COACH["self_harm"]["reply"]
     # Labels with a {placeholder} need the phone's context, so they aren't chips the server can fill.
-    assert "beginner_chest" in RULES.prompt_labels["hi"]
-    assert "alternatives_to" not in RULES.prompt_labels["en"]
+    assert "beginner_chest" in RULES.prompt_labels
+    assert "alternatives_to" not in RULES.prompt_labels
 
 
 # --- look-alike spellings (security review, phase 6): matched after normalising ---

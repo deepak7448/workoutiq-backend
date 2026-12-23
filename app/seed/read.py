@@ -13,30 +13,18 @@ from app.core.seed_files import read_seed_json
 from app.seed.report import SeedError
 from app.seed.schemas import (
     DemoFile,
-    EquipmentHindi,
     EquipmentIn,
-    ExerciseHindi,
     ExerciseIn,
     ExerciseMuscleIn,
     FeaturedItemIn,
-    FoodHindi,
     FoodIn,
-    MealPlanHindi,
     MealPlanIn,
-    MuscleGroupHindi,
     MuscleGroupIn,
-    MuscleHindi,
     MuscleIn,
     PriceIn,
-    ProgramHindi,
     ProgramIn,
-    WorkoutCategoryHindi,
     WorkoutCategoryIn,
 )
-
-HINDI_DIR = "i18n/hi_IN"
-# Overlay → {id: translated fields}; a nested list (routines, portions) is handled by the loader.
-Overlay = dict[str, dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -53,7 +41,6 @@ class SeedData:
     premium_prices: list[PriceIn]
     featured: list[FeaturedItemIn]
     demo: DemoFile
-    hindi: dict[str, Overlay]
 
 
 def read_seed(seed_dir: Path) -> SeedData:
@@ -74,16 +61,10 @@ def read_seed(seed_dir: Path) -> SeedData:
     def load(name: str) -> Any:
         return read_seed_json(seed_dir, name)
 
-    def overlay(name: str, items: list[dict[str, Any]], model: type[BaseModel]) -> Overlay:
-        """Checked like the English rows; the loader reads the raw rows."""
-        rows(f"{HINDI_DIR}/{name}.json", items, model)
-        return by_id(items)
-
     foods_file = load("foods.json")
     subscription_plans = load("subscription.json")["plans"]
     if any(plan.get("prices") and plan["id"] != "premium" for plan in subscription_plans):
         problems.append("subscription.json plans: only the premium plan can have prices")
-    hindi_foods = load(f"{HINDI_DIR}/foods.json")
     demo = rows("demo.json", [load("demo.json")], DemoFile)
     if not demo:
         raise SeedError(problems)
@@ -106,31 +87,12 @@ def read_seed(seed_dir: Path) -> SeedData:
             "admin_demo.json featured", load("admin_demo.json")["featured"]["items"], FeaturedItemIn
         ),
         demo=demo[0],
-        hindi={
-            "muscle_groups": overlay(
-                "muscle_groups", load(f"{HINDI_DIR}/muscle_groups.json"), MuscleGroupHindi
-            ),
-            "muscles": overlay("muscles", load(f"{HINDI_DIR}/muscles.json"), MuscleHindi),
-            "equipment": overlay("equipment", load(f"{HINDI_DIR}/equipment.json"), EquipmentHindi),
-            "workout_categories": overlay(
-                "workout_categories", load(f"{HINDI_DIR}/workout_categories.json"), WorkoutCategoryHindi
-            ),
-            "exercises": overlay("exercises", load(f"{HINDI_DIR}/exercises.json"), ExerciseHindi),
-            "programs": overlay("programs", load(f"{HINDI_DIR}/programs.json")["programs"], ProgramHindi),
-            "foods": overlay("foods", hindi_foods["foods"], FoodHindi),
-            "meal_plans": overlay("foods meal_plans", hindi_foods["meal_plans"]["plans"], MealPlanHindi),
-        },
     )
     if not problems:
         problems.extend(check_references(data))
     if problems:
         raise SeedError(problems)
     return data
-
-
-def by_id(items: list[dict[str, Any]]) -> Overlay:
-    # A row without an id was already reported by the check.
-    return {item["id"]: item for item in items if isinstance(item, dict) and "id" in item}
 
 
 def duplicates(file: str, ids: Iterable[str]) -> list[str]:
@@ -211,44 +173,4 @@ def check_references(data: SeedData) -> list[str]:
         if featured.end < featured.start:
             problems.append(f"admin_demo.json featured[{featured.item_id}]: end is before start")
     problems += unknown("demo.json", "demo", "active_program_id", data.demo.active_program_id, programs)
-    problems += check_overlays(data)
-    return problems
-
-
-def check_overlays(data: SeedData) -> list[str]:
-    """A Hindi overlay may leave rows out (English is the fallback) but can't name a row that isn't there."""
-    known = {
-        "muscle_groups": {row.id for row in data.groups},
-        "muscles": {row.id for row in data.muscles},
-        "equipment": {row.id for row in data.equipment},
-        "workout_categories": {row.id for row in data.categories},
-        "exercises": {row.id for row in data.exercises},
-        "programs": {row.id for row in data.programs},
-        "foods": {row.id for row in data.foods},
-        "meal_plans": {row.id for row in data.meal_plans},
-    }
-    problems = [
-        f"{HINDI_DIR}/{name}.json[{key}]: no such id in the English file"
-        for name, overlay in data.hindi.items()
-        for key in overlay
-        if key not in known[name]
-    ]
-    programs = f"{HINDI_DIR}/programs.json"
-    for program in data.programs:
-        routines = {routine.id: routine for routine in program.routines}
-        for routine in data.hindi["programs"].get(program.id, {}).get("routines") or []:
-            problems += unknown(programs, program.id, "routines.id", routine["id"], set(routines))
-            steps = (
-                {step.exercise_id for step in routines[routine["id"]].exercises}
-                if routine["id"] in routines
-                else set()
-            )
-            for step in routine.get("exercises") or []:
-                problems += unknown(
-                    programs, routine["id"], "exercises.exercise_id", step["exercise_id"], steps
-                )
-    for food in data.foods:
-        portions = {portion.id for portion in food.portions}
-        for portion in data.hindi["foods"].get(food.id, {}).get("portions") or []:
-            problems += unknown(f"{HINDI_DIR}/foods.json", food.id, "portions.id", portion["id"], portions)
     return problems

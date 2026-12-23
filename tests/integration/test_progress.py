@@ -124,6 +124,7 @@ async def test_recovery_matches_the_phone(catalog_api: Api) -> None:
     }
     # In muscle-group order, then by id (the catalogue keeps no order within a group).
     assert {m.muscle_id for m in recovery.muscles if m.status == "no_data"} == {
+        "sternocleidomastoid",
         "pectoralis_minor",
         "wrist_extensors",
         "pronators",

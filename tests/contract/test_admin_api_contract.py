@@ -153,12 +153,8 @@ def test_api_md_lists_every_admin_api_method() -> None:
     assert server_methods() == set(documented_admin_routes())
 
 
-@drift(
-    "admin",
-    "DECISIONS D-22: the server has no 3D model; AdminApi still has anatomy.* (versions, GLB uploads, mesh "
-    "mapping). Drop them, or serve the bundled model locally outside AdminApi",
-)
 def test_the_admin_api_has_no_3d_model_methods() -> None:
+    """DECISIONS D-22: the server has no 3D model."""
     assert {name for name in admin_api_methods() if name.startswith("anatomy.")} == set()
 
 
@@ -204,29 +200,11 @@ def nullable(prop: dict[str, Any]) -> bool:
     return any(option.get("type") == "null" for option in prop.get("anyOf", []))
 
 
-NULLABLE_MARKS = {
-    "AdminUser": drift("admin", "last_active is null for someone never active; TS `string`"),
-    "AuditRow": drift("admin", "who / who_name are null for system actions; TS `Id` / `string`"),
-    "ReportView": drift(
-        "admin",
-        "reporter_id / reporter_name null once the reporter deleted the account, target null for a bug; "
-        "TS non-null (Report.target, ReportView.reporter_name)",
-    ),
-    "MediaFileVersion": drift("admin", "by is null once the uploader's account is deleted; TS `Id`"),
-    # User decision 2026-12-11: the server keeps its nulls; the admin's types become nullable.
-    "Food": drift("admin", "hindi_name is null when saved empty (or never set); TS `string`"),
-    "Muscle": drift("admin", "secondary_function is null when saved empty (or never set); TS `string`"),
-}
-
-
-@pytest.mark.parametrize(
-    ("file", "name", "schema"),
-    [pytest.param(*pair, marks=NULLABLE_MARKS.get(pair[1], ())) for pair in PAIRS],
-    ids=[pair[1] for pair in PAIRS],
-)
+@pytest.mark.parametrize(("file", "name", "schema"), PAIRS, ids=[pair[1] for pair in PAIRS])
 def test_the_admin_accepts_every_null_the_server_sends(
     openapi: dict[str, Any], file: Path, name: str, schema: str
 ) -> None:
+    """User decision 2026-12-11: the server keeps its nulls; the admin's types are nullable."""
     admin = ts_types(file, name)
     properties = server_schema(openapi, schema)["properties"]
 
@@ -239,46 +217,38 @@ def test_the_admin_accepts_every_null_the_server_sends(
     assert refused == set()
 
 
-@drift(
-    "admin",
-    "API.md §19: lists answer pages {items, next_cursor, total}. Catalogue lists (≤ 500 rows) can stay "
-    "arrays (the HTTP client follows next_cursor), but people, audit and reports grow without bound, so "
-    "their screens must page; AdminApi returns arrays",
-)
 def test_growing_lists_read_pages() -> None:
+    """API.md §19: people, audit and reports grow without bound, so their screens read pages."""
     methods = admin_api_methods()
     growing = ("users.list", "audit.list", "reports.list")
 
     assert {name for name in growing if methods[name].endswith("[]>")} == set()
 
 
-@drift("admin", "subscribers is a page (newest first) in SubscriptionsData; TS an array")
 def test_subscribers_are_a_page() -> None:
     assert not ts_types(TYPES_TS, "SubscriptionsData")["subscribers"].endswith("[]")
 
 
-@drift("admin", "API.md §19 note: the real API sends sample: false; TS literal `true`")
 @pytest.mark.parametrize("name", ["DashboardData", "SubscriptionsData"])
 def test_sample_is_a_boolean(name: str) -> None:
+    """API.md §19 note: the real API sends `sample: false`."""
     assert ts_types(TYPES_TS, name)["sample"] == "boolean"
 
 
-@drift("admin", "API.md §19 exercises.usage: a custom-routine count (names are personal); TS string[]")
 def test_usage_counts_custom_routines(openapi: dict[str, Any]) -> None:
+    """API.md §19 exercises.usage: a count, because custom routine names are personal."""
     assert server_schema(openapi, "ExerciseUsage")["properties"]["custom"]["type"] == "integer"
     assert ts_types(CONTENT_TS, "ExerciseUsage")["custom"] == "number"
 
 
-@drift("admin", "API.md §19: audit rows never name an app user, so report has no reporter_name")
 def test_audit_report_has_no_reporter_name(openapi: dict[str, Any]) -> None:
+    """API.md §19: audit rows never name an app user."""
     assert set(server_schema(openapi, "AuditReport")["properties"]) == {"type"}
     assert "reporter_name" not in ts_types(TYPES_TS, "AuditRow")["report"]
 
 
-@drift(
-    "admin", "API.md §15/§20 SubscriptionPlan {id, products}, no prices or names; TS {id, name, prices, …}"
-)
 def test_subscription_plans_are_store_products(openapi: dict[str, Any]) -> None:
+    """API.md §15/§20: a plan is `{id, products}`; prices and names come from the stores."""
     assert set(ts_types(DATA_TS, "SubscriptionPlan")) == set(
         server_schema(openapi, "SubscriptionPlan")["properties"]
     )

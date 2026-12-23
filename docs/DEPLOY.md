@@ -253,6 +253,9 @@ happens.
   release the code and migration first, the new content (`fitzone-design.ref`) in the next release.
 - **Migrations start at `0001`** (2026-12-16): one file with the whole schema replaced the first 27, before any
   environment was deployed. A database made by the old files can't be upgraded: drop it, migrate and seed again.
+- **Squashed again on 2026-12-23** (D-23): `0002`–`0008` are now inside `0001`. The live database must be empty: no
+  tables, view or functions left (the user drops them all, `alembic_version` too), then run `alembic upgrade head` once and
+  seed (`make seed`). Running it on a database still at `0008` fails: Alembic doesn't know that revision.
 - **Logs:** CloudWatch → Log groups `/ecs/workoutiq-<env>/<service>` (30 days); older ones are in the `logs`
   bucket under `logs/` (Glacier: a restore takes hours).
 - **Backups:** RDS keeps 14 days of point-in-time recovery; the weekly dump (as `workoutiq_backup`, which can

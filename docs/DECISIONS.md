@@ -6,7 +6,7 @@ sign up for or set up something, which Claude can't do.
 
 Already decided (not asked again): stack per spec §2 (FastAPI, PostgreSQL, Redis; no Firebase as the backend);
 sessions are local-first on the phone (2026-12-09); activity data only from Health Connect / HealthKit; Bluetooth
-heart-rate straps and phone-on-arm curl counting stay (2026-12-10); 18+ only; Hindi is live.
+heart-rate straps and phone-on-arm curl counting stay (2026-12-10); 18+ only; English only (Hindi removed by the user, 2026-12-23).
 
 ## Top 5 (blocking the first phases or with cost/legal weight)
 
@@ -414,9 +414,9 @@ Phone change: the code screen sends the password (flutter brief, phase 1 report)
   that field and keeps the rest). `GET /v1/anatomy/*`, `/v1/admin/anatomy/*` and `mesh_names`/`meshes` in the muscle
   answers are gone. Muscle ids stay the shared contract with the apps' mesh names.
 - **Body data stays on the server** (muscles, muscle groups, exercises, the exercise↔muscle mapping, equipment,
-  workout categories), and the phone fetches it through **one snapshot endpoint**, `GET /v1/catalog?lang=en|hi`
+  workout categories), and the phone fetches it through **one snapshot endpoint**, `GET /v1/catalog`
   (API.md §6): each list is the phone's bundled seed file of the same name; ETag / 304; cached per catalogue
-  version and language.
+  version.
 - The phone will use `dio` for it; the admin switches only its body-data screens to the server. Both are later
   tasks (pending.md).
 
@@ -438,6 +438,11 @@ User: remove all migration files, empty the local database and generate the migr
 `0000`–`0026` became one, `0001_initial_schema.py`; a schema dump of both was compared and is the same. Possible
 because no environment had been deployed. Their data steps and tests went with them. The next migration is `0002`,
 and from the first deploy on an old migration is never edited or removed.
+
+**Again on 2026-12-23** (user: "remove all migration and create one"; the user deletes all data on the live
+database). `0002`–`0008` were folded into `0001_initial_schema.py`; a schema-only `pg_dump` of the old chain and of
+the new file is the same. `0007`'s data step (cut old admin sign-ins to 12 h) and its test went. The live database
+must be empty before `alembic upgrade head` runs (DEPLOY.md). The next migration is again `0002`.
 
 ---
 

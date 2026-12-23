@@ -21,9 +21,11 @@ from app.models.configuration import ConfigKey
 from app.services.admin import media as media_service
 from app.services.uploads import VIDEO_QUEUE, job_id
 from app.worker.jobs import uploads as upload_jobs
+from app.worker.jobs.purge import purge_expired
 from tests.admin.helpers import audit_actions, staff
 from tests.conftest import Api
 from tests.helpers import error_code, save_config
+from tests.integration.test_retention import worker_ctx
 from tests.integration.test_uploads import run_check
 
 pytestmark = pytest.mark.integration
@@ -427,3 +429,25 @@ async def test_videos_are_checked_on_their_own_queue(edited_catalog: Api) -> Non
     redis = api.app.state.redis
     assert await redis.zrange(VIDEO_QUEUE, 0, -1) == [job_id(uuid.UUID(upload_id)).encode()]
     assert await redis.zcard("arq:queue") == 0
+
+
+async def test_a_video_check_still_pending_after_an_hour_is_rejected_by_the_nightly_sweep(
+    edited_catalog: Api,
+) -> None:
+    """Admin sign-in review R3: a lost check job must not leave the admin polling `pending` for good."""
+    api = edited_catalog
+    editor = await staff(api, "content_editor")
+    upload_id = await started_upload(api, editor, b"video")
+
+    await purge_expired(worker_ctx(api))  # queued just now: the job may still run
+    fresh = (await api.client.get(f"{MEDIA}/uploads/{upload_id}", headers=editor)).json()
+    async with api.db() as db:
+        an_hour_ago = text("now() - interval '1 hour 1 minute'")
+        await db.execute(update(MediaUpload).values(updated_at=an_hour_ago))
+        await db.commit()
+    await purge_expired(worker_ctx(api))
+
+    upload = (await api.client.get(f"{MEDIA}/uploads/{upload_id}", headers=editor)).json()
+    assert fresh["status"] == "pending"
+    assert (upload["status"], upload["reason"]) == ("rejected", "upload_failed")
+    assert (await slot(api, editor, "video"))["status"] == "failed"

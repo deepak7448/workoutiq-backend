@@ -50,8 +50,16 @@ class Settings(BaseSettings):
 
     # The first key signs; every key verifies, so a new key can be put first and the old one dropped later.
     jwt_keys: list[JwtKey] = Field(min_length=1)
-    access_token_ttl_s: int = 900
-    refresh_token_ttl_days: int = 30
+    # Bounded so a typo can't start the server with week-long or zero lifetimes (sign-in review R5). The
+    # access token stays at most 15 min: the admin refreshes that often, which admin_idle_minutes relies on.
+    access_token_ttl_s: int = Field(900, ge=60, le=900)
+    refresh_token_ttl_days: int = Field(30, ge=1, le=90)
+    # Staff sign-ins end 12 h after login, refreshing or not (admin security review S1, user 2026-12-23).
+    admin_refresh_token_ttl_hours: int = Field(12, ge=1, le=12)
+    # A staff sign-in not refreshed for more than this is ended on the server (sign-in review R1). The admin
+    # signs out after 30 idle minutes, and an active admin refreshes only once per access-token life (up to
+    # 15 min), so anything under 30 + 15 = 45 would end sign-ins the admin still treats as live.
+    admin_idle_minutes: int = Field(45, ge=45, le=60)
     # HMAC key for sign-up and reset codes; the database never holds a code it could give back.
     otp_pepper: str
     # Salt for hashing user ids in logs.

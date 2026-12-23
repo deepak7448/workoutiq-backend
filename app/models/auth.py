@@ -134,9 +134,7 @@ class Profile(Timestamps, Base):
     __table_args__ = (
         CheckConstraint("char_length(full_name) <= 80", name="full_name_length"),
         CheckConstraint("height_cm BETWEEN 50 AND 272", name="height_cm_range"),
-        CheckConstraint(
-            "sex_for_formulas IN ('male', 'female', 'prefer_not_to_say')", name="sex_for_formulas"
-        ),
+        CheckConstraint("gender IN ('male', 'female', 'prefer_not_to_say')", name="gender"),
         CheckConstraint("anatomical_model IN ('male', 'female')", name="anatomical_model"),
         CheckConstraint("units IN ('kg', 'lb')", name="units"),
         # The admin's Users search by name (`q=`, ILIKE).
@@ -152,7 +150,7 @@ class Profile(Timestamps, Base):
     full_name: Mapped[str | None] = mapped_column(Text)
     date_of_birth: Mapped[date | None]
     height_cm: Mapped[Decimal | None] = mapped_column(Numeric(4, 1))
-    sex_for_formulas: Mapped[str | None] = mapped_column(Text)
+    gender: Mapped[str | None] = mapped_column(Text)
     anatomical_model: Mapped[str] = mapped_column(Text, server_default="male")
     units: Mapped[str] = mapped_column(Text, server_default="kg")
     avatar_object_key: Mapped[str | None] = mapped_column(Text)
@@ -213,7 +211,7 @@ class UserSettings(Timestamps, Base):
     __tablename__ = "user_settings"
     __table_args__ = (
         CheckConstraint("theme IN ('dark', 'light', 'system')", name="theme"),
-        CheckConstraint("language IN ('en', 'hi')", name="language"),
+        CheckConstraint("language = 'en'", name="language"),
         CheckConstraint("water_target_glasses BETWEEN 1 AND 60", name="water_target_glasses"),
         CheckConstraint("cardinality(saved_muscles) <= 200", name="saved_muscles"),
         CheckConstraint("jsonb_typeof(meal_plans) = 'object'", name="meal_plans"),

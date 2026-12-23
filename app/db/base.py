@@ -1,9 +1,7 @@
 import uuid
 from datetime import datetime
-from typing import Any
 
 from sqlalchemy import CheckConstraint, DateTime, MetaData, Text, func
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Fixed constraint names so Alembic autogenerate and downgrades are stable across databases.
@@ -29,12 +27,6 @@ class UuidPk:
 class Timestamps:
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
-
-
-class Translated:
-    """Catalogue text in other languages, from fitzone-design/data/i18n: `{"hi": {"name": "…"}}`."""
-
-    i18n: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default="{}")
 
 
 class CatalogueKey:

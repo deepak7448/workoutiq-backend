@@ -22,7 +22,7 @@ async def exercises(
     return await catalog_response(
         request,
         catalogue,
-        lambda lang: catalogue.exercises(filters, page, lang),
+        lambda: catalogue.exercises(filters, page),
         (filters, page.limit, page.offset),
         cache=filters.q is None,
     )
@@ -40,7 +40,7 @@ async def search(
     return await catalog_response(
         request,
         catalogue,
-        lambda lang: catalogue.exercises(filters, page, lang),
+        lambda: catalogue.exercises(filters, page),
         (filters, page.limit, page.offset),
         cache=False,
     )
@@ -48,4 +48,4 @@ async def search(
 
 @router.get("/{exercise_id}", response_model=out.Exercise)
 async def exercise(exercise_id: PathKey, request: Request, catalogue: CatalogueServiceDep) -> Response:
-    return await catalog_response(request, catalogue, lambda lang: catalogue.exercise(exercise_id, lang))
+    return await catalog_response(request, catalogue, lambda: catalogue.exercise(exercise_id))

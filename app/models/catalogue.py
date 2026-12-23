@@ -28,7 +28,6 @@ from app.db.base import (
     Base,
     CatalogueKey,
     Timestamps,
-    Translated,
     UuidPk,
     key_check,
     max_length,
@@ -41,7 +40,7 @@ def trigram_index(name: str, column: str) -> Index:
     return Index(name, column, postgresql_using="gin", postgresql_ops={column: "gin_trgm_ops"})
 
 
-class MuscleGroup(UuidPk, Timestamps, CatalogueKey, Translated, Base):
+class MuscleGroup(UuidPk, Timestamps, CatalogueKey, Base):
     __tablename__ = "muscle_groups"
     __table_args__ = (
         key_check(),
@@ -85,7 +84,7 @@ muscle_related = Table(
 )
 
 
-class AnatomicalMuscle(UuidPk, Timestamps, CatalogueKey, Translated, SeedPosition, Base):
+class AnatomicalMuscle(UuidPk, Timestamps, CatalogueKey, SeedPosition, Base):
     """Never deleted. `key` is the spec §6 id and the base name of the apps' 3D meshes."""
 
     __tablename__ = "anatomical_muscles"
@@ -125,14 +124,14 @@ class AnatomicalMuscle(UuidPk, Timestamps, CatalogueKey, Translated, SeedPositio
     )
 
 
-class Equipment(UuidPk, Timestamps, CatalogueKey, Translated, SeedPosition, Base):
+class Equipment(UuidPk, Timestamps, CatalogueKey, SeedPosition, Base):
     __tablename__ = "equipment"
     __table_args__ = (key_check(), max_length("display_name", 60))
 
     display_name: Mapped[str] = mapped_column(Text)
 
 
-class WorkoutCategory(UuidPk, Timestamps, CatalogueKey, Translated, SeedPosition, Base):
+class WorkoutCategory(UuidPk, Timestamps, CatalogueKey, SeedPosition, Base):
     __tablename__ = "workout_categories"
     __table_args__ = (
         key_check(),
@@ -162,7 +161,7 @@ exercise_equipment = Table(
 STRENGTH_TYPES = ("compound", "isolation")
 
 
-class Exercise(UuidPk, Timestamps, CatalogueKey, Translated, SeedPosition, Base):
+class Exercise(UuidPk, Timestamps, CatalogueKey, SeedPosition, Base):
     __tablename__ = "exercises"
     __table_args__ = (
         key_check(),

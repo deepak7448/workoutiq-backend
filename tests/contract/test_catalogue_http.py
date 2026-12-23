@@ -1,5 +1,5 @@
 """Every public catalogue read, taken from the app's own routes: the body is exactly its documented response
-model, and caching works the way API.md §6 promises the phone (ETag, 304, Vary: Accept-Language).
+model, and caching works the way API.md §6 promises the phone (ETag, 304, Vary: Accept-Encoding).
 
 Catalogue routes send JSON they built and cached themselves, so FastAPI never checks it against the model;
 this test does."""
@@ -46,7 +46,7 @@ def test_every_cached_route_is_checked(openapi: dict[str, Any]) -> None:
 
 @pytest.mark.parametrize(("url", "model"), CATALOGUE_READS)
 async def test_body_is_exactly_the_response_model(catalog_api: Api, url: str, model: Any) -> None:
-    response = await catalog_api.client.get(url, headers={"Accept-Language": "hi"})
+    response = await catalog_api.client.get(url)
     assert response.status_code == 200, response.text
 
     adapter = TypeAdapter(model)
@@ -57,12 +57,14 @@ async def test_body_is_exactly_the_response_model(catalog_api: Api, url: str, mo
 
 @pytest.mark.parametrize(("url", "model"), CATALOGUE_READS)
 async def test_etag_304_and_vary(catalog_api: Api, url: str, model: Any) -> None:
-    english = await catalog_api.client.get(url)
-    hindi = await catalog_api.client.get(url, headers={"Accept-Language": "hi"})
-    again = await catalog_api.client.get(url, headers={"If-None-Match": english.headers["ETag"]})
+    first = await catalog_api.client.get(url)
+    # English only: a language header changes nothing.
+    other_language = await catalog_api.client.get(url, headers={"Accept-Language": "hi"})
+    again = await catalog_api.client.get(url, headers={"If-None-Match": first.headers["ETag"]})
 
-    assert english.headers["Cache-Control"] == "public, max-age=300"
-    assert "Accept-Language" in english.headers["Vary"].split(", ")
-    assert english.headers["ETag"] != hindi.headers["ETag"]
+    assert first.headers["Cache-Control"] == "public, max-age=300"
+    assert "Accept-Encoding" in first.headers["Vary"].split(", ")
+    assert "Accept-Language" not in first.headers["Vary"]
+    assert other_language.headers["ETag"] == first.headers["ETag"]
     assert (again.status_code, again.content) == (304, b"")
-    assert again.headers["ETag"] == english.headers["ETag"]
+    assert again.headers["ETag"] == first.headers["ETag"]

@@ -170,22 +170,18 @@ async def test_a_self_harm_message_keeps_only_the_reply(
     assert "plan-7731" not in logged.out + logged.err
 
 
-async def test_the_reply_language_follows_accept_language(
+async def test_replies_are_english_and_a_hindi_red_flag_is_still_caught(
     api: Api, premium: None, settings: Settings
 ) -> None:
-    headers = await signed_in(api)
-    hindi = read_seed_json(settings.seed_data_dir, "i18n/hi_IN/coach.json")
+    headers = await signed_in(api) | {"Accept-Language": "hi"}
+    reply = read_seed_json(settings.seed_data_dir, "coach.json")["red_flag"]["reply"]
 
-    fixed = await coach_chat(
-        api.client, headers | {"Accept-Language": "hi-IN,hi;q=0.9"}, key="hi-1", message="सीने में दर्द हो रहा है"
-    )
-    answered = await coach_chat(api.client, headers | {"Accept-Language": "hi"}, key="hi-2", message=QUESTION)
-    english = await coach_chat(api.client, headers, key="en-1", message=QUESTION)
+    fixed = await coach_chat(api.client, headers, key="hi-1", message="सीने में दर्द हो रहा है")
+    answered = await coach_chat(api.client, headers, key="hi-2", message=QUESTION)
 
-    assert sse_events(fixed.text)[1] == ("delta", {"text": hindi["red_flag"]["reply"]})
-    assert answered.status_code == english.status_code == 200
-    assert "Reply in Hindi" in sent_text(api, 0)
-    assert "Reply in English" in sent_text(api, 1)
+    assert sse_events(fixed.text)[1] == ("delta", {"text": reply})
+    assert answered.status_code == 200
+    assert "Reply in English" in sent_text(api, 0)
 
 
 # --- who may chat, and the limits ---
@@ -444,20 +440,18 @@ async def test_a_follow_up_sends_the_earlier_model_messages_but_not_fixed_replie
     ]
 
 
-async def test_a_prompt_chip_sends_its_label_in_the_callers_language(api: Api, premium: None) -> None:
+async def test_a_prompt_chip_sends_its_label(api: Api, premium: None) -> None:
     headers = await signed_in(api)
 
-    english = await coach_chat(api.client, headers, key="a", prompt_id="beginner_chest")
-    hindi = await coach_chat(
-        api.client, headers | {"Accept-Language": "hi"}, key="b", prompt_id="home_no_equipment"
-    )
+    chest = await coach_chat(api.client, headers, key="a", prompt_id="beginner_chest")
+    home = await coach_chat(api.client, headers, key="b", prompt_id="home_no_equipment")
     unknown = await coach_chat(api.client, headers, key="c", prompt_id="alternatives_to")
     both = await coach_chat(api.client, headers, key="d", prompt_id="beginner_chest", message="hi")
     neither = await coach_chat(api.client, headers, key="e")
 
-    assert english.status_code == hindi.status_code == 200
+    assert chest.status_code == home.status_code == 200
     assert sent_text(api, 0).endswith("Create a beginner chest workout")
-    assert sent_text(api, 1).endswith("बिना उपकरण का होम वर्कआउट बनाएँ")
+    assert sent_text(api, 1).endswith("Create a home workout without equipment")
     assert unknown.json()["error"]["fields"] == {"prompt_id": {"key": "errors.field_invalid", "params": {}}}
     whole_body = {"body": {"key": "errors.field_invalid", "params": {}}}
     assert both.json()["error"]["fields"] == neither.json()["error"]["fields"] == whole_body

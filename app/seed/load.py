@@ -61,13 +61,6 @@ def table_of(model: Any) -> Table:
     return table
 
 
-def hindi(overlay: dict[str, Any] | None, *fields: str) -> dict[str, Any]:
-    """The `i18n` column: `{"hi": {field: text}}` for the fields the overlay has; missing ones fall back to
-    English when read."""
-    texts = {field: overlay[field] for field in fields if overlay and overlay.get(field) is not None}
-    return {"hi": texts} if texts else {}
-
-
 class Loader:
     def __init__(self, conn: AsyncConnection, data: SeedData) -> None:
         self.conn = conn
@@ -157,7 +150,6 @@ class Loader:
     # --- muscles, equipment, categories ---
 
     async def load_muscle_groups(self) -> dict[str, uuid.UUID]:
-        overlay = self.data.hindi["muscle_groups"]
         rows = [
             {
                 "key": group.id,
@@ -166,7 +158,6 @@ class Loader:
                 "sort_order": group.order,
                 "icon": group.icon,
                 "icon_label": group.icon_label,
-                "i18n": hindi(overlay.get(group.id), "display_name", "group_word", "icon_label"),
             }
             for group in self.data.groups
         ]
@@ -174,7 +165,6 @@ class Loader:
         return groups
 
     async def load_muscles(self, groups: dict[str, uuid.UUID]) -> dict[str, uuid.UUID]:
-        overlay = self.data.hindi["muscles"]
         texts = ("display_name", "common_name", "location", "primary_function", "secondary_function")
         rows = [
             {
@@ -184,7 +174,6 @@ class Loader:
                 "layer": muscle.layer,
                 "views": muscle.views,
                 "position": position,
-                "i18n": hindi(overlay.get(muscle.id), *texts),
             }
             for position, muscle in enumerate(self.data.muscles)
         ]
@@ -204,19 +193,16 @@ class Loader:
         return muscles
 
     def equipment_rows(self) -> list[Row]:
-        overlay = self.data.hindi["equipment"]
         return [
             {
                 "key": row.id,
                 "display_name": row.display_name,
                 "position": position,
-                "i18n": hindi(overlay.get(row.id), "display_name"),
             }
             for position, row in enumerate(self.data.equipment)
         ]
 
     def category_rows(self) -> list[Row]:
-        overlay = self.data.hindi["workout_categories"]
         return [
             {
                 "key": row.id,
@@ -226,7 +212,6 @@ class Loader:
                 "days_per_week": row.days_per_week,
                 "equipment_note": row.equipment_note,
                 "position": position,
-                "i18n": hindi(overlay.get(row.id), "name", "description", "equipment_note"),
             }
             for position, row in enumerate(self.data.categories)
         ]
@@ -236,7 +221,6 @@ class Loader:
     async def load_exercises(
         self, muscles: dict[str, uuid.UUID], equipment: dict[str, uuid.UUID]
     ) -> dict[str, uuid.UUID]:
-        overlay = self.data.hindi["exercises"]
         texts = (
             "name",
             "description",
@@ -258,7 +242,6 @@ class Loader:
                 "status": "published",
                 "archived_at": None,
                 "position": position,
-                "i18n": hindi(overlay.get(exercise.id), *texts),
             }
             for position, exercise in enumerate(self.data.exercises)
         ]
@@ -309,7 +292,6 @@ class Loader:
     # --- programs ---
 
     async def load_programs(self, categories: dict[str, uuid.UUID], exercises: dict[str, uuid.UUID]) -> None:
-        overlay = self.data.hindi["programs"]
         plan_rows = [
             {
                 "kind": "program",
@@ -322,7 +304,6 @@ class Loader:
                 "access": program.access,
                 "description": program.description,
                 "status": "published",
-                "i18n": hindi(overlay.get(program.id), "description"),
             }
             for program in self.data.programs
         ]
@@ -332,7 +313,6 @@ class Loader:
 
         routine_rows: list[Row] = []
         for program in programs:
-            routine_overlays = {r["id"]: r for r in overlay.get(program.id, {}).get("routines", [])}
             routine_rows += [
                 {
                     "plan_id": plans[program.id],
@@ -341,7 +321,6 @@ class Loader:
                     "focus": routine.focus,
                     "estimated_minutes": routine.estimated_minutes,
                     "position": position,
-                    "i18n": hindi(routine_overlays.get(routine.id), "focus"),
                 }
                 for position, routine in enumerate(program.routines)
             ]
@@ -349,13 +328,9 @@ class Loader:
 
         exercise_rows: list[Row] = []
         for program in programs:
-            routine_overlays = {r["id"]: r for r in overlay.get(program.id, {}).get("routines", [])}
             for routine in program.routines:
                 if routine.id not in routines:
                     continue
-                notes = {
-                    e["exercise_id"]: e for e in routine_overlays.get(routine.id, {}).get("exercises", [])
-                }
                 exercise_rows += [
                     {
                         "routine_id": routines[routine.id],
@@ -365,7 +340,6 @@ class Loader:
                         "reps": item.reps,
                         "rest_s": item.rest_s,
                         "notes": item.notes,
-                        "i18n": hindi(notes.get(item.exercise_id), "notes"),
                     }
                     for position, item in enumerate(routine.exercises)
                 ]
@@ -423,12 +397,10 @@ class Loader:
     # --- foods ---
 
     async def load_foods(self) -> None:
-        overlay = self.data.hindi["foods"]
         food_rows = [
             {
                 "key": food.id,
                 "display_name": food.display_name,
-                "hindi_name": food.hindi_name,
                 "diet_tags": food.diet_tags,
                 "category": food.category,
                 "state": food.state,
@@ -449,7 +421,6 @@ class Loader:
         for food in self.data.foods:
             if food.id not in open_keys:
                 continue
-            labels = {p["id"]: p for p in overlay.get(food.id, {}).get("portions", [])}
             portion_rows += [
                 {
                     "food_id": foods[food.id],
@@ -460,7 +431,6 @@ class Loader:
                     "basis": portion.basis,
                     "flag": portion.flag,
                     "position": position,
-                    "i18n": hindi(labels.get(portion.id), "label"),
                 }
                 for position, portion in enumerate(food.portions)
             ]
@@ -473,14 +443,12 @@ class Loader:
             )
         }
 
-        plan_overlay = self.data.hindi["meal_plans"]
         plan_rows = [
             {
                 "key": plan.id,
                 "name": plan.name,
                 "diet_type": plan.diet_type,
                 "modifiers": plan.modifiers,
-                "i18n": hindi(plan_overlay.get(plan.id), "name"),
             }
             for plan in self.data.meal_plans
         ]

@@ -41,8 +41,8 @@
     ],
     "height_cm": 176,
     "date_of_birth": "1998-08-14",
-    "sex_for_formulas": "male",
-    "sex_for_formulas_note": "Demo value for the BMR and daily calories formulas only, as if answered in onboarding (optional field). It prefills the calculators.",
+    "gender": "male",
+    "gender_note": "Demo value for the BMR and daily calories formulas only, as if answered in onboarding (optional field). It prefills the calculators.",
     "activity_level": "moderate",
     "days_per_week": 4,
     "workout_minutes": 60

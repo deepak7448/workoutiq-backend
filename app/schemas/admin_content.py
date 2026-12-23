@@ -224,7 +224,6 @@ class PortionInput(Input):
 
 class FoodInput(Input):
     display_name: Text80
-    hindi_name: Text80 = ""
     category: ShortText
     state: ShortText
     kcal: float

@@ -32,7 +32,7 @@ HeightCm = Annotated[Decimal, Field(ge=50, le=272, max_digits=4, decimal_places=
 Sex = Literal["male", "female"]
 # onboarding.json: the person's answer is kept as given. Formulas use only male/female; the others mean
 # "not known" (calculators.json prefill_rule).
-SexForFormulas = Literal["male", "female", "prefer_not_to_say"]
+Gender = Literal["male", "female", "prefer_not_to_say"]
 UserStatus = Literal["active", "suspended", "deleted"]
 
 
@@ -42,7 +42,7 @@ class Profile(BaseModel):
     full_name: str | None
     date_of_birth: date | None
     height_cm: float | None  # a JSON number for the apps; stored as numeric(4,1)
-    sex_for_formulas: SexForFormulas | None
+    gender: Gender | None
     anatomical_model: Sex
     units: Literal["kg", "lb"]
     # The catalogue program the person follows (PUT /v1/me/active-program), null for none.
@@ -60,7 +60,7 @@ class ProfileUpdate(BaseModel):
     full_name: FullName | None = None
     date_of_birth: AdultBirthDate | None = None
     height_cm: HeightCm | None = None
-    sex_for_formulas: SexForFormulas | None = None
+    gender: Gender | None = None
     anatomical_model: Sex = "male"
     units: Literal["kg", "lb"] = "kg"
 
@@ -100,7 +100,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     theme: Literal["dark", "light", "system"]
-    language: Literal["en", "hi"]
+    language: Literal["en"]
     hr_to_account: bool
     activity_to_account: bool
     water_target_glasses: int | None  # of 250 ml; null: the app's suggestion
@@ -116,7 +116,7 @@ class SettingsUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     theme: Literal["dark", "light", "system"] = "dark"
-    language: Literal["en", "hi"] = "en"
+    language: Literal["en"] = "en"
     hr_to_account: bool = False
     activity_to_account: bool = False
     water_target_glasses: Annotated[int, Field(ge=1, le=60)] | None = None

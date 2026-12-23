@@ -133,6 +133,8 @@ class Tokens(BaseModel):
     access_expires_in: int
     refresh_token: str
     token_type: Literal["Bearer"] = "Bearer"  # noqa: S105 (a scheme name, not a secret)
+    # Seconds to the sign-in's end, for the cookies' max-age only: not sent (API.md §3 `Tokens`).
+    refresh_expires_in: int = Field(exclude=True)
 
 
 class SignedIn(BaseModel):

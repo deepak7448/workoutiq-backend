@@ -125,16 +125,6 @@ async def test_an_admin_edit_is_kept(catalog_api: Api, seed_data: SeedData) -> N
         assert mappings == 0  # the admin's mapping is kept too
 
 
-async def test_hindi_overlays_fill_i18n(catalog_api: Api) -> None:
-    async with catalog_api.db() as db:
-        exercise = await db.scalar(select(Exercise).where(Exercise.key == "flat_bench_press"))
-
-    assert exercise is not None
-    assert exercise.i18n["hi"]["name"] != exercise.name
-    assert len(exercise.i18n["hi"]["movement_steps"]) == len(exercise.movement_steps)
-    assert "recommended_sets" not in exercise.i18n["hi"]  # numbers stay English
-
-
 async def test_a_child_row_gone_from_the_files_is_removed(
     catalog_api: Api, settings: Settings, tmp_path: Path
 ) -> None:
@@ -158,7 +148,6 @@ async def test_a_catalogue_row_gone_from_the_files_is_reported_not_deleted(
 ) -> None:
     copy = data_copy(settings, tmp_path)
     edit_json(copy / "equipment.json", lambda rows: rows.pop())
-    edit_json(copy / "i18n/hi_IN/equipment.json", lambda rows: rows.pop())
     dropped = json.loads((settings.seed_data_dir / "equipment.json").read_text())[-1]["id"]
     edit_json(
         copy / "exercises.json",
@@ -198,42 +187,6 @@ async def test_a_value_over_the_limit_names_its_file_and_id(settings: Settings, 
     assert any(
         problem.startswith("exercises.json[flat_bench_press].name:") for problem in error.value.problems
     )
-
-
-def overlay_name_too_long(rows: Any) -> None:
-    rows[0].update(id="flat_bench_press", name="x" * 81)
-
-
-def overlay_unknown_portion(content: Any) -> None:
-    content["foods"][0].update(id="paneer")
-    content["foods"][0]["portions"][0].update(id="no_such")
-
-
-@pytest.mark.parametrize(
-    ("file", "change", "problem"),
-    [
-        (
-            "exercises.json",
-            overlay_name_too_long,
-            "i18n/hi_IN/exercises.json[flat_bench_press].name: String should have at most 80 characters",
-        ),
-        (
-            "foods.json",
-            overlay_unknown_portion,
-            "i18n/hi_IN/foods.json[paneer].portions.id: unknown id 'no_such'",
-        ),
-    ],
-)
-async def test_a_bad_hindi_overlay_names_its_file_and_id(
-    settings: Settings, tmp_path: Path, file: str, change: Any, problem: str
-) -> None:
-    copy = data_copy(settings, tmp_path)
-    edit_json(copy / "i18n" / "hi_IN" / file, change)
-
-    with pytest.raises(SeedError) as error:
-        read_seed(copy)
-
-    assert problem in error.value.problems
 
 
 async def test_invented_media_is_refused(settings: Settings, tmp_path: Path) -> None:

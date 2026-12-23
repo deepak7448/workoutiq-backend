@@ -27,7 +27,7 @@ async def muscles(
     return await catalog_response(
         request,
         catalogue,
-        lambda lang: catalogue.muscles(filters, page, lang),
+        lambda: catalogue.muscles(filters, page),
         (filters, page.limit, page.offset),
         cache=filters.q is None,
     )
@@ -35,7 +35,7 @@ async def muscles(
 
 @router.get("/muscles/{muscle_id}", response_model=out.Muscle)
 async def muscle(muscle_id: PathKey, request: Request, catalogue: CatalogueServiceDep) -> Response:
-    return await catalog_response(request, catalogue, lambda lang: catalogue.muscle(muscle_id, lang))
+    return await catalog_response(request, catalogue, lambda: catalogue.muscle(muscle_id))
 
 
 @router.get("/muscles/{muscle_id}/exercises", response_model=CataloguePage[out.MuscleExercise])
@@ -49,6 +49,6 @@ async def muscle_exercises(
     return await catalog_response(
         request,
         catalogue,
-        lambda lang: catalogue.muscle_exercises(muscle_id, role, page, lang),
+        lambda: catalogue.muscle_exercises(muscle_id, role, page),
         (role, page.limit, page.offset),
     )

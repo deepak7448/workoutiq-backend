@@ -82,7 +82,7 @@ def maintenance_message(value: str, info: ValidationInfo) -> str:
 
 
 def client_name(value: str, info: ValidationInfo) -> str:
-    """`client_name_pattern`: letters, marks (Hindi vowel signs), digits, space and a few
+    """`client_name_pattern`: letters, marks (vowel signs in Indian names), digits, space and a few
     marks of punctuation only, so no URL, domain or address inside our email and no format or separator
     characters. It uses `\\p{…}`, which the admin's `RegExp(…, "u")` and the `regex` package read the same
     way (the standard `re` has no `\\p`)."""
@@ -121,7 +121,7 @@ def retention_period(value: int, info: ValidationInfo) -> int:
 
 
 # Zero-width spaces and joiners and the direction marks: invisible, so they could hide or split a word. Not in
-# the maintenance pattern, which the admin mirrors and a Hindi message may need (the joiners shape conjuncts).
+# the maintenance pattern, which the admin mirrors and Indian scripts may need (the joiners shape conjuncts).
 INVISIBLE = re.compile("[\u200b-\u200f]")
 
 

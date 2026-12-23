@@ -264,6 +264,10 @@ async def refuse(session: AsyncSession, row: MediaUpload, reason: ErrorCode) -> 
     await mark_failed(session, row.target_ref["exercise"], "video")
 
 
+# How a purpose's upload is rejected when its check can't finish (the others only mark the row).
+REFUSALS = {"exercise_video": refuse}
+
+
 async def mark_failed(session: AsyncSession, key: str, kind: io.MediaKind) -> None:
     """After a refused file: an empty slot shows `failed` (a slot with a file keeps it)."""
     exercise = await media.exercise_id(session, key)

@@ -517,7 +517,7 @@
           "auth"
         ],
         "summary": "Change Password",
-        "description": "This device stays signed in with a new pair. Phone (Bearer): the pair in the body. Admin (cookies):\nnew cookies, 204.",
+        "description": "This device stays signed in with a new pair of the same client (phone or admin). Bearer: the pair in\nthe body. Cookies: new cookies, 204.",
         "operationId": "change_password_api_v1_auth_password_change_post",
         "requestBody": {
           "content": {
@@ -4068,30 +4068,8 @@
           "catalogue"
         ],
         "summary": "Snapshot",
-        "description": "The whole published catalogue in one language, shaped like the phone's bundled seed files. Without\n`lang`, Accept-Language decides.",
+        "description": "The whole published catalogue, shaped like the phone's bundled seed files.",
         "operationId": "snapshot_api_v1_catalog_get",
-        "parameters": [
-          {
-            "name": "lang",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "enum": [
-                    "en",
-                    "hi"
-                  ],
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Lang"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -4104,14 +4082,14 @@
             }
           },
           "default": {
+            "description": "Default Response",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
-            },
-            "description": "Default Response"
+            }
           }
         }
       }
@@ -8093,22 +8071,6 @@
               "pattern": "^[!-~]{1,128}$",
               "title": "Idempotency-Key"
             }
-          },
-          {
-            "name": "accept-language",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Accept-Language"
-            }
           }
         ],
         "requestBody": {
@@ -10355,10 +10317,6 @@
             "type": "integer",
             "title": "Catalog Version"
           },
-          "i18n_reviewed": {
-            "type": "boolean",
-            "title": "I18N Reviewed"
-          },
           "updated_at": {
             "anyOf": [
               {
@@ -10375,7 +10333,6 @@
         "type": "object",
         "required": [
           "catalog_version",
-          "i18n_reviewed",
           "updated_at"
         ],
         "title": "CatalogMeta"
@@ -10388,11 +10345,9 @@
           },
           "lang": {
             "type": "string",
-            "enum": [
-              "en",
-              "hi"
-            ],
-            "title": "Lang"
+            "const": "en",
+            "title": "Lang",
+            "default": "en"
           },
           "muscles": {
             "items": {
@@ -10440,7 +10395,6 @@
         "type": "object",
         "required": [
           "catalog_version",
-          "lang",
           "muscles",
           "muscle_groups",
           "exercises",
@@ -10449,7 +10403,7 @@
           "workout_categories"
         ],
         "title": "CatalogSnapshot",
-        "description": "The whole published catalogue in one language; each list is the seed file of the same name."
+        "description": "The whole published catalogue; each list is the seed file of the same name."
       },
       "CataloguePage_AdminExercise_": {
         "properties": {
@@ -12799,17 +12753,6 @@
             "type": "string",
             "title": "Display Name"
           },
-          "hindi_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hindi Name"
-          },
           "diet_tags": {
             "items": {
               "type": "string"
@@ -12870,7 +12813,6 @@
         "required": [
           "id",
           "display_name",
-          "hindi_name",
           "diet_tags",
           "category",
           "state",
@@ -12890,13 +12832,6 @@
             "maxLength": 80,
             "pattern": "^[^\\x00]*$",
             "title": "Display Name"
-          },
-          "hindi_name": {
-            "type": "string",
-            "maxLength": 80,
-            "pattern": "^[^\\x00]*$",
-            "title": "Hindi Name",
-            "default": ""
           },
           "category": {
             "type": "string",
@@ -15748,7 +15683,7 @@
             ],
             "title": "Height Cm"
           },
-          "sex_for_formulas": {
+          "gender": {
             "anyOf": [
               {
                 "type": "string",
@@ -15762,7 +15697,7 @@
                 "type": "null"
               }
             ],
-            "title": "Sex For Formulas"
+            "title": "Gender"
           },
           "anatomical_model": {
             "type": "string",
@@ -15808,7 +15743,7 @@
           "full_name",
           "date_of_birth",
           "height_cm",
-          "sex_for_formulas",
+          "gender",
           "anatomical_model",
           "units"
         ],
@@ -15857,7 +15792,7 @@
             ],
             "title": "Height Cm"
           },
-          "sex_for_formulas": {
+          "gender": {
             "anyOf": [
               {
                 "type": "string",
@@ -15871,7 +15806,7 @@
                 "type": "null"
               }
             ],
-            "title": "Sex For Formulas"
+            "title": "Gender"
           },
           "anatomical_model": {
             "type": "string",
@@ -17719,10 +17654,7 @@
           },
           "language": {
             "type": "string",
-            "enum": [
-              "en",
-              "hi"
-            ],
+            "const": "en",
             "title": "Language"
           },
           "hr_to_account": {
@@ -17836,10 +17768,7 @@
           },
           "language": {
             "type": "string",
-            "enum": [
-              "en",
-              "hi"
-            ],
+            "const": "en",
             "title": "Language",
             "default": "en"
           },

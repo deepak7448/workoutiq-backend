@@ -1,6 +1,7 @@
 """The whole schema in one step.
 
-On 2026-12-16 it replaced the 27 migrations written before any environment was deployed (user decision).
+On 2026-12-16 it replaced the 27 migrations written before any environment was deployed, and on 2026-12-23 it
+absorbed 0002-0008 too (user decisions; the live database is emptied before it runs).
 Autogenerate wrote the tables. Written by hand, because autogenerate leaves them out: the extensions, the
 `workout_history` view, the triggers that keep `audit_logs` append-only, and the foreign key that closes the
 circle between `exercise_media` and `media_files`.
@@ -131,7 +132,6 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("key", sa.Text(), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.Column("position", sa.Integer(), server_default="0", nullable=False),
         sa.CheckConstraint("key ~ '^[a-z0-9_]+$'", name=op.f("ck_equipment_key_format")),
         sa.CheckConstraint("char_length(display_name) <= 60", name=op.f("ck_equipment_display_name_length")),
@@ -170,7 +170,6 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("key", sa.Text(), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.CheckConstraint("key ~ '^[a-z0-9_]+$'", name=op.f("ck_meal_plans_key_format")),
         sa.CheckConstraint("char_length(name) <= 80", name=op.f("ck_meal_plans_name_length")),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_meal_plans")),
@@ -222,7 +221,6 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("key", sa.Text(), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.Column("position", sa.Integer(), server_default="0", nullable=False),
         sa.CheckConstraint("key ~ '^[a-z0-9_]+$'", name=op.f("ck_workout_categories_key_format")),
         sa.CheckConstraint(
@@ -491,7 +489,8 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.CheckConstraint(
-            "purpose IN ('verify_email', 'reset_password')", name=op.f("ck_email_codes_purpose")
+            "purpose IN ('verify_email', 'reset_password', 'change_email')",
+            name=op.f("ck_email_codes_purpose"),
         ),
         sa.ForeignKeyConstraint(
             ["user_id"], ["users.id"], name=op.f("fk_email_codes_user_id_users"), ondelete="CASCADE"
@@ -531,7 +530,6 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("key", sa.Text(), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.Column("position", sa.Integer(), server_default="0", nullable=False),
         sa.CheckConstraint(
             "difficulty IN ('beginner', 'intermediate', 'advanced')", name=op.f("ck_exercises_difficulty")
@@ -730,7 +728,6 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("key", sa.Text(), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.CheckConstraint("key ~ '^[a-z0-9_]+$'", name=op.f("ck_muscle_groups_key_format")),
         sa.CheckConstraint(
             "char_length(display_name) <= 60", name=op.f("ck_muscle_groups_display_name_length")
@@ -769,7 +766,6 @@ def upgrade() -> None:
     op.create_table(
         "nutrition_foods",
         sa.Column("display_name", sa.Text(), nullable=False),
-        sa.Column("hindi_name", sa.Text(), nullable=True),
         sa.Column("diet_tags", postgresql.ARRAY(sa.Text()), nullable=False),
         sa.Column("category", sa.Text(), nullable=False),
         sa.Column("state", sa.Text(), nullable=False),
@@ -788,16 +784,12 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("key", sa.Text(), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.CheckConstraint(
             "diet_tags <@ ARRAY['veg', 'vegan', 'egg', 'non_veg']", name=op.f("ck_nutrition_foods_diet_tags")
         ),
         sa.CheckConstraint("key ~ '^[a-z0-9_]+$'", name=op.f("ck_nutrition_foods_key_format")),
         sa.CheckConstraint(
             "char_length(display_name) <= 80", name=op.f("ck_nutrition_foods_display_name_length")
-        ),
-        sa.CheckConstraint(
-            "char_length(hindi_name) <= 80", name=op.f("ck_nutrition_foods_hindi_name_length")
         ),
         sa.CheckConstraint("char_length(source) <= 600", name=op.f("ck_nutrition_foods_source_length")),
         sa.CheckConstraint(
@@ -820,14 +812,6 @@ def upgrade() -> None:
         unique=False,
         postgresql_using="gin",
         postgresql_ops={"display_name": "gin_trgm_ops"},
-    )
-    op.create_index(
-        "ix_nutrition_foods_hindi_name_trgm",
-        "nutrition_foods",
-        ["hindi_name"],
-        unique=False,
-        postgresql_using="gin",
-        postgresql_ops={"hindi_name": "gin_trgm_ops"},
     )
     op.create_table(
         "progress_photos",
@@ -968,7 +952,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.CheckConstraint(
-            "diet_modifiers <@ ARRAY['high_protein', 'budget_friendly']",
+            "diet_modifiers <@ ARRAY['high_protein', 'budget_friendly', 'quick_easy', 'low_carb', 'low_fat']",
             name=op.f("ck_user_goals_diet_modifiers"),
         ),
         sa.CheckConstraint(
@@ -1026,7 +1010,25 @@ def upgrade() -> None:
         sa.Column("activity_to_account_changed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.CheckConstraint("language IN ('en', 'hi')", name=op.f("ck_user_settings_language")),
+        sa.Column("water_target_glasses", sa.SmallInteger(), nullable=True),
+        sa.Column("saved_muscles", postgresql.ARRAY(sa.Text()), server_default="{}", nullable=False),
+        sa.Column("meal_plans", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
+        sa.Column("saved_programs", postgresql.ARRAY(sa.Text()), server_default="{}", nullable=False),
+        sa.Column(
+            "program_days", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False
+        ),
+        sa.CheckConstraint("language = 'en'", name=op.f("ck_user_settings_language")),
+        sa.CheckConstraint(
+            "water_target_glasses BETWEEN 1 AND 60", name=op.f("ck_user_settings_water_target_glasses")
+        ),
+        sa.CheckConstraint("cardinality(saved_muscles) <= 200", name=op.f("ck_user_settings_saved_muscles")),
+        sa.CheckConstraint("jsonb_typeof(meal_plans) = 'object'", name=op.f("ck_user_settings_meal_plans")),
+        sa.CheckConstraint(
+            "cardinality(saved_programs) <= 200", name=op.f("ck_user_settings_saved_programs")
+        ),
+        sa.CheckConstraint(
+            "jsonb_typeof(program_days) = 'object'", name=op.f("ck_user_settings_program_days")
+        ),
         sa.CheckConstraint("theme IN ('dark', 'light', 'system')", name=op.f("ck_user_settings_theme")),
         sa.ForeignKeyConstraint(
             ["user_id"], ["users.id"], name=op.f("fk_user_settings_user_id_users"), ondelete="CASCADE"
@@ -1110,7 +1112,6 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.CheckConstraint("access IN ('free', 'premium')", name=op.f("ck_workout_plans_access")),
         sa.CheckConstraint("key ~ '^[a-z0-9_]+$'", name=op.f("ck_workout_plans_key_format")),
         sa.CheckConstraint(
@@ -1176,7 +1177,6 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("key", sa.Text(), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.Column("position", sa.Integer(), server_default="0", nullable=False),
         sa.CheckConstraint("key ~ '^[a-z0-9_]+$'", name=op.f("ck_anatomical_muscles_key_format")),
         sa.CheckConstraint("layer IN ('superficial', 'deep')", name=op.f("ck_anatomical_muscles_layer")),
@@ -1339,7 +1339,6 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.CheckConstraint("char_length(label) <= 80", name=op.f("ck_food_portions_label_length")),
         sa.CheckConstraint("grams > 0", name=op.f("ck_food_portions_grams_positive")),
         sa.ForeignKeyConstraint(
@@ -1357,7 +1356,7 @@ def upgrade() -> None:
         sa.Column("full_name", sa.Text(), nullable=True),
         sa.Column("date_of_birth", sa.Date(), nullable=True),
         sa.Column("height_cm", sa.Numeric(precision=4, scale=1), nullable=True),
-        sa.Column("sex_for_formulas", sa.Text(), nullable=True),
+        sa.Column("gender", sa.Text(), nullable=True),
         sa.Column("anatomical_model", sa.Text(), server_default="male", nullable=False),
         sa.Column("units", sa.Text(), server_default="kg", nullable=False),
         sa.Column("avatar_object_key", sa.Text(), nullable=True),
@@ -1368,8 +1367,8 @@ def upgrade() -> None:
             "anatomical_model IN ('male', 'female')", name=op.f("ck_profiles_anatomical_model")
         ),
         sa.CheckConstraint(
-            "sex_for_formulas IN ('male', 'female', 'prefer_not_to_say')",
-            name=op.f("ck_profiles_sex_for_formulas"),
+            "gender IN ('male', 'female', 'prefer_not_to_say')",
+            name=op.f("ck_profiles_gender"),
         ),
         sa.CheckConstraint("units IN ('kg', 'lb')", name=op.f("ck_profiles_units")),
         sa.CheckConstraint("char_length(full_name) <= 80", name=op.f("ck_profiles_full_name_length")),
@@ -1474,7 +1473,6 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.CheckConstraint(
             "(archived_at IS NULL) = (position IS NOT NULL)",
             name=op.f("ck_workout_plan_routines_position_if_live"),
@@ -1739,7 +1737,6 @@ def upgrade() -> None:
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
-        sa.Column("i18n", postgresql.JSONB(astext_type=sa.Text()), server_default="{}", nullable=False),
         sa.CheckConstraint("char_length(notes) <= 200", name=op.f("ck_workout_plan_exercises_notes_length")),
         sa.CheckConstraint("char_length(reps) <= 40", name=op.f("ck_workout_plan_exercises_reps_length")),
         sa.CheckConstraint("rest_s BETWEEN 0 AND 900", name=op.f("ck_workout_plan_exercises_rest_s_range")),
@@ -1983,12 +1980,6 @@ def downgrade() -> None:
     op.drop_table("refresh_tokens")
     op.drop_index("ix_progress_photos_user_id_taken_on_id", table_name="progress_photos")
     op.drop_table("progress_photos")
-    op.drop_index(
-        "ix_nutrition_foods_hindi_name_trgm",
-        table_name="nutrition_foods",
-        postgresql_using="gin",
-        postgresql_ops={"hindi_name": "gin_trgm_ops"},
-    )
     op.drop_index(
         "ix_nutrition_foods_display_name_trgm",
         table_name="nutrition_foods",

@@ -15,7 +15,6 @@ from app.clients.email import EmailClient
 from app.clients.storage import Storage
 from app.core.config import Settings
 from app.core.errors import AppError, rate_limited
-from app.core.i18n import Language, language
 from app.core.messages import ErrorCode
 from app.core.pagination import AdminKeysetParams, CatalogueParams
 from app.core.permissions import can
@@ -276,13 +275,6 @@ IMAGE_BODY: dict[str, Any] = {
         "content": {name: {"schema": {"type": "string", "format": "binary"}} for name in get_args(ImageType)},
     }
 }
-
-
-def request_language(accept_language: Annotated[str | None, Header()] = None) -> Language:
-    return language(accept_language)
-
-
-Lang = Annotated[Language, Depends(request_language)]
 
 
 def session_token(request: Request) -> str:

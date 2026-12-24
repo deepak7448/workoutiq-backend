@@ -26,6 +26,7 @@ from app.api.v1 import (
     muscles,
     notifications,
     nutrition,
+    own_items,
     privacy,
     programs,
     progress,
@@ -73,6 +74,7 @@ api_router.include_router(exercises.router)
 api_router.include_router(equipment.router)
 api_router.include_router(programs.router)
 api_router.include_router(programs.me_router)
+api_router.include_router(own_items.router)
 api_router.include_router(nutrition.router)
 api_router.include_router(nutrition.log_router)
 api_router.include_router(workouts.router)

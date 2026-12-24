@@ -10,6 +10,7 @@ from app.api.deps import (
     OptionalUser,
     Page,
     PathKey,
+    PathRef,
     RoutinesServiceDep,
     current_user,
     personal_reads,
@@ -90,11 +91,11 @@ async def list_favorites(caller: CurrentUser, routines: RoutinesServiceDep) -> l
 
 
 @me_router.put("/favorites/{exercise_id}", status_code=204, dependencies=[sync_limit])
-async def add_favorite(exercise_id: PathKey, caller: CurrentUser, routines: RoutinesServiceDep) -> None:
-    """Idempotent. An unknown exercise → 404."""
+async def add_favorite(exercise_id: PathRef, caller: CurrentUser, routines: RoutinesServiceDep) -> None:
+    """Idempotent. A catalogue key or `custom:<uuid>`; an unknown one → 422 on `exercise_id`."""
     await routines.add_favorite(caller.user.id, exercise_id)
 
 
 @me_router.delete("/favorites/{exercise_id}", status_code=204, dependencies=[sync_limit])
-async def remove_favorite(exercise_id: PathKey, caller: CurrentUser, routines: RoutinesServiceDep) -> None:
+async def remove_favorite(exercise_id: PathRef, caller: CurrentUser, routines: RoutinesServiceDep) -> None:
     await routines.remove_favorite(caller.user.id, exercise_id)

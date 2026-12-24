@@ -318,7 +318,8 @@ CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL` and `ca
 ### `workout_plan_exercises` §22
 | routine_id | uuid FK workout_plan_routines CASCADE | |
 |---|---|---|
-| exercise_id | uuid FK exercises RESTRICT | blocks deleting an exercise a program/routine uses (PLAN.md v0.9 "Locked deletes") |
+| exercise_id | uuid NULL FK exercises RESTRICT | blocks deleting an exercise a program/routine uses (PLAN.md v0.9 "Locked deletes") |
+| user_exercise_id | uuid NULL FK user_exercises | a custom routine's own exercise (`0002`); CHECK `one_exercise`: exactly one of the two. Index |
 | position | int2 | UNIQUE (routine_id, position) |
 | sets | int2 | CHECK 1–20 |
 | reps | text(40) | target as written, "5–8", "20–45 s" (two rows are 21 characters, so 40 like `recommended_reps`) |
@@ -332,7 +333,24 @@ PK (plan_id, weekday); `weekday text CHECK in (mon…sun)`; `routine_id uuid NUL
 (NULL = rest day).
 
 ### `favorite_exercises` §22
-PK (user_id, exercise_id); `created_at`. Export key `favourites`.
+PK (user_id, exercise_id); `created_at`. Export key `favourites`. Own exercises are favourited on their own row
+(`user_exercises.favorited_at`); the list is both, newest first.
+
+### `user_exercises` (+) — a person's own exercises (`0002`, 2026-12-24; API.md §7a)
+| Column | Type | Notes |
+|---|---|---|
+| user_id | uuid FK users CASCADE | owner only |
+| client_uuid | uuid | the phone's id; UNIQUE (user_id, client_uuid) (serves the list too); named `custom:<client_uuid>` |
+| name | text(80) | |
+| equipment_id | uuid FK equipment RESTRICT | index |
+| exercise_type | text | CHECK in the catalogue's types |
+| unit | text | CHECK in (`reps`, `time`) |
+| favorited_at | ts NULL | a favourite since then |
+| deleted_at | ts NULL | deleted by the person while a workout or routine still names it; the nightly purge erases it once nothing does |
+
+### `user_exercise_muscles` (+)
+PK (user_exercise_id CASCADE, muscle_id FK anatomical_muscles RESTRICT, index); `role` (`primary` / `secondary`),
+`position`. One primary, up to 10 secondary. Progress and recovery read these like `exercise_muscles`.
 
 ---
 
@@ -360,7 +378,8 @@ Merged-import link: kept on the import row (`imported_workouts.overlaps_workout_
 ### `workout_exercises` §22
 | user_workout_id | uuid FK user_workouts CASCADE | |
 |---|---|---|
-| exercise_id | uuid FK exercises RESTRICT | resolved from the payload's `exercise_id` key; unknown key → 422 |
+| exercise_id | uuid NULL FK exercises RESTRICT | resolved from the payload's `exercise_id` key; unknown key → 422 |
+| user_exercise_id | uuid NULL FK user_exercises | for `custom:<uuid>` (`0002`); CHECK `one_exercise`: exactly one of the two. Index |
 | position | int2 | order in the payload, 0-based; UNIQUE (user_workout_id, position). Index (exercise_id) for the RESTRICT check |
 
 ### `workout_sets` §22 — the per-set record (PLAN.md milestone 1, gym guide §8)
@@ -378,6 +397,7 @@ Merged-import link: kept on the import row (`imported_workouts.overlaps_workout_
 | corrected | bool NOT NULL DEFAULT false | |
 | auto_reps | int4 NULL | CHECK 0–3600. The count before the person's correction; deletable on its own (`DELETE /v1/me/auto-reps`) |
 Index (workout_exercise_id, position). No raw camera or motion data, ever (gym guide §10, §12).
+The `warmup` column added by `0002` was dropped by `0003_drop_warmup` (user removed warm-up sets, 2026-12-24): every done set counts.
 
 ### `heart_rate_summaries` (+) — `PUT /v1/heart-rate/{kind}/{id}`; only while `hr_to_account` is on
 | Column | Type | Notes |
@@ -409,7 +429,8 @@ adds the import branch.
 ### `progress_records` §22 — personal records (progress.json `strength.personal_records`)
 | user_id | uuid FK CASCADE | |
 |---|---|---|
-| exercise_id | uuid FK exercises RESTRICT | |
+| exercise_id | uuid NULL FK exercises RESTRICT | |
+| user_exercise_id | uuid NULL FK user_exercises CASCADE | an own exercise's records (`0002`); CHECK `one_exercise`; UNIQUE (user_id, user_exercise_id, record_type); index |
 | record_type | text | CHECK in (`heaviest_set`, `best_e1rm`, `most_reps_bodyweight`) |
 | value | num(7,2) | kg, e1RM (estimate, Epley) or reps |
 | kg, reps | num(6,2), int4 | the set that made it |
@@ -541,12 +562,26 @@ position) (the seed upserts by it).
 | client_id | text(64) | the phone's entry id; UNIQUE (user_id, client_id) |
 | eaten_on | date | the local day |
 | meal | text | CHECK in (`breakfast`, `lunch`, `snack`, `dinner`) |
-| food_id | uuid FK nutrition_foods RESTRICT | |
-| portion_id | uuid FK food_portions RESTRICT | |
+| food_id | uuid NULL FK nutrition_foods RESTRICT | |
+| portion_id | uuid NULL FK food_portions RESTRICT | |
+| user_food_id | uuid NULL FK user_foods | an own food (`0002`); CHECK `one_food`: a catalogue food and portion, or an own food. Index |
+| own_portion | text NULL | the own food's portion: CHECK in (`g`, `serving`) |
 | quantity | num(6,2) | CHECK > 0 and ≤ 1000 (units of the portion; grams for the `g` portion, up to 1000 g; phase 5 widened it from ≤ 50) |
 | grams, kcal, protein_g, carbs_g, fat_g | num(8,2) | computed on save from the food at that time (so an admin edit doesn't rewrite history); grams CHECK > 0 and ≤ 10000 |
 | logged_at | ts NULL | |
 Index (user_id, eaten_on).
+
+### `user_foods` (+) — a person's own foods (`0002`, 2026-12-24; API.md §10a)
+| Column | Type | Notes |
+|---|---|---|
+| user_id | uuid FK users CASCADE | owner only |
+| client_uuid | uuid | UNIQUE (user_id, client_uuid); named `custom:<client_uuid>` |
+| name | text(80) | |
+| kcal_100g | num(5,2) | CHECK 0–900 |
+| protein_g_100g, carbs_g_100g, fat_g_100g | num(5,2) | CHECK 0–100 |
+| serving_label | text(40) NULL | |
+| serving_grams | num(6,2) NULL | CHECK > 0 and ≤ 2000; both serving columns set or neither |
+| deleted_at | ts NULL | deleted while the food log still names it; the nightly purge erases it once nothing does |
 
 ### `water_logs` (+) — export `water_log`
 `user_id`, `day date`, `glass_ml int2 CHECK 50–1000`, `glasses int2 CHECK 0–40`. UNIQUE (user_id, day).
@@ -753,6 +788,7 @@ a deleted row comes back on the next start; a new key gets its row on the next d
 | `plans` | `{limits_enabled, free_routines, free_progress_ranges}`: `limits_enabled` bool (default false: the plan limits refuse nobody, D-24; a row saved before it existed reads as false); `free_routines` inside `limits_ranges.plans` (default 3); `free_progress_ranges` a list of `week` / `month` / `year`, at least one, no repeats (default week, month) (D-19) | premium programs, routines and progress; public |
 | `uploads` | `{photo_max_mb, max_photos_total}`, inside `limits_ranges.uploads` (1–5 MB, 100–2000 photos); default 5 / 1000 | upload start; public |
 | `coach` | `{daily_messages, fixed_replies_per_day, max_output_tokens, monthly_budget_inr, price_per_mtok_in_inr, price_per_mtok_out_inr}`, inside `limits_ranges.coach` (1–100, 10–200, 200–2000, 100–50,000, 1–5000, 1–5000); default 30 / 50 / 800 / 5000 / 60 / 80, the two prices placeholders (D-2; `0008` adds the key) | the coach; server only (the phone reads `/v1/ai-coach/usage`) |
+| `own_items` | `{max_foods, max_exercises}`: own foods / exercises kept per person, default 200 / 100, inside `limits_ranges.own_items` (10–1000 / 10–500) (`0002`, 2026-12-24) | 422 `too_large` on a new one past it (lowering it deletes nothing); server only; admin-editable |
 | `sandbox_purchase_accounts` | a list of user ids (lowercase uuid text), at most `sandbox_purchase_accounts_max` (50), no repeats; default `[]` (`0011` adds the key; user decision 2026-12-11) | the live server (ENV=prod): whose store sandbox purchases give Premium; ignored on dev and staging; server only; admin-editable |
 
 Defaults and rules (`limits_ranges` `{min, max}` per limit, the max-chars values, the version and client-name
@@ -811,6 +847,7 @@ batch, each file is tried alone and only the rows whose files went are removed.
 | Imported workouts | Hard delete rows (notes, merge choices and overlaps go with them) + their heart-rate summaries and those of the workouts they were merged into (C5) | kept until the person deletes them or the account (user decision 2026-12-10) |
 | Heart rate (switch off, or C7) | Hard delete all `heart_rate_summaries` for the user, in the switch's own transaction | kept until the person deletes them (also: one workout, C5, switch off) or the account (user decision 2026-12-10, D-16) |
 | Activity (day totals, sessions, connections) | Hard delete; goals kept. Switch off: all; disconnect with `delete_data`: that platform's; `DELETE /v1/activity/imported-data`: day totals and sessions | kept until the person deletes them or the account (user decision 2026-12-10, D-8 option A) |
+| Own exercises and foods (`0002`) | Hard delete when nothing names it; one a workout, custom routine or food log entry still names is marked `deleted_at` (hidden, not counted against the cap) and the nightly purge (`unused_own_exercises`, `unused_own_foods`) erases it once nothing does | kept until the person deletes them or the account |
 | Coach chats | Hard delete: one conversation (API.md §13) or all of them (`DELETE /v1/me/coach-chats`, phase 10 fix round 1); messages go with their conversation | kept until the person deletes them or the account |
 | Account | Login blocked at once and a notice emailed; `purge_account` (queued at once; the nightly sweep retries) deletes every row and object; their reports stay without `description` and the staff `note` (user decision 2026-12-12); `deletion_log` row kept | backups age out: 14 days daily, weekly dumps 30 days (phase 11) |
 | Refresh tokens | deleted `refresh_token_days` (7) after expiry | config `retention` |

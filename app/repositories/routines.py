@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import Boolean, delete, func, literal_column, select, text
+from sqlalchemy import Boolean, delete, func, literal_column, select, text, union_all
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -18,6 +18,7 @@ from app.models.programs import (
     WorkoutPlanRoutine,
     WorkoutPlanSchedule,
 )
+from app.repositories.own_exercises import favorites_query
 
 
 def owned(user_id: uuid.UUID, client_id: str | None = None) -> list[Any]:
@@ -103,13 +104,14 @@ async def delete_routine(session: AsyncSession, user_id: uuid.UUID, client_id: s
 
 
 async def favorite_keys(session: AsyncSession, user_id: uuid.UUID) -> list[str]:
-    """Newest first."""
-    query = (
-        select(Exercise.key)
-        .join(FavoriteExercise, FavoriteExercise.exercise_id == Exercise.id)
+    """Catalogue and own favourites by the apps' id, newest first."""
+    catalogue = (
+        select(FavoriteExercise.created_at.label("since"), Exercise.key.label("id"))
+        .join(Exercise, Exercise.id == FavoriteExercise.exercise_id)
         .where(FavoriteExercise.user_id == user_id)
-        .order_by(FavoriteExercise.created_at.desc(), Exercise.key)
     )
+    both = union_all(catalogue, favorites_query(user_id)).subquery()
+    query = select(both.c.id).order_by(both.c.since.desc(), both.c.id)
     return list((await session.scalars(query)).all())
 
 

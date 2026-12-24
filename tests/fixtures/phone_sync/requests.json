@@ -12,6 +12,35 @@
     }
   },
   {
+    "route": "PUT /v1/me/exercises/00000000-0000-4000-8000-000000000050",
+    "body": {
+      "name": "Edited",
+      "equipment_id": "barbell",
+      "exercise_type": "compound",
+      "unit": "reps",
+      "primary_muscle_id": "pectoralis_major_clavicular",
+      "secondary_muscle_ids": [
+        "serratus_anterior"
+      ]
+    }
+  },
+  {
+    "route": "PUT /v1/me/foods/00000000-0000-4000-8000-000000000051",
+    "body": {
+      "name": "Edited",
+      "per_100g": {
+        "kcal": 116.0,
+        "protein_g": 7.2,
+        "carbs_g": 16.4,
+        "fat_g": 2.5
+      },
+      "serving": {
+        "label": "1 bowl",
+        "grams": 250.0
+      }
+    }
+  },
+  {
     "route": "PUT /v1/me/routines/r_1",
     "body": {
       "name": "Edited",
@@ -74,6 +103,21 @@
               "auto_reps": null
             }
           ]
+        },
+        {
+          "exercise_id": "custom:00000000-0000-4000-8000-000000000050",
+          "sets": [
+            {
+              "client_uuid": "00000000-0000-4000-8000-000003000004",
+              "kg": 30.0,
+              "reps": 10,
+              "done": true,
+              "method": "manual",
+              "confidence": null,
+              "corrected": false,
+              "auto_reps": null
+            }
+          ]
         }
       ]
     }
@@ -115,6 +159,17 @@
           ]
         }
       ]
+    }
+  },
+  {
+    "route": "PUT /v1/nutrition/meals/fl_2",
+    "body": {
+      "eaten_on": "2026-12-02",
+      "meal": "breakfast",
+      "food_id": "custom:00000000-0000-4000-8000-000000000051",
+      "portion_id": "serving",
+      "quantity": 1.0,
+      "logged_at": "2026-12-02T08:30:00+05:30"
     }
   },
   {
@@ -265,6 +320,14 @@
     }
   },
   {
+    "route": "DELETE /v1/me/exercises/00000000-0000-4000-8000-000000000050",
+    "body": null
+  },
+  {
+    "route": "DELETE /v1/me/foods/00000000-0000-4000-8000-000000000051",
+    "body": null
+  },
+  {
     "route": "DELETE /v1/me/routines/r_1",
     "body": null
   },
@@ -278,6 +341,10 @@
   },
   {
     "route": "DELETE /v1/nutrition/meals/fl_1",
+    "body": null
+  },
+  {
+    "route": "DELETE /v1/nutrition/meals/fl_2",
     "body": null
   },
   {

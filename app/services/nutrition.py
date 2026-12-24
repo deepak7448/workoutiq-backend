@@ -1,4 +1,5 @@
-"""The person's food and water logs (API.md §10), the same math as the phone's `nutrition_math.dart`:
+"""The person's own foods and their food and water logs (API.md §10, §10a), the same math as the phone's
+`nutrition_math.dart`:
 grams = portion grams x quantity; each value = per 100 g x grams / 100. Stored to 0.01 when saved, from the
 food as it was then; totals are sums of the stored values, rounded by the apps for display. Estimates."""
 
@@ -12,10 +13,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import field_error
 from app.core.messages import FieldError
+from app.core.own_refs import own_ref, own_uuid
 from app.core.pagination import KeysetPage, KeysetParams
-from app.models.nutrition import WaterLog
+from app.models.nutrition import UserFood, WaterLog
 from app.repositories import nutrition as repo
-from app.schemas.nutrition import DayTotals, LoggedMeal, MealEdit, MealList, NutritionSummary, WaterDay
+from app.schemas.nutrition import (
+    DayTotals,
+    LoggedMeal,
+    MealEdit,
+    MealList,
+    NutritionSummary,
+    OwnFood,
+    OwnFoodUpload,
+    OwnFoodValues,
+    Serving,
+    WaterDay,
+)
 from app.services import rate_limit
 from app.services.meta import MetaService
 
@@ -65,6 +78,26 @@ def meal_of(row: Any) -> LoggedMeal:
     )
 
 
+def own_food_of(row: UserFood) -> OwnFood:
+    serving = None
+    if row.serving_label is not None and row.serving_grams is not None:
+        serving = Serving(label=row.serving_label, grams=float(row.serving_grams))
+    return OwnFood(
+        id=own_ref(row.client_uuid),
+        client_uuid=row.client_uuid,
+        name=row.name,
+        per_100g=OwnFoodValues(
+            kcal=float(row.kcal_100g),
+            protein_g=float(row.protein_g_100g),
+            carbs_g=float(row.carbs_g_100g),
+            fat_g=float(row.fat_g_100g),
+        ),
+        serving=serving,
+        deleted=row.deleted_at is not None,
+        updated_at=row.updated_at,
+    )
+
+
 def water_day(row: WaterLog) -> WaterDay:
     return WaterDay(
         day=row.day,
@@ -81,22 +114,21 @@ class NutritionService:
         self.redis = redis
         self.meta = meta
 
-    async def entry_values(self, entry: MealEdit) -> dict[str, Any]:
-        """The row to store: ids, grams and the amounts, from the food as it is now."""
-        food = await repo.food_portion(self.session, entry.food_id, entry.portion_id)
-        if food is None:
-            known_food = await repo.food_exists(self.session, entry.food_id)
-            raise field_error("portion_id" if known_food else "food_id", FieldError.FIELD_INVALID)
+    async def entry_values(self, user_id: uuid.UUID, entry: MealEdit) -> dict[str, Any]:
+        """The row to store: what it names, grams and the amounts, from the food as it is now."""
+        if client_uuid := own_uuid(entry.food_id):
+            food, portion_grams, names = await self.own_food_portion(user_id, client_uuid, entry.portion_id)
+        else:
+            food, portion_grams, names = await self.catalogue_food_portion(entry.food_id, entry.portion_id)
         quantity = Decimal(str(entry.quantity)).quantize(CENT, ROUND_HALF_UP)
-        grams = food.grams * quantity
+        grams = portion_grams * quantity
         if grams > MAX_ENTRY_GRAMS:
-            most = (MAX_ENTRY_GRAMS / food.grams).quantize(CENT, rounding="ROUND_DOWN")
+            most = (MAX_ENTRY_GRAMS / portion_grams).quantize(CENT, rounding="ROUND_DOWN")
             raise field_error("quantity", FieldError.TOO_LARGE, max=float(most))
         values = {
             "eaten_on": entry.eaten_on,
             "meal": entry.meal,
-            "food_id": food.food_id,
-            "portion_id": food.portion_id,
+            **names,
             "quantity": quantity,
             "grams": grams.quantize(CENT, ROUND_HALF_UP),
             "logged_at": entry.logged_at,
@@ -105,12 +137,44 @@ class NutritionService:
             values[name] = (getattr(food, per_100g) * grams / 100).quantize(CENT, ROUND_HALF_UP)
         return values
 
+    async def catalogue_food_portion(
+        self, food_key: str, portion_key: str
+    ) -> tuple[Any, Decimal, dict[str, Any]]:
+        """(the per-100 g values, the portion's grams, the entry's columns naming them)."""
+        food = await repo.food_portion(self.session, food_key, portion_key)
+        if food is None:
+            known_food = await repo.food_exists(self.session, food_key)
+            raise field_error("portion_id" if known_food else "food_id", FieldError.FIELD_INVALID)
+        names = {
+            "food_id": food.food_id,
+            "portion_id": food.portion_id,
+            "user_food_id": None,
+            "own_portion": None,
+        }
+        return food, food.grams, names
+
+    async def own_food_portion(
+        self, user_id: uuid.UUID, client_uuid: uuid.UUID, portion: str
+    ) -> tuple[Any, Decimal, dict[str, Any]]:
+        """The same for one of the person's own foods: portion `g`, or `serving` when it has one."""
+        food = await repo.own_food_for_entry(self.session, user_id, client_uuid)
+        if food is None:
+            raise field_error("food_id", FieldError.FIELD_INVALID)
+        if portion == "g":
+            portion_grams = Decimal(1)
+        elif portion == "serving" and food.serving_grams is not None:
+            portion_grams = food.serving_grams
+        else:
+            raise field_error("portion_id", FieldError.FIELD_INVALID)
+        names = {"food_id": None, "portion_id": None, "user_food_id": food.id, "own_portion": portion}
+        return food, portion_grams, names
+
     async def save_meal(
         self, user_id: uuid.UUID, client_id: str, entry: MealEdit, replace: bool
     ) -> tuple[LoggedMeal, bool]:
         """POST (`replace` False: an existing client_id is answered as stored, so a create retried after an
         edit can't undo it) and PUT (create or replace). Returns (meal, created)."""
-        values = await self.entry_values(entry)
+        values = await self.entry_values(user_id, entry)
         created = await repo.save_meal(self.session, user_id, client_id, values, replace)
         if created:  # checked before commit: over the cap, nothing is stored
             new_meals = (await self.meta.limits()).daily.new_meals
@@ -149,6 +213,44 @@ class NutritionService:
     async def delete_meal(self, user_id: uuid.UUID, client_id: str) -> None:
         await repo.delete_meal(self.session, user_id, client_id)
         await self.session.commit()
+
+    # --- own foods ---
+
+    async def own_foods(self, user_id: uuid.UUID) -> list[OwnFood]:
+        return [own_food_of(row) for row in await repo.own_foods(self.session, user_id)]
+
+    async def save_own_food(
+        self, user_id: uuid.UUID, client_uuid: uuid.UUID, upload: OwnFoodUpload
+    ) -> tuple[OwnFood, bool]:
+        """Create or replace. Returns (food, created). A new one (or a deleted one sent again) may be refused
+        past `own_items.max_foods`; replacing a kept one always works. Log entries keep the amounts they were
+        saved with."""
+        await repo.lock_own_foods(self.session, user_id)
+        if not await repo.own_food_is_live(self.session, user_id, client_uuid):
+            most = (await self.meta.own_items()).max_foods
+            if await repo.live_own_foods(self.session, user_id) >= most:
+                raise field_error("foods", FieldError.TOO_LARGE, max=most)
+        serving = upload.serving
+        values = {
+            "name": upload.name,
+            "kcal_100g": upload.per_100g.kcal,
+            "protein_g_100g": upload.per_100g.protein_g,
+            "carbs_g_100g": upload.per_100g.carbs_g,
+            "fat_g_100g": upload.per_100g.fat_g,
+            "serving_label": serving.label if serving else None,
+            "serving_grams": serving.grams if serving else None,
+        }
+        row, created = await repo.save_own_food(self.session, user_id, client_uuid, values)
+        food = own_food_of(row)
+        await self.session.commit()
+        return food, created
+
+    async def delete_own_food(self, user_id: uuid.UUID, client_uuid: uuid.UUID) -> None:
+        """Also when it is already gone. One the food log still names is only marked deleted."""
+        await repo.delete_own_food(self.session, user_id, client_uuid)
+        await self.session.commit()
+
+    # --- water ---
 
     async def save_water(self, user_id: uuid.UUID, day: date, glass_ml: int, glasses: int) -> WaterDay:
         row = await repo.save_water(self.session, user_id, day, glass_ml, glasses)

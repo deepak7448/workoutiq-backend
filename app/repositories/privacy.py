@@ -30,14 +30,16 @@ from app.models.admin import UserReport
 from app.models.auth import AuditLog, EmailCode, RefreshToken, User, UserRole
 from app.models.billing import Subscription, SubscriptionEvent, SubscriptionProduct
 from app.models.body import BodyMeasurement, ProgressPhoto
-from app.models.catalogue import STRENGTH_TYPES, Exercise, MediaUpload
+from app.models.catalogue import STRENGTH_TYPES, MediaUpload
 from app.models.coach import CoachConversation, CoachMessage, CoachUsageDaily
 from app.models.configuration import Configuration
 from app.models.imports import HeartRateSummary, ImportedWorkout
 from app.models.notifications import NotificationPreferences
-from app.models.nutrition import FoodPortion, NutritionFood, UserMeal, WaterLog
+from app.models.nutrition import FoodPortion, NutritionFood, UserFood, UserMeal, WaterLog
 from app.models.privacy import RUNNING_EXPORT, DataExport, DeletionLog
 from app.models.workouts import ProgressRecord, UserWorkout, WorkoutExercise, WorkoutSet
+from app.repositories.nutrition import FOOD_REF, PORTION_REF
+from app.repositories.own_exercises import EXERCISE_REF, EXERCISE_TYPE, join_exercises
 
 Rows = list[dict[str, Any]]
 
@@ -114,23 +116,22 @@ async def workouts(session: AsyncSession, user_id: uuid.UUID) -> Rows:
 
 async def sets(session: AsyncSession, user_id: uuid.UUID) -> Rows:
     """Every set of the person's workouts, in workout, exercise and set order, with its workout's client_uuid
-    and the exercise's key. An exercise with no sets gives one row of nulls (`kg` is never null on a set)."""
+    and the exercise's id. An exercise with no sets gives one row of nulls (`kg` is never null on a set)."""
+    query = select(
+        UserWorkout.client_uuid.label("workout"),
+        WorkoutExercise.position.label("block"),
+        EXERCISE_REF.label("exercise_id"),
+        WorkoutSet.client_uuid,
+        WorkoutSet.kg,
+        WorkoutSet.reps,
+        WorkoutSet.done,
+        WorkoutSet.method,
+        WorkoutSet.confidence,
+        WorkoutSet.corrected,
+        WorkoutSet.auto_reps,
+    ).join(WorkoutExercise, WorkoutExercise.user_workout_id == UserWorkout.id)
     query = (
-        select(
-            UserWorkout.client_uuid.label("workout"),
-            WorkoutExercise.position.label("block"),
-            Exercise.key.label("exercise_id"),
-            WorkoutSet.client_uuid,
-            WorkoutSet.kg,
-            WorkoutSet.reps,
-            WorkoutSet.done,
-            WorkoutSet.method,
-            WorkoutSet.confidence,
-            WorkoutSet.corrected,
-            WorkoutSet.auto_reps,
-        )
-        .join(WorkoutExercise, WorkoutExercise.user_workout_id == UserWorkout.id)
-        .join(Exercise, Exercise.id == WorkoutExercise.exercise_id)
+        join_exercises(query, WorkoutExercise.exercise_id, WorkoutExercise.user_exercise_id)
         .outerjoin(WorkoutSet, WorkoutSet.workout_exercise_id == WorkoutExercise.id)
         .where(UserWorkout.user_id == user_id)
         .order_by(UserWorkout.id, WorkoutExercise.position, WorkoutSet.position)
@@ -160,18 +161,19 @@ async def imported_workouts(session: AsyncSession, user_id: uuid.UUID) -> Rows:
 
 async def progress_records(session: AsyncSession, user_id: uuid.UUID) -> Rows:
     """The person's current bests, as the server worked them out from their strength exercises."""
+    key = EXERCISE_REF.label("exercise_id")
+    query = select(
+        key,
+        ProgressRecord.record_type,
+        ProgressRecord.value,
+        ProgressRecord.kg,
+        ProgressRecord.reps,
+        ProgressRecord.achieved_at,
+    )
     query = (
-        select(
-            Exercise.key.label("exercise_id"),
-            ProgressRecord.record_type,
-            ProgressRecord.value,
-            ProgressRecord.kg,
-            ProgressRecord.reps,
-            ProgressRecord.achieved_at,
-        )
-        .join(Exercise, Exercise.id == ProgressRecord.exercise_id)
-        .where(ProgressRecord.user_id == user_id, Exercise.exercise_type.in_(STRENGTH_TYPES))
-        .order_by(Exercise.key, ProgressRecord.record_type)
+        join_exercises(query, ProgressRecord.exercise_id, ProgressRecord.user_exercise_id)
+        .where(ProgressRecord.user_id == user_id, EXERCISE_TYPE.in_(STRENGTH_TYPES))
+        .order_by(key, ProgressRecord.record_type)
     )
     return await as_dicts(session, query)
 
@@ -210,8 +212,8 @@ async def meals(session: AsyncSession, user_id: uuid.UUID) -> Rows:
             UserMeal.client_id.label("id"),
             UserMeal.eaten_on,
             UserMeal.meal,
-            NutritionFood.key.label("food_id"),
-            FoodPortion.key.label("portion_id"),
+            FOOD_REF.label("food_id"),
+            PORTION_REF.label("portion_id"),
             UserMeal.quantity,
             UserMeal.grams,
             UserMeal.kcal,
@@ -220,8 +222,9 @@ async def meals(session: AsyncSession, user_id: uuid.UUID) -> Rows:
             UserMeal.fat_g,
             UserMeal.logged_at,
         )
-        .join(NutritionFood, NutritionFood.id == UserMeal.food_id)
-        .join(FoodPortion, FoodPortion.id == UserMeal.portion_id)
+        .outerjoin(NutritionFood, NutritionFood.id == UserMeal.food_id)
+        .outerjoin(FoodPortion, FoodPortion.id == UserMeal.portion_id)
+        .outerjoin(UserFood, UserFood.id == UserMeal.user_food_id)
         .where(UserMeal.user_id == user_id)
         .order_by(UserMeal.eaten_on, UserMeal.id)
     )

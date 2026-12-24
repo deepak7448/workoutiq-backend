@@ -144,6 +144,10 @@ DOCUMENTED_OBJECTS = {
     "Retention": "\nRetention ",
     "GrievanceContact": "\nGrievanceContact ",
     "PublicGrievanceContact": "\nPublicGrievanceContact ",
+    # Own exercises and foods (2026-12-24)
+    "OwnExercise": "\nOwnExercise ",
+    "OwnFood": "\nOwnFood ",
+    "OwnItems": "\nOwnItems ",
 }
 # Request bodies written in API.md as `Name {` blocks, one field per line: name → section.
 DOCUMENTED_REQUESTS = {
@@ -154,6 +158,8 @@ DOCUMENTED_REQUESTS = {
     "ActivitySync": "9",
     "DayTotal": "9",
     "SessionUpload": "9",
+    "OwnExerciseUpload": "7",
+    "OwnFoodUpload": "10",
 }
 
 

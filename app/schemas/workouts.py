@@ -12,7 +12,7 @@ from pydantic import AfterValidator, BaseModel, Field, ValidationInfo, field_val
 from app.core.errors import invalid_field
 from app.core.instants import Instant
 from app.core.messages import FieldError
-from app.schemas.catalogue import Key
+from app.schemas.catalogue import Ref
 
 # Ceilings, also the database's CHECKs. The limits in force are `configuration` `limits.workout` (at or under
 # these; checked in WorkoutsService), so the admin can lower them without a deploy.
@@ -67,11 +67,11 @@ class SetUpload(BaseModel):
 class FlatSetUpload(SetUpload):
     """One row of `PUT /v1/workouts/{client_uuid}/sets`: a set with its exercise."""
 
-    exercise_id: Key
+    exercise_id: Ref
 
 
 class ExerciseUpload(BaseModel):
-    exercise_id: Key
+    exercise_id: Ref  # a catalogue key or `custom:<uuid>`
     sets: list[SetUpload] = Field(default_factory=list, max_length=MAX_SETS_PER_EXERCISE)
 
 

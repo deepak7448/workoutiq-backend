@@ -25,8 +25,8 @@
       "gender"
     ],
     "goals": [
-      "goal",
-      "experience"
+      "experience",
+      "goal"
     ],
     "workout_preferences": [
       "days_per_week",
@@ -72,13 +72,13 @@
     },
     {
       "id": "hydration_reminders",
-      "label": "Hydration reminders",
+      "label": "Water reminders",
       "description": "A few reminders through the day to drink water."
     },
     {
       "id": "workout_completion",
-      "label": "Workout completion",
-      "description": "A summary when you finish and save a workout."
+      "label": "Workout saved",
+      "description": "When you save a workout."
     },
     {
       "id": "progress_reports",

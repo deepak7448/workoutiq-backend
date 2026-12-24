@@ -9,7 +9,7 @@ from pydantic import AfterValidator, BaseModel, Field
 from app.core.errors import invalid_field
 from app.core.instants import Instant
 from app.core.messages import FieldError
-from app.schemas.catalogue import Key
+from app.schemas.catalogue import Key, Ref
 from app.schemas.workouts import MAX_EXERCISES, NO_NUL, Kg
 
 # The phone's own ids ("custom_my_arm_day", "fl_1", a UUID): printable ASCII without spaces or slashes, so
@@ -26,7 +26,7 @@ def unique_days(days: list[Weekday]) -> list[Weekday]:
 
 
 class RoutineExerciseUpload(BaseModel):
-    exercise_id: Key
+    exercise_id: Ref  # a catalogue key or `custom:<uuid>`
     sets: Annotated[int, Field(ge=1, le=20)]
     # Free text as the phone writes it, ranges included ("20-45 s" with an en dash).
     reps: Annotated[str, Field(min_length=1, max_length=40, pattern=NO_NUL)]

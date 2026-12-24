@@ -18,7 +18,10 @@ DAY_1 = datetime(2026, 12, 1, 18, tzinfo=UTC)
 def session(day: int, exercise: uuid.UUID, *sets: tuple[float, int]) -> list[DoneSet]:
     workout = uuid.uuid4()
     started = DAY_1 + timedelta(days=day)
-    return [DoneSet(workout, started, 0, exercise, uuid.uuid4(), Decimal(str(kg)), reps) for kg, reps in sets]
+    return [
+        DoneSet(workout, started, 0, exercise, None, uuid.uuid4(), Decimal(str(kg)), reps)
+        for kg, reps in sets
+    ]
 
 
 def records(*sessions: list[DoneSet]) -> dict[str, tuple[Decimal, Decimal, int, datetime]]:

@@ -8,10 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.errors import AppError, field_error
 from app.core.instants import local_time, offset_minutes
 from app.core.messages import ErrorCode, FieldError
+from app.core.own_refs import own_uuid
 from app.models.auth import User
 from app.models.programs import WEEKDAYS, WorkoutPlan
+from app.repositories import own_exercises, workouts
 from app.repositories import routines as repo
-from app.repositories import workouts
 from app.schemas.routines import CustomRoutine, CustomRoutineExercise, RoutineUpload
 from app.services.meta import MetaService
 from app.services.users import plan_of
@@ -33,7 +34,7 @@ def routine_of(plan: WorkoutPlan) -> CustomRoutine:
         updated_at=plan.updated_at,
         exercises=[
             CustomRoutineExercise(
-                exercise_id=row.exercise.key,
+                exercise_id=row.exercise_ref,
                 sets=row.sets,
                 reps=row.reps,
                 rest_s=row.rest_s,
@@ -56,12 +57,12 @@ class RoutinesService:
     async def save(self, user: User, client_id: str, upload: RoutineUpload) -> tuple[CustomRoutine, bool]:
         """Create or replace. Returns (routine, created). A new routine may be refused (`check_room`);
         replacing one always works."""
-        keys = {exercise.exercise_id for exercise in upload.exercises}
-        ids = await workouts.exercise_ids(self.session, keys)
-        for i, exercise in enumerate(upload.exercises):
-            if exercise.exercise_id not in ids:
-                raise field_error(f"exercises[{i}].exercise_id", FieldError.FIELD_INVALID)
         await repo.lock_routines(self.session, user.id)
+        refs = {exercise.exercise_id for exercise in upload.exercises}
+        found = await workouts.exercise_refs(self.session, user.id, refs)
+        for i, exercise in enumerate(upload.exercises):
+            if exercise.exercise_id not in found:
+                raise field_error(f"exercises[{i}].exercise_id", FieldError.FIELD_INVALID)
         plan_values: dict[str, object] = {"name": upload.name, "source_routine_ref": upload.source_routine_id}
         if upload.created_at:
             plan_values["created_at"] = upload.created_at
@@ -75,7 +76,8 @@ class RoutinesService:
             {"name": upload.name, "focus": upload.focus, "estimated_minutes": upload.estimated_minutes},
             [
                 {
-                    "exercise_id": ids[exercise.exercise_id],
+                    "exercise_id": found[exercise.exercise_id].exercise_id,
+                    "user_exercise_id": found[exercise.exercise_id].user_exercise_id,
                     "sets": exercise.sets,
                     "reps": exercise.reps,
                     "rest_s": exercise.rest_s,
@@ -109,14 +111,24 @@ class RoutinesService:
     async def favorites(self, user_id: uuid.UUID) -> list[str]:
         return await repo.favorite_keys(self.session, user_id)
 
-    async def add_favorite(self, user_id: uuid.UUID, exercise_key: str) -> None:
-        ids = await workouts.exercise_ids(self.session, {exercise_key})
-        if exercise_key not in ids:
+    async def add_favorite(self, user_id: uuid.UUID, exercise_ref: str) -> None:
+        """A catalogue exercise or an own one (not a deleted one)."""
+        if client_uuid := own_uuid(exercise_ref):
+            known = await own_exercises.set_favorite(self.session, user_id, client_uuid, favorite=True)
+        else:
+            found = await workouts.catalogue_refs(self.session, user_id, {exercise_ref}, workout=False)
+            exercise_id = found[exercise_ref].exercise_id if found else None
+            known = exercise_id is not None
+            if exercise_id is not None:
+                await repo.add_favorite(self.session, user_id, exercise_id)
+        if not known:
             # A sync route: never 404 (ARCHITECTURE §7.2).
             raise field_error("exercise_id", FieldError.FIELD_INVALID)
-        await repo.add_favorite(self.session, user_id, ids[exercise_key])
         await self.session.commit()
 
-    async def remove_favorite(self, user_id: uuid.UUID, exercise_key: str) -> None:
-        await repo.remove_favorite(self.session, user_id, exercise_key)
+    async def remove_favorite(self, user_id: uuid.UUID, exercise_ref: str) -> None:
+        if client_uuid := own_uuid(exercise_ref):
+            await own_exercises.set_favorite(self.session, user_id, client_uuid, favorite=False)
+        else:
+            await repo.remove_favorite(self.session, user_id, exercise_ref)
         await self.session.commit()

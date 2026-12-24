@@ -32,6 +32,7 @@ from app.schemas.meta import (
     GrievanceContact,
     ImageSizes,
     Limits,
+    OwnItems,
     Plans,
     PublicGrievanceContact,
     PublicLimits,
@@ -216,6 +217,10 @@ class MetaService:
     async def retention(self) -> Retention:
         retention: Retention = (await self.cache.get(self.session))[ConfigKey.RETENTION]
         return retention
+
+    async def own_items(self) -> OwnItems:
+        own_items: OwnItems = (await self.cache.get(self.session))[ConfigKey.OWN_ITEMS]
+        return own_items
 
     async def grievance_contact(self) -> GrievanceContact | None:
         contact: GrievanceContact | None = (await self.cache.get(self.session))[ConfigKey.GRIEVANCE_CONTACT]

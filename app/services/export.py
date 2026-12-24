@@ -36,13 +36,16 @@ from app.core.instants import local_time
 from app.core.messages import ErrorCode
 from app.models.privacy import RUNNING_EXPORT
 from app.models.privacy import DataExport as ExportRow
-from app.repositories import identities
+from app.repositories import identities, nutrition, own_exercises
 from app.repositories import privacy as repo
+from app.repositories.workouts import SET_FIELDS
 from app.schemas.me import Goals, Profile, Settings
 from app.schemas.privacy import DataExport
 from app.services import rate_limit
 from app.services.heart_rate import import_ref, workout_ref
 from app.services.meta import MetaService
+from app.services.nutrition import own_food_of
+from app.services.own_exercises import own_exercise_of
 from app.services.routines import RoutinesService
 from app.services.users import PHOTO_LINK_TTL_S, UsersService, plan_of
 
@@ -70,8 +73,10 @@ SERVER_ONLY = (
     "sign_in_links",
     "reports",
     "coach_usage",
+    # Not on the phone's list until the phone exports its own exercises and foods.
+    "own_exercises",
+    "own_foods",
 )
-SET_FIELDS = ("client_uuid", "kg", "reps", "done", "method", "confidence", "corrected", "auto_reps")
 TAPE = ("chest_cm", "waist_cm", "arm_cm", "thigh_cm", "hip_cm")
 
 Rows = list[dict[str, Any]]
@@ -413,10 +418,17 @@ class ExportService:
         }
 
     async def logs(self, user_id: uuid.UUID) -> dict[str, Any]:
-        """Routines, favourites, body, food, water and the coach."""
+        """Own exercises and foods, routines, favourites, body, food, water and the coach."""
         session = self.session
         routines = RoutinesService(session, self.meta)
         return {
+            "own_exercises": [
+                own_exercise_of(row).model_dump()
+                for row in await own_exercises.own_exercises(session, user_id)
+            ],
+            "own_foods": [
+                own_food_of(row).model_dump() for row in await nutrition.own_foods(session, user_id)
+            ],
             "routines": [
                 routine.model_dump(exclude={"updated_at"}) for routine in await routines.routines(user_id)
             ],

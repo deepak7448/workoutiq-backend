@@ -3,7 +3,9 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
+
+from app.core.own_refs import OWN_PREFIX, UUID_PATTERN
 
 Difficulty = Literal["beginner", "intermediate", "advanced"]
 ExerciseType = Literal["compound", "isolation", "stretching", "cardio"]
@@ -13,6 +15,13 @@ MediaStatus = Literal["pending", "ready", "failed"]
 KEY_PATTERN = r"^[a-z0-9_]+$"
 KEY_MAX_LENGTH = 64
 Key = Annotated[str, Field(max_length=KEY_MAX_LENGTH, pattern=KEY_PATTERN)]
+# Where a person's own food or exercise may stand in for a catalogue one: `custom:<uuid>` (API.md §7a, §10a).
+REF_PATTERN = rf"^(?:[a-z0-9_]+|{OWN_PREFIX}{UUID_PATTERN})$"
+Ref = Annotated[str, Field(max_length=KEY_MAX_LENGTH, pattern=REF_PATTERN)]
+# The name a person gives their own food or exercise: trimmed, so it is never blank.
+OwnName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80, pattern=r"^[^\x00]+$")
+]
 SearchText = Annotated[str, Field(min_length=1, max_length=80, pattern=r"^[^\x00]+$")]
 
 

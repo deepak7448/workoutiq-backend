@@ -1,4 +1,4 @@
-"""The person's food and water logs. Every query is scoped to the owner."""
+"""The person's own foods and their food and water logs. Every query is scoped to the owner."""
 
 import uuid
 from collections.abc import Sequence
@@ -7,14 +7,31 @@ from decimal import Decimal
 from typing import Any
 
 from fastapi_pagination.ext.sqlalchemy import apaginate
-from sqlalchemy import Boolean, Row, Select, delete, func, literal_column, select
+from sqlalchemy import (
+    Boolean,
+    Row,
+    Select,
+    Text,
+    cast,
+    delete,
+    func,
+    literal,
+    literal_column,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.own_refs import OWN_PREFIX
 from app.core.pagination import KeysetPage, KeysetParams
-from app.models.nutrition import FoodPortion, NutritionFood, UserMeal, WaterLog
+from app.models.nutrition import FoodPortion, NutritionFood, UserFood, UserMeal, WaterLog
 
 INSERTED = literal_column("xmax = 0", Boolean)
+# An entry's food and portion as the apps name them, for a catalogue food or an own one.
+FOOD_REF = func.coalesce(NutritionFood.key, literal(OWN_PREFIX, Text) + cast(UserFood.client_uuid, Text))
+PORTION_REF = func.coalesce(FoodPortion.key, UserMeal.own_portion)
 
 
 FoodPortionRow = Row[uuid.UUID, uuid.UUID, Decimal, Decimal, Decimal, Decimal, Decimal]
@@ -44,6 +61,19 @@ async def food_exists(session: AsyncSession, food_key: str) -> bool:
     return await session.scalar(select(NutritionFood.id).where(NutritionFood.key == food_key)) is not None
 
 
+async def own_food_for_entry(
+    session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID
+) -> UserFood | None:
+    """The person's own food, deleted ones included (an older entry may name one). Held FOR KEY SHARE until
+    the commit, so a delete waits for the entry being saved with it (see `delete_own_food`)."""
+    query = (
+        select(UserFood)
+        .where(UserFood.user_id == user_id, UserFood.client_uuid == client_uuid)
+        .with_for_update(key_share=True, read=True)
+    )
+    return await session.scalar(query)
+
+
 async def save_meal(
     session: AsyncSession, user_id: uuid.UUID, client_id: str, values: dict[str, Any], replace: bool
 ) -> bool:
@@ -61,9 +91,10 @@ async def save_meal(
 
 def meals_query(user_id: uuid.UUID) -> Select[UserMeal, str, str]:
     return (
-        select(UserMeal, NutritionFood.key.label("food_key"), FoodPortion.key.label("portion_key"))
-        .join(NutritionFood, NutritionFood.id == UserMeal.food_id)
-        .join(FoodPortion, FoodPortion.id == UserMeal.portion_id)
+        select(UserMeal, FOOD_REF.label("food_key"), PORTION_REF.label("portion_key"))
+        .outerjoin(NutritionFood, NutritionFood.id == UserMeal.food_id)
+        .outerjoin(FoodPortion, FoodPortion.id == UserMeal.portion_id)
+        .outerjoin(UserFood, UserFood.id == UserMeal.user_food_id)
         .where(UserMeal.user_id == user_id)
     )
 
@@ -107,6 +138,87 @@ async def day_sums(
         func.coalesce(func.sum(UserMeal.fat_g), 0).label("fat_g"),
     ).where(UserMeal.user_id == user_id, UserMeal.eaten_on == day)
     return (await session.execute(query)).one()
+
+
+# --- own foods ---
+
+
+async def lock_own_foods(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """The person's saves run one at a time (until commit), so two new ones can't both pass the cap."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": f"own_foods:{user_id}"}
+    )
+
+
+async def own_food_is_live(session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID) -> bool:
+    """Saved and not deleted."""
+    query = select(UserFood.id).where(
+        UserFood.user_id == user_id, UserFood.client_uuid == client_uuid, UserFood.deleted_at.is_(None)
+    )
+    return await session.scalar(query) is not None
+
+
+async def live_own_foods(session: AsyncSession, user_id: uuid.UUID) -> int:
+    query = select(func.count()).where(UserFood.user_id == user_id, UserFood.deleted_at.is_(None))
+    return int(await session.scalar(query) or 0)
+
+
+async def save_own_food(
+    session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID, values: dict[str, Any]
+) -> tuple[UserFood, bool]:
+    """Create or replace by (user_id, client_uuid); a deleted one comes back. Returns (food, created)."""
+    new = insert(UserFood).values(user_id=user_id, client_uuid=client_uuid, **values)
+    query = new.on_conflict_do_update(
+        index_elements=["user_id", "client_uuid"],
+        set_={**values, "deleted_at": None, "updated_at": func.now()},
+    ).returning(UserFood, INSERTED)
+    food, created = (await session.execute(query, execution_options={"populate_existing": True})).one()
+    return food, created
+
+
+async def own_foods(session: AsyncSession, user_id: uuid.UUID) -> Sequence[UserFood]:
+    """Deleted ones the log still names included; oldest first."""
+    query = (
+        select(UserFood)
+        .where(UserFood.user_id == user_id)
+        .order_by(UserFood.created_at, UserFood.id)
+        .execution_options(populate_existing=True)
+    )
+    return (await session.scalars(query)).all()
+
+
+def own_food_in_use(food_id: Any) -> Any:
+    return select(UserMeal.id).where(UserMeal.user_food_id == food_id).exists()
+
+
+async def delete_own_food(session: AsyncSession, user_id: uuid.UUID, client_uuid: uuid.UUID) -> None:
+    """Gone, or only marked deleted while a log entry still names it. The row is locked first, so an entry
+    being saved with it is committed before the check sees it."""
+    query = (
+        select(UserFood.id)
+        .where(UserFood.user_id == user_id, UserFood.client_uuid == client_uuid)
+        .with_for_update()
+    )
+    food_id = await session.scalar(query)
+    if food_id is None:
+        return
+    if await session.scalar(select(own_food_in_use(food_id))):
+        hide = update(UserFood).where(UserFood.id == food_id)
+        await session.execute(hide.values(deleted_at=func.now(), updated_at=func.now()))
+    else:
+        await session.execute(delete(UserFood).where(UserFood.id == food_id))
+
+
+async def unused_deleted_foods(session: AsyncSession, limit: int) -> list[uuid.UUID]:
+    """For the nightly purge: deleted own foods no entry names any more. Rows a save holds are skipped."""
+    found = (
+        select(UserFood.id)
+        .where(UserFood.deleted_at.is_not(None), ~own_food_in_use(UserFood.id))
+        .limit(limit)
+        .with_for_update(skip_locked=True)
+    )
+    query = delete(UserFood).where(UserFood.id.in_(found)).returning(UserFood.id)
+    return list(await session.scalars(query))
 
 
 # --- water ---

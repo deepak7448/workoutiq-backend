@@ -32,6 +32,7 @@ class ConfigKey(StrEnum):
     # On the live server (ENV=prod), the accounts whose store sandbox purchases give Premium (2026-12-11).
     SANDBOX_PURCHASE_ACCOUNTS = "sandbox_purchase_accounts"
     RETENTION = "retention"  # how long the nightly purge keeps what it removes (DECISIONS D-9)
+    OWN_ITEMS = "own_items"  # how many own foods and exercises a person may keep (2026-12-24)
 
 
 class Configuration(Base):

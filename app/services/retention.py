@@ -18,6 +18,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.clients.storage import DeleteFailed, Storage
+from app.repositories import nutrition, own_exercises
 from app.repositories import privacy as repo
 from app.services.account_deletion import purge_account
 from app.services.admin.media import REFUSALS
@@ -138,6 +139,9 @@ async def purge_expired(
             "orphan_heart_rates",
             rows(repo.orphan_workout_heart_rates, ORPHAN_HEART_RATE_DAYS, ORPHAN_HEART_RATE_WINDOW_DAYS),
         ),
+        # Own items the person deleted, kept only while a log still named them.
+        ("unused_own_foods", rows(nutrition.unused_deleted_foods)),
+        ("unused_own_exercises", rows(own_exercises.unused_deleted)),
     ]
     for name, run in sweeps:
         try:

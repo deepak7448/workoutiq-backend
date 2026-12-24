@@ -207,6 +207,7 @@ WorkoutUpload {
   notes:       string ≤2000 | null
   exercises:   [ { exercise_id: catalogue key (must exist: published, archived, or one this person logged
                                  before in any status, so old workouts sync after an unpublish; D-14),
+                                 or `custom:<client_uuid>` of the person's own exercise (§7a; also a deleted one),
                    sets: [SetUpload] ≤100 } ] ≤60
 }
 SetUpload {
@@ -352,6 +353,12 @@ with PUT, decision 2026-12-09); `PATCH /v1/workouts/{id}`, `POST/PATCH/DELETE /v
    any time, also days later, to learn whether the photo arrived (§11). Photos kept before this have
    `client_uuid` = `id`.
 
+13. **Own exercises and foods (2026-12-24).** Wherever a
+   catalogue exercise key is accepted (C1, C2, routines, favourites) the phone may send `custom:<client_uuid>` of
+   one of the person's own exercises (§7a); wherever a food id is accepted in the food log, `custom:<client_uuid>`
+   of an own food (§10a). The own items sync first (PUT before any workout, routine or meal that names them): one
+   the server doesn't know → 422 on that `exercise_id` / `food_id`. Phones that send neither behave as before.
+
 Nothing else changes: same paths (under the `/api` base URL), same Idempotency-Key values, same payloads, same
 status semantics.
 
@@ -443,9 +450,37 @@ cron; until there is enough data it returns the curated order.
 | GET | `/v1/me/routines` | U | → 200 `[CustomRoutine]` | custom routines (export `routines`), newest first by `created_at`, which keeps the offset the phone sent (like `Workout.started_at`) |
 | PUT | `/v1/me/routines/{client_id}` | U | `RoutineUpload {name, focus, estimated_minutes, days: [mon…sun], source_routine_id?, created_at?, exercises: [{exercise_id, sets, reps, rest_s, notes?, kg?}]}` → **201** `CustomRoutine` when new, **200** when replaced | create-or-replace by the phone's id (same pattern as C1; `client_id` printable ASCII, ≤ 64, no `/`). Unknown exercise → 422 on `exercises[i].exercise_id`. **Free plan: 3 custom routines** (D-19) while `plans.limits_enabled` is on: a 4th → 403 `premium_required`. Off (default, D-24): up to 200 for anyone, then 422 on `routines` `too_large {max}`. Replacing one always works |
 | DELETE | `/v1/me/routines/{client_id}` | U | → 204 (also when gone) | |
-| GET | `/v1/me/favorites` | U | → 200 `[exercise_id]` | |
-| PUT | `/v1/me/favorites/{exercise_id}` | U | → 204 | idempotent. An id not in the catalogue → 422 on `exercise_id` (a sync route never 404s) |
+| GET | `/v1/me/favorites` | U | → 200 `[exercise_id]` | catalogue keys and `custom:<uuid>` of own exercises, most recently added first |
+| PUT | `/v1/me/favorites/{exercise_id}` | U | → 204 | idempotent. A catalogue key or `custom:<uuid>` (§7a). An id not in the catalogue, or an own exercise the person doesn't have (or deleted) → 422 on `exercise_id` (a sync route never 404s) |
 | DELETE | `/v1/me/favorites/{exercise_id}` | U | → 204 | |
+
+Routine exercises (`RoutineUpload.exercises[].exercise_id`) also take `custom:<uuid>` (§7a).
+
+### 7a. Own exercises (`own_items.py`, 2026-12-24)
+
+Exercises a person adds for themselves. Private (owner only), never in the catalogue, the snapshot or anyone
+else's lists. Each is named everywhere by **`custom:<client_uuid>`** (lowercase uuid): in workouts, sets, routines,
+favourites, progress (`StrengthSeries.exercise_id`, `PersonalRecord.exercise_id`) and the export. Progress and
+recovery count them through the muscles the person chose (primary 100%, secondary 50%, like the catalogue).
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/me/exercises` | U | → 200 `[OwnExercise]` | oldest first; capped (`own_items.max_exercises`), so not paged. Includes deleted ones a workout or routine still names (`deleted: true`), so old workouts can show their name |
+| PUT | `/v1/me/exercises/{client_uuid}` | U | `OwnExerciseUpload` → **201** `OwnExercise` when new, **200** when replaced | create-or-replace by the phone's uuid. Unknown equipment / muscle → 422 on `equipment_id` / `primary_muscle_id` / `secondary_muscle_ids[i]`; a muscle twice (also primary as secondary) → 422 `field_invalid` on `secondary_muscle_ids`. More than `own_items.max_exercises` (100) kept → 422 on `exercises` `too_large {max}`; replacing a kept one always works. A deleted one sent again comes back. A changed type or muscles counts again in progress (records are rebuilt) |
+| DELETE | `/v1/me/exercises/{client_uuid}` | U | → 204 (also when gone) | one no workout or routine names is erased; one still named is hidden (`deleted: true`, unfavourited, can't be newly favourited) and still counted in those workouts; the nightly purge erases it once nothing names it |
+
+```text
+OwnExerciseUpload {
+  name:                 string 1–80 (trimmed)
+  equipment_id:         an equipment key (GET /v1/equipment)
+  exercise_type:        compound | isolation | stretching | cardio   (as the catalogue's `type`)
+  unit:                 reps | time            // time: the set's `reps` is seconds, as for timed catalogue ones
+  primary_muscle_id:    a muscle key (GET /v1/muscles)
+  secondary_muscle_ids: [muscle key] ≤10, no repeats, not the primary
+}
+```
+
+---
 
 ---
 
@@ -588,6 +623,30 @@ A weekly or monthly total is the sum over the days that have data, null when non
 | GET | `/v1/nutrition/water` | U | `?from=&to=` (inclusive, ≤ 366 days) → 200 `[WaterDay]` | days with a log, oldest first. Only one of them → 422 on `date`. **Without dates** (2026-12-15) → 200 Pg `{items: [WaterDay], next_cursor}`: the whole log, newest day first. An invalid `limit` is refused (422) with dates too |
 | PUT | `/v1/nutrition/water/{day}` | U | `WaterUpdate {glass_ml: 50–1000, glasses: 0–40}` → 200 `WaterDay` | the day's whole count (last write wins) |
 | GET | `/v1/nutrition/summary` | U | `?date=` → 200 `NutritionSummary` | spec §16 daily summary; estimates |
+
+A food log entry's `food_id` may also be `custom:<client_uuid>` of an own food (§10a); its `portion_id` is then
+`g` (quantity in grams) or `serving` (the food's serving; one without a serving → 422 on `portion_id`). An own
+food the person doesn't have → 422 on `food_id`. The amounts are worked out when saved, from the food as it is then.
+
+### 10a. Own foods (`own_items.py`, 2026-12-24)
+
+Foods a person adds for themselves, labelled as their own (`own: true`; values as the person entered them, not an
+estimate of ours). Private (owner only); never in the catalogue or meal plans (staff content).
+
+| Method | Path | Auth | Request → Response | Notes |
+|---|---|---|---|---|
+| GET | `/v1/me/foods` | U | → 200 `[OwnFood]` | oldest first; capped (`own_items.max_foods`), so not paged. Includes deleted ones the food log still names (`deleted: true`) |
+| PUT | `/v1/me/foods/{client_uuid}` | U | `OwnFoodUpload` → **201** `OwnFood` when new, **200** when replaced | create-or-replace by the phone's uuid. More than `own_items.max_foods` (200) kept → 422 on `foods` `too_large {max}`; replacing a kept one always works; a deleted one sent again comes back. Entries already logged keep their amounts |
+| DELETE | `/v1/me/foods/{client_uuid}` | U | → 204 (also when gone) | one the food log doesn't name is erased; one still named is hidden (`deleted: true`; new entries can still name it, so an offline log syncs) until the nightly purge finds nothing naming it |
+
+```text
+OwnFoodUpload {
+  name:     string 1–80 (trimmed)
+  per_100g: {kcal 0–900, protein_g 0–100, carbs_g 0–100, fat_g 0–100}   // stored to 0.01; a label per serving
+                                                                       // is converted by the phone
+  serving:  {label 1–40, grams 0.01–2000} | null   // e.g. {"label": "1 bowl", "grams": 250}
+}
+```
 
 ---
 
@@ -783,7 +842,7 @@ against a real export, `tests/contract/test_privacy_contract.py`, and another ev
 `tests/integration/test_export.py`):
 
 ```
-(top-level)                    {format, exported_at, sample_data, profile, onboarding_answers, active_program_id, workouts, imported_workouts, unmatched_heart_rate, progress_records, routines, favourites, saved_muscles, meal_plans, saved_programs, program_days, weight_log, measurements, food_log, water_log, coach_chats, settings, sync, progress_photos, subscription, activity, consents, sign_in_links, reports, coach_usage}
+(top-level)                    {format, exported_at, sample_data, profile, onboarding_answers, active_program_id, own_exercises, own_foods, workouts, imported_workouts, unmatched_heart_rate, progress_records, routines, favourites, saved_muscles, meal_plans, saved_programs, program_days, weight_log, measurements, food_log, water_log, coach_chats, settings, sync, progress_photos, subscription, activity, consents, sign_in_links, reports, coach_usage}
 profile                        {email, plan, full_name, units, height_cm, date_of_birth, gender, anatomical_model, avatar_file}
 onboarding_answers             {goal, experience, activity_level, days_per_week, workout_minutes, equipment_preset, equipment_ids, diet_type, diet_modifiers}   (null before onboarding)
 workouts[]                     {id, client_uuid, routine_id, name, started_at, duration_s, notes, heart_rate, merged_import_id, sample_data, exercises}   (started_at in the offset the phone sent)
@@ -794,6 +853,11 @@ imported_workouts[]            {id, source_platform, type, started_at, duration_
 imported_workouts[].heart_rate {average_bpm, max_bpm, device}
 unmatched_heart_rate[]         {subject_kind, subject_ref, average_bpm, max_bpm, device}   (summaries whose workout or import the server doesn't hold)
 progress_records[]             {exercise_id, record_type, value, kg, reps, achieved_at}   (the server's current bests, worked out from the workouts)
+own_exercises[]                {id, client_uuid, name, equipment_id, exercise_type, unit, primary_muscle_id, secondary_muscle_ids, own, deleted, updated_at}   (exercise ids `custom:<uuid>` elsewhere name these)
+own_exercises[].secondary_muscle_ids[]  muscle keys
+own_foods[]                    {id, client_uuid, name, per_100g, serving, own, deleted, updated_at}
+own_foods[].per_100g           {kcal, protein_g, carbs_g, fat_g}
+own_foods[].serving            {label, grams}   (null without one)
 routines[]                     {id, name, focus, estimated_minutes, days, source_routine_id, created_at, exercises}
 routines[].exercises[]         {exercise_id, sets, reps, kg, rest_s, notes}
 favourites[]                   exercise keys
@@ -803,7 +867,7 @@ saved_programs[]               program keys
 program_days                   the days the person trains a program on: program id → weekday → routine id
 weight_log[]                   {day, kg}
 measurements[]                 {day, chest_cm, waist_cm, arm_cm, thigh_cm, hip_cm}
-food_log[]                     {id, eaten_on, meal, food_id, portion_id, quantity, grams, kcal, protein_g, carbs_g, fat_g, logged_at}
+food_log[]                     {id, eaten_on, meal, food_id, portion_id, quantity, grams, kcal, protein_g, carbs_g, fat_g, logged_at}   (an own food: food_id `custom:<uuid>`, portion_id `g` or `serving`)
 water_log[]                    {day, glasses, glass_ml}
 coach_chats[]                  {id, title, created_at, messages}
 coach_chats[].messages[]       {role, kind, content, created_at}
@@ -932,7 +996,7 @@ write audited, list endpoints accept `limit` up to 500 and return `total`. 409 `
 | `reports.saveNote` | PUT `/v1/admin/reports/{report_id}/note` | `reports.edit` |
 | `subscriptions.get` | GET `/v1/admin/subscriptions` (plans, premium programs, subscribers — read only; no refunds from the admin) | `subscriptions.view` |
 | `config.get` | GET `/v1/admin/config` → `AdminConfig` (§20): the editable values in force (read fresh) and the rules the form checks | `config.view` |
-| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`, `image_sizes`, `plans`, `uploads`, `coach`, `sandbox_purchase_accounts`, `retention`, `grievance_contact` (phase 10; null refused); `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `image_sizes.thumb_side` `too_large {max}` when not below `photo_max_side`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
+| `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`, `image_sizes`, `plans`, `uploads`, `coach`, `sandbox_purchase_accounts`, `retention`, `own_items` (2026-12-24), `grievance_contact` (phase 10; null refused); `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `image_sizes.thumb_side` `too_large {max}` when not below `photo_max_side`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
 
 Phase 9 (built 2026-12-11: people, overview, catalogue, then parts 3–4: exercise media and 3D model
 versions; the 3D model versions were removed on 2026-12-12, DECISIONS D-22: the admin and the phone ship the
@@ -1036,7 +1100,8 @@ AdminConfig   {values: ConfigValues, limits_ranges: {workout: {max_kg: Range, �
                plans: {free_routines: Range}, uploads: {photo_max_mb: Range, max_photos_total: Range},
                coach: {daily_messages: Range, max_output_tokens: Range, monthly_budget_inr: Range,
                price_per_mtok_in_inr: Range, price_per_mtok_out_inr: Range},
-               retention: {audit_log_months: Range, …every Retention field}},
+               retention: {audit_log_months: Range, …every Retention field},
+               own_items: {max_foods: Range, max_exercises: Range}},
                maintenance_message_max_chars, maintenance_message_forbidden_pattern, client_name_max_chars,
                client_name_pattern, min_app_version_pattern, sandbox_purchase_accounts_max}
                (GET /v1/admin/config and the PATCH answer; the rules are defined in the server's code.
@@ -1044,7 +1109,8 @@ AdminConfig   {values: ConfigValues, limits_ranges: {workout: {max_kg: Range, �
                matching maintenance_message_forbidden_pattern anywhere is refused; client names are trimmed first)
 ConfigValues  {coach_enabled, form_check_enabled, maintenance_message, min_app_version, client_names: ClientNames,
                limits: Limits, image_sizes: ImageSizes, plans: Plans, uploads: Uploads, coach: CoachLimits,
-               sandbox_purchase_accounts, retention: Retention, grievance_contact: GrievanceContact|null}
+               sandbox_purchase_accounts, retention: Retention, grievance_contact: GrievanceContact|null,
+               own_items: OwnItems}
                (sandbox_purchase_accounts: user ids, lowercase with hyphens, at most sandbox_purchase_accounts_max
                (50), no repeats; default []; on the live server only these accounts get Premium from a store test
                purchase, §15)
@@ -1055,6 +1121,8 @@ CoachLimits   {daily_messages, fixed_replies_per_day, max_output_tokens, monthly
                which price each answer for the budget — defaults are placeholders until set from the provider's
                price list)
 Range         {min, max}
+OwnItems      {max_foods, max_exercises}   (integers, server-only: own foods / exercises a person may keep, default
+               200 / 100, ranges 10–1000 / 10–500; lowering it deletes nothing, only new ones past it are refused)
 Retention     {audit_log_months, store_events_months, export_file_hours, export_row_days, staging_upload_hours,
                refresh_token_days, email_code_days}   (integers, server-only, DECISIONS D-9: how long the nightly
                purge keeps each kind of row; audit_log_months is at least 24, the database's own floor)
@@ -1078,6 +1146,11 @@ NotificationPrefs {enabled, reminder_time, workout_reminders, scheduled_workouts
                type)
 SavedNotificationPrefs NotificationPrefs + {saved}   (the GET and PUT answer; saved: false = never saved, these
                are the new-user defaults)
+OwnExercise   {id, client_uuid, name, equipment_id, exercise_type: compound|isolation|stretching|cardio,
+               unit: reps|time, primary_muscle_id, secondary_muscle_ids, own, deleted, updated_at}
+               (id = `custom:<client_uuid>`; own: always true; §7a)
+OwnFood       {id, client_uuid, name, per_100g: {kcal, protein_g, carbs_g, fat_g}, serving: {label, grams}|null, own,
+               deleted, updated_at}   (id = `custom:<client_uuid>`; own: always true; §10a)
 ConfigUpdate  {value}   (PATCH /v1/admin/config/{key} body: the key's whole value)
 Workout       {id (server uuid), client_uuid, local_id, routine_id, name, started_at, duration_s, notes,
                exercises: [{exercise_id, sets: [Set]}], heart_rate: HeartRateSummary|null, received_at}

@@ -541,7 +541,8 @@ class AdminContentService:
 
     async def publish_program(self, caller: Caller, key: str) -> io.AdminProgram:
         row = await self.find_program(key, lock=True)
-        if any(item.exercise.status != "published" for r in row.routines for item in r.exercises):
+        exercises = [item.exercise for routine in row.routines for item in routine.exercises]
+        if any(exercise is None or exercise.status != "published" for exercise in exercises):
             raise conflict("draft_exercise")
         row.status = "published"
         mark_edited(row, caller)
@@ -908,7 +909,7 @@ def program_view(row: WorkoutPlan) -> io.AdminProgram:
                     "estimated_minutes": routine.estimated_minutes,
                     "exercises": [
                         {
-                            "exercise_id": item.exercise.key,
+                            "exercise_id": item.exercise_ref,
                             "sets": item.sets,
                             "reps": item.reps,
                             "rest_s": item.rest_s,

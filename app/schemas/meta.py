@@ -120,6 +120,10 @@ def retention_period(value: int, info: ValidationInfo) -> int:
     return in_range(value, info, "retention")
 
 
+def own_items_limit(value: int, info: ValidationInfo) -> int:
+    return in_range(value, info, "own_items")
+
+
 # Zero-width spaces and joiners and the direction marks: invisible, so they could hide or split a word. Not in
 # the maintenance pattern, which the admin mirrors and Indian scripts may need (the joiners shape conjuncts).
 INVISIBLE = re.compile("[\u200b-\u200f]")
@@ -284,6 +288,20 @@ class Retention(BaseModel):
     email_code_days: RetentionPeriod  # after the code expired
 
 
+OwnItemsLimit = Annotated[int, AfterValidator(own_items_limit)]
+
+
+class OwnItems(BaseModel):
+    """`own_items` (server-only, 2026-12-24): how many of their own foods and exercises a person may keep
+    (deleted ones a log still names don't count). Lowering it deletes nothing: people over it keep theirs
+    and can still edit them; only new ones are refused."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    max_foods: OwnItemsLimit
+    max_exercises: OwnItemsLimit
+
+
 class GrievanceContact(BaseModel):
     """`grievance_contact` (DECISIONS D-11, decided 2026-12-12): who answers privacy requests, shown on the
     phone's privacy screen, and the breach-response contact (server and admin only). Empty until the admin
@@ -385,6 +403,7 @@ CONFIG_TYPES: dict[ConfigKey, Any] = {
     ConfigKey.COACH: CoachLimits,
     ConfigKey.SANDBOX_PURCHASE_ACCOUNTS: SandboxAccounts,
     ConfigKey.RETENTION: Retention,
+    ConfigKey.OWN_ITEMS: OwnItems,
 }
 # Each key's default, as JSON: seeded as its row (services/meta.py ensure_config_defaults) and used when a row
 # is missing or invalid. The defaults must pass CONFIG_RULES (checked at startup).
@@ -392,7 +411,7 @@ CONFIG_DEFAULTS: dict[ConfigKey, JsonValue] = {
     ConfigKey.COACH_ENABLED: True,
     ConfigKey.FORM_CHECK_ENABLED: True,
     ConfigKey.MAINTENANCE_MESSAGE: "",
-    ConfigKey.MIN_APP_VERSION: "1.0.0",  # a placeholder: the app has no released version yet
+    ConfigKey.MIN_APP_VERSION: "0.1.0",  # the app's own version until the first store release (pubspec 0.1.0)
     ConfigKey.GRIEVANCE_CONTACT: None,
     ConfigKey.CATALOG_VERSION: 0,  # 0 = the catalogue was never seeded; the seed counts up from here
     ConfigKey.CLIENT_NAMES: {"mobile": "the app", "admin": "the admin site"},
@@ -455,6 +474,8 @@ CONFIG_DEFAULTS: dict[ConfigKey, JsonValue] = {
         "refresh_token_days": 7,
         "email_code_days": 1,
     },
+    # The user's numbers (2026-12-24): far more than anyone adds by hand.
+    ConfigKey.OWN_ITEMS: {"max_foods": 200, "max_exercises": 100},
 }
 # What the admin may choose, checked by the server and shown to the admin's form.
 CONFIG_RULES: Rules = {
@@ -522,6 +543,10 @@ CONFIG_RULES: Rules = {
             "refresh_token_days": {"min": 1, "max": 30},
             "email_code_days": {"min": 1, "max": 30},
         },
+        "own_items": {
+            "max_foods": {"min": 10, "max": 1000},
+            "max_exercises": {"min": 10, "max": 500},
+        },
     },
 }
 # What PATCH /v1/admin/config/{key} may change: catalog_version is the seed's.
@@ -540,6 +565,7 @@ EDITABLE_KEYS = frozenset(
         ConfigKey.SANDBOX_PURCHASE_ACCOUNTS,
         ConfigKey.GRIEVANCE_CONTACT,
         ConfigKey.RETENTION,
+        ConfigKey.OWN_ITEMS,
     }
 )
 
@@ -566,6 +592,7 @@ class ConfigValues(BaseModel):
     sandbox_purchase_accounts: list[str]
     grievance_contact: GrievanceContact | None
     retention: Retention
+    own_items: OwnItems
 
 
 class Range(BaseModel):

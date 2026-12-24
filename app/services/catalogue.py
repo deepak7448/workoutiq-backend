@@ -243,7 +243,7 @@ class CatalogueService:
                     **values_of(routine, "focus"),
                     exercises=[
                         out.RoutineExercise(
-                            exercise_id=item.exercise.key,
+                            exercise_id=item.exercise_ref,
                             sets=item.sets,
                             reps=item.reps,
                             rest_s=item.rest_s,

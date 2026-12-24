@@ -1215,7 +1215,7 @@
     "maintenance_message": "",
     "maintenance_message_max_chars": 160,
     "maintenance_message_forbidden_pattern": "[\\x00-\\x09\\x0b-\\x1f\\x7f-\\x9f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]",
-    "min_app_version": "1.0.0",
+    "min_app_version": "0.1.0",
     "min_app_version_pattern": "^[0-9]{1,4}\\.[0-9]{1,4}\\.[0-9]{1,4}$",
     "client_names": {
       "mobile": "the app",
@@ -1279,6 +1279,10 @@
       "staging_upload_hours": 24,
       "refresh_token_days": 7,
       "email_code_days": 1
+    },
+    "own_items": {
+      "max_foods": 200,
+      "max_exercises": 100
     },
     "grievance_contact": null,
     "limits_ranges": {
@@ -1431,9 +1435,19 @@
           "min": 1,
           "max": 30
         }
+      },
+      "own_items": {
+        "max_foods": {
+          "min": 10,
+          "max": 1000
+        },
+        "max_exercises": {
+          "min": 10,
+          "max": 500
+        }
       }
     },
-    "note": "Prototype values. min_app_version is a placeholder; the app has no released version yet."
+    "note": "Prototype values. min_app_version matches the app (0.1.0) until the first store release."
   },
   "upload_limits": {
     "prototype_choice": false,

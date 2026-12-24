@@ -1,4 +1,5 @@
-"""Finished workouts from the phone, their sets, and what is derived from them (DATA_MODEL §4, §10)."""
+"""Finished workouts from the phone, their sets, the person's own exercises, and what is derived from them
+(DATA_MODEL §4, §10)."""
 
 import uuid
 from datetime import datetime
@@ -19,14 +20,73 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    text,
 )
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, Timestamps, UuidPk, max_length, one_of
 from app.models.auth import owner_fk
+from app.models.catalogue import EXERCISE_TYPES, AnatomicalMuscle, Equipment
 
 SET_METHODS = ("manual", "camera", "imu", "watch", "fused")
 RECORD_TYPES = ("heaviest_set", "best_e1rm", "most_reps_bodyweight")
+# A block, a routine row or a record names a catalogue exercise or one of the person's own, never both.
+ONE_EXERCISE = "num_nonnulls(exercise_id, user_exercise_id) = 1"
+
+
+def own_exercise_fk() -> ForeignKey:
+    """Checked at commit: deleting an account cascades to the exercise and to what uses it in one statement,
+    in no set order, so a check at once could fire first. The app never deletes one in use."""
+    return ForeignKey("user_exercises.id", deferrable=True, initially="DEFERRED")
+
+
+class UserExercise(UuidPk, Timestamps, Base):
+    """One of the person's own exercises (API.md §7a). Deleting one that a workout or routine still uses only
+    marks it `deleted_at`, so history keeps its name; the nightly purge removes it once nothing uses it."""
+
+    __tablename__ = "user_exercises"
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_uuid"),
+        max_length("name", 80),
+        one_of("exercise_type", *EXERCISE_TYPES),
+        one_of("unit", "reps", "time"),
+        # The nightly purge's sweep of deleted ones.
+        Index("ix_user_exercises_deleted_at", "deleted_at", postgresql_where=text("deleted_at IS NOT NULL")),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(owner_fk())
+    client_uuid: Mapped[uuid.UUID]
+    name: Mapped[str] = mapped_column(Text)
+    equipment_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("equipment.id", ondelete="RESTRICT"), index=True
+    )
+    exercise_type: Mapped[str] = mapped_column(Text)
+    unit: Mapped[str] = mapped_column(Text)  # what a set's `reps` holds: reps, or seconds
+    favorited_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
+
+    equipment: Mapped[Equipment] = relationship(lazy="raise")
+    muscles: Mapped[list["UserExerciseMuscle"]] = relationship(
+        order_by=lambda: UserExerciseMuscle.position, lazy="raise"
+    )
+
+
+class UserExerciseMuscle(Base):
+    """Like `exercise_muscles`: one primary muscle, then the secondary ones in the order sent."""
+
+    __tablename__ = "user_exercise_muscles"
+    __table_args__ = (one_of("role", "primary", "secondary"),)
+
+    user_exercise_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("user_exercises.id", ondelete="CASCADE"), primary_key=True
+    )
+    muscle_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("anatomical_muscles.id", ondelete="RESTRICT"), primary_key=True, index=True
+    )
+    role: Mapped[str] = mapped_column(Text)
+    position: Mapped[int] = mapped_column(SmallInteger)
+
+    muscle: Mapped[AnatomicalMuscle] = relationship(lazy="joined")
 
 
 class UserWorkout(UuidPk, Timestamps, Base):
@@ -61,13 +121,17 @@ class UserWorkout(UuidPk, Timestamps, Base):
 
 class WorkoutExercise(UuidPk, Timestamps, Base):
     __tablename__ = "workout_exercises"
-    __table_args__ = (UniqueConstraint("user_workout_id", "position"),)
+    __table_args__ = (
+        UniqueConstraint("user_workout_id", "position"),
+        CheckConstraint(ONE_EXERCISE, name="one_exercise"),
+    )
 
     user_workout_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_workouts.id", ondelete="CASCADE"))
     # An exercise in someone's history can't be hard-deleted.
-    exercise_id: Mapped[uuid.UUID] = mapped_column(
+    exercise_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("exercises.id", ondelete="RESTRICT"), index=True
     )
+    user_exercise_id: Mapped[uuid.UUID | None] = mapped_column(own_exercise_fk(), index=True)
     position: Mapped[int] = mapped_column(SmallInteger)  # 0-based, the payload's order
 
 
@@ -109,13 +173,19 @@ class ProgressRecord(UuidPk, Timestamps, Base):
     __tablename__ = "progress_records"
     __table_args__ = (
         UniqueConstraint("user_id", "exercise_id", "record_type"),
+        UniqueConstraint("user_id", "user_exercise_id", "record_type"),
+        CheckConstraint(ONE_EXERCISE, name="one_exercise"),
         one_of("record_type", *RECORD_TYPES),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(owner_fk())
     # Indexed for the RESTRICT check when an exercise is deleted.
-    exercise_id: Mapped[uuid.UUID] = mapped_column(
+    exercise_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("exercises.id", ondelete="RESTRICT"), index=True
+    )
+    # Derived data: goes with the own exercise.
+    user_exercise_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("user_exercises.id", ondelete="CASCADE"), index=True
     )
     record_type: Mapped[str] = mapped_column(Text)
     # kg, reps, or the estimated 1RM (an estimate: label it wherever it is shown).

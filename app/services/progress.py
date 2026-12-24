@@ -15,6 +15,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from itertools import groupby
 from typing import Any, Self
 
+from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.instants import local_time
@@ -87,10 +88,11 @@ def e1rm(kg: Decimal, reps: int, valid_reps: ValidReps) -> float | None:
 
 def personal_records(sets: Iterable[DoneSet], valid_reps: ValidReps) -> list[dict[str, Any]]:
     """`sets` in session order, as `workouts.strength_sets` returns them. Returns progress_records rows."""
-    best: dict[tuple[uuid.UUID, str], Candidate] = {}
+    best: dict[tuple[uuid.UUID | None, uuid.UUID | None, str], Candidate] = {}
 
     def offer(record_type: str, candidate: Candidate) -> None:
-        key = (candidate.done_set.exercise_id, record_type)
+        done = candidate.done_set
+        key = (done.exercise_id, done.user_exercise_id, record_type)
         if key not in best or candidate.rank > best[key].rank:
             best[key] = candidate
 
@@ -111,6 +113,7 @@ def personal_records(sets: Iterable[DoneSet], valid_reps: ValidReps) -> list[dic
     return [
         {
             "exercise_id": exercise_id,
+            "user_exercise_id": user_exercise_id,
             "record_type": record_type,
             "value": candidate.value,
             "kg": candidate.done_set.kg,
@@ -118,7 +121,7 @@ def personal_records(sets: Iterable[DoneSet], valid_reps: ValidReps) -> list[dic
             "workout_set_id": candidate.done_set.set_id,
             "achieved_at": candidate.done_set.started_at,
         }
-        for (exercise_id, record_type), candidate in best.items()
+        for (exercise_id, user_exercise_id, record_type), candidate in best.items()
     ]
 
 
@@ -126,8 +129,23 @@ def personal_records(sets: Iterable[DoneSet], valid_reps: ValidReps) -> list[dic
 REVISION_TTL_S = 24 * 3600
 
 
+REFRESH_PROGRESS_JOB = "refresh_progress_records"
+
+
 def progress_revision_key(user_id: uuid.UUID | str) -> str:
     return f"progress_rev:{user_id}"
+
+
+async def queue_records_rebuild(queue: ArqRedis, user_id: uuid.UUID) -> None:
+    """After the commit, so the job sees the change. Each change queues a rebuild numbered by the person's
+    revision counter; a job that finds a newer number skips, so a backlog collapses to its last job (a
+    fixed arq job id would refuse the newest change while the previous job runs)."""
+    key = progress_revision_key(user_id)
+    async with queue.pipeline(transaction=True) as pipe:
+        pipe.incr(key)
+        pipe.expire(key, REVISION_TTL_S)
+        revision, _ = await pipe.execute()
+    await queue.enqueue_job(REFRESH_PROGRESS_JOB, str(user_id), revision)
 
 
 async def refresh_records(session: AsyncSession, user_id: uuid.UUID, valid_reps: ValidReps) -> None:

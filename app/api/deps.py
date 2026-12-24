@@ -19,7 +19,7 @@ from app.core.messages import ErrorCode
 from app.core.pagination import AdminKeysetParams, CatalogueParams
 from app.core.permissions import can
 from app.core.security import same_secret
-from app.schemas.catalogue import KEY_MAX_LENGTH, KEY_PATTERN
+from app.schemas.catalogue import KEY_MAX_LENGTH, KEY_PATTERN, REF_PATTERN
 from app.schemas.routines import CLIENT_ID_PATTERN
 from app.schemas.uploads import ImageType
 from app.services import rate_limit as limits
@@ -40,6 +40,7 @@ from app.services.measurements import MeasurementsService
 from app.services.meta import MetaService
 from app.services.notifications import NotificationsService
 from app.services.nutrition import NutritionService
+from app.services.own_exercises import OwnExercisesService
 from app.services.progress import ProgressService
 from app.services.recovery import RecoveryService
 from app.services.routines import RoutinesService
@@ -149,6 +150,10 @@ def get_routines_service(db: Db, meta: MetaServiceDep) -> RoutinesService:
     return RoutinesService(db, meta)
 
 
+def get_own_exercises_service(db: Db, queue: QueueDep, meta: MetaServiceDep) -> OwnExercisesService:
+    return OwnExercisesService(db, queue, meta)
+
+
 def get_nutrition_service(db: Db, redis: RedisDep, meta: MetaServiceDep) -> NutritionService:
     return NutritionService(db, redis, meta)
 
@@ -235,6 +240,7 @@ HeartRateServiceDep = Annotated[HeartRateService, Depends(get_heart_rate_service
 ImportsServiceDep = Annotated[ImportsService, Depends(get_imports_service)]
 ActivityServiceDep = Annotated[ActivityService, Depends(get_activity_service)]
 RoutinesServiceDep = Annotated[RoutinesService, Depends(get_routines_service)]
+OwnExercisesServiceDep = Annotated[OwnExercisesService, Depends(get_own_exercises_service)]
 NutritionServiceDep = Annotated[NutritionService, Depends(get_nutrition_service)]
 MeasurementsServiceDep = Annotated[MeasurementsService, Depends(get_measurements_service)]
 UploadsServiceDep = Annotated[UploadsService, Depends(get_uploads_service)]
@@ -327,6 +333,8 @@ Page = Annotated[CatalogueParams, Depends()]
 AdminPage = Annotated[AdminKeysetParams, Depends()]
 # A catalogue id in the path (`/exercises/{exercise_id}`): the same rule as in the filters.
 PathKey = Annotated[str, Path(max_length=KEY_MAX_LENGTH, pattern=KEY_PATTERN)]
+# The same, or `custom:<uuid>` for one of the person's own (API.md §7a).
+PathRef = Annotated[str, Path(max_length=KEY_MAX_LENGTH, pattern=REF_PATTERN)]
 # The phone's own id of a routine or food log entry.
 ClientId = Annotated[str, Path(pattern=CLIENT_ID_PATTERN)]
 # Required on the POSTs marked IK in API.md (ARCHITECTURE §8).

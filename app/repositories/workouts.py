@@ -13,41 +13,67 @@ from sqlalchemy import Boolean, Row, Select, delete, func, literal_column, or_, 
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.own_refs import own_ref, own_uuid
 from app.core.pagination import KeysetPage, KeysetParams
 from app.models.catalogue import STRENGTH_TYPES, Exercise
 from app.models.workouts import ProgressRecord, UserWorkout, WorkoutExercise, WorkoutSet, workout_history
+from app.repositories.own_exercises import EXERCISE_REF, EXERCISE_TYPE, join_exercises, own_ids
 
 SET_FIELDS = ("client_uuid", "kg", "reps", "done", "method", "confidence", "corrected", "auto_reps")
-# 11 parameters a row: 2,000 rows stay well under the driver's 32,767-parameter limit, so the biggest workout
+# 12 parameters a row: 2,000 rows stay well under the driver's 32,767-parameter limit, so the biggest workout
 # (60 x 100 sets) takes three statements.
 SETS_PER_STATEMENT = 2000
+
+
+@dataclass(frozen=True)
+class ExerciseRef:
+    """A catalogue exercise or one of the person's own: exactly one is set (CHECK one_exercise)."""
+
+    exercise_id: uuid.UUID | None = None
+    user_exercise_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
 class Block:
     """One exercise of a workout with its sets (each a dict of SET_FIELDS), in order."""
 
-    exercise_id: uuid.UUID
+    exercise: ExerciseRef
     sets: list[dict[str, Any]]
 
 
-async def exercise_ids(
-    session: AsyncSession, keys: set[str], logged_by: uuid.UUID | None = None
-) -> dict[str, uuid.UUID]:
-    """Catalogue key → id for the exercises one may use: published ones, archived included. With `logged_by`
-    (a workout upload) also any archived one and any this person logged before, so an old workout still syncs
-    after staff unpublish or delete its exercise (user decision 2026-12-11)."""
+async def exercise_refs(
+    session: AsyncSession, user_id: uuid.UUID, refs: set[str], workout: bool = False
+) -> dict[str, ExerciseRef]:
+    """The exercises the person may use, by the apps' id: their own ones (`custom:<uuid>`; deleted ones too,
+    held until the commit) and catalogue ones (`catalogue_refs`). Unknown ids are left out."""
+    found: dict[str, ExerciseRef] = {}
+    own = {client_uuid for ref in refs if (client_uuid := own_uuid(ref))}
+    if own:
+        ids = await own_ids(session, user_id, own)
+        found = {own_ref(client_uuid): ExerciseRef(user_exercise_id=id_) for client_uuid, id_ in ids.items()}
+    keys = {ref for ref in refs if own_uuid(ref) is None}
+    if keys:
+        found |= await catalogue_refs(session, user_id, keys, workout)
+    return found
+
+
+async def catalogue_refs(
+    session: AsyncSession, user_id: uuid.UUID, keys: set[str], workout: bool
+) -> dict[str, ExerciseRef]:
+    """Published exercises, archived included. For a `workout` also any archived one and any the person
+    logged before, so an old workout still syncs after staff unpublish or delete its exercise (user decision
+    2026-12-11)."""
     usable = Exercise.status == "published"
-    if logged_by:
+    if workout:
         logged = (
             select(WorkoutExercise.id)
             .join(UserWorkout, UserWorkout.id == WorkoutExercise.user_workout_id)
-            .where(WorkoutExercise.exercise_id == Exercise.id, UserWorkout.user_id == logged_by)
+            .where(WorkoutExercise.exercise_id == Exercise.id, UserWorkout.user_id == user_id)
             .exists()
         )
         usable = or_(usable, Exercise.archived_at.is_not(None), logged)
     query = select(Exercise.key, Exercise.id).where(Exercise.key.in_(keys), usable)
-    return {key: exercise_id for key, exercise_id in (await session.execute(query)).all()}
+    return {key: ExerciseRef(exercise_id=exercise_id) for key, exercise_id in await session.execute(query)}
 
 
 async def upsert_workout(
@@ -67,7 +93,7 @@ async def upsert_workout(
 async def replace_content(session: AsyncSession, workout_id: uuid.UUID, blocks: Sequence[Block]) -> None:
     """Makes the workout hold exactly `blocks`: exercises by position, sets by client_uuid (updated, inserted,
     and the missing ones deleted)."""
-    block_ids = await upsert_blocks(session, workout_id, [block.exercise_id for block in blocks])
+    block_ids = await upsert_blocks(session, workout_id, [block.exercise for block in blocks])
     rows = [
         {
             "user_workout_id": workout_id,
@@ -96,22 +122,31 @@ async def replace_content(session: AsyncSession, workout_id: uuid.UUID, blocks: 
 
 
 async def upsert_blocks(
-    session: AsyncSession, workout_id: uuid.UUID, exercise_ids: Sequence[uuid.UUID]
+    session: AsyncSession, workout_id: uuid.UUID, exercises: Sequence[ExerciseRef]
 ) -> list[uuid.UUID]:
     """One statement; returns the block ids by position."""
-    if not exercise_ids:
+    if not exercises:
         return []
     rows = [
-        {"user_workout_id": workout_id, "exercise_id": exercise_id, "position": position}
-        for position, exercise_id in enumerate(exercise_ids)
+        {
+            "user_workout_id": workout_id,
+            "exercise_id": exercise.exercise_id,
+            "user_exercise_id": exercise.user_exercise_id,
+            "position": position,
+        }
+        for position, exercise in enumerate(exercises)
     ]
     new = insert(WorkoutExercise).values(rows)
     query = new.on_conflict_do_update(
         index_elements=["user_workout_id", "position"],
-        set_={"exercise_id": new.excluded.exercise_id, "updated_at": func.now()},
+        set_={
+            "exercise_id": new.excluded.exercise_id,
+            "user_exercise_id": new.excluded.user_exercise_id,
+            "updated_at": func.now(),
+        },
     ).returning(WorkoutExercise.position, WorkoutExercise.id)
     ids = {position: block_id for position, block_id in await session.execute(query)}
-    return [ids[position] for position in range(len(exercise_ids))]
+    return [ids[position] for position in range(len(exercises))]
 
 
 async def upsert_sets(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
@@ -149,14 +184,14 @@ async def workout_for_update(
     return await session.scalar(query)
 
 
-async def blocks_of(session: AsyncSession, workout_id: uuid.UUID) -> list[uuid.UUID]:
-    """The workout's exercise ids by position."""
+async def blocks_of(session: AsyncSession, workout_id: uuid.UUID) -> list[ExerciseRef]:
+    """The workout's exercises by position."""
     query = (
-        select(WorkoutExercise.exercise_id)
+        select(WorkoutExercise.exercise_id, WorkoutExercise.user_exercise_id)
         .where(WorkoutExercise.user_workout_id == workout_id)
         .order_by(WorkoutExercise.position)
     )
-    return list((await session.scalars(query)).all())
+    return [ExerciseRef(*row) for row in await session.execute(query)]
 
 
 async def get_workout(
@@ -169,18 +204,17 @@ async def get_workout(
 async def content_of(
     session: AsyncSession, user_id: uuid.UUID, workout_ids: Sequence[uuid.UUID]
 ) -> Sequence[Row[Any]]:
-    """Every exercise (key, position) of these workouts with its sets in order, in one query; an exercise
-    without sets comes once with NULL set columns. Rows of one workout come together."""
+    """Every exercise (the apps' id, position) of these workouts with its sets in order, in one query; an
+    exercise without sets comes once with NULL set columns. Rows of one workout come together."""
+    query = select(
+        WorkoutExercise.user_workout_id.label("workout_id"),
+        WorkoutExercise.position.label("exercise_position"),
+        EXERCISE_REF.label("exercise_key"),
+        WorkoutSet.id.label("set_id"),
+        *(getattr(WorkoutSet, name) for name in SET_FIELDS),
+    ).join(UserWorkout, UserWorkout.id == WorkoutExercise.user_workout_id)
     query = (
-        select(
-            WorkoutExercise.user_workout_id.label("workout_id"),
-            WorkoutExercise.position.label("exercise_position"),
-            Exercise.key.label("exercise_key"),
-            WorkoutSet.id.label("set_id"),
-            *(getattr(WorkoutSet, name) for name in SET_FIELDS),
-        )
-        .join(UserWorkout, UserWorkout.id == WorkoutExercise.user_workout_id)
-        .join(Exercise, Exercise.id == WorkoutExercise.exercise_id)
+        join_exercises(query, WorkoutExercise.exercise_id, WorkoutExercise.user_exercise_id)
         .outerjoin(WorkoutSet, WorkoutSet.workout_exercise_id == WorkoutExercise.id)
         .where(UserWorkout.user_id == user_id, UserWorkout.id.in_(workout_ids))
         .order_by(WorkoutExercise.user_workout_id, WorkoutExercise.position, WorkoutSet.position)
@@ -269,29 +303,37 @@ class DoneSet:
     workout_id: uuid.UUID
     started_at: datetime
     exercise_position: int
-    exercise_id: uuid.UUID
+    exercise_id: uuid.UUID | None
+    user_exercise_id: uuid.UUID | None
     set_id: uuid.UUID
     kg: Decimal
     reps: int
 
 
 async def strength_sets(session: AsyncSession, user_id: uuid.UUID) -> list[DoneSet]:
-    """The person's done sets of strength exercises, in session order (oldest first), then exercise and set
-    order."""
+    """The person's done sets of strength exercises, catalogue and own, in session order
+    (oldest first), then exercise and set order."""
     query = (
         select(
             UserWorkout.id,
             UserWorkout.started_at,
             WorkoutExercise.position,
             WorkoutExercise.exercise_id,
+            WorkoutExercise.user_exercise_id,
             WorkoutSet.id,
             WorkoutSet.kg,
             WorkoutSet.reps,
         )
         .join(WorkoutExercise, WorkoutExercise.user_workout_id == UserWorkout.id)
         .join(WorkoutSet, WorkoutSet.workout_exercise_id == WorkoutExercise.id)
-        .join(Exercise, Exercise.id == WorkoutExercise.exercise_id)
-        .where(UserWorkout.user_id == user_id, WorkoutSet.done, Exercise.exercise_type.in_(STRENGTH_TYPES))
+    )
+    query = (
+        join_exercises(query, WorkoutExercise.exercise_id, WorkoutExercise.user_exercise_id)
+        .where(
+            UserWorkout.user_id == user_id,
+            WorkoutSet.done,
+            EXERCISE_TYPE.in_(STRENGTH_TYPES),
+        )
         .order_by(UserWorkout.started_at, UserWorkout.id, WorkoutExercise.position, WorkoutSet.position)
     )
     # reps is typed optional, but a done set always has it (CHECK reps_when_done).

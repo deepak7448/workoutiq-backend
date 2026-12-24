@@ -46,6 +46,7 @@ from tests.helpers import (
     workout_body,
 )
 from tests.integration.test_nutrition_log import MEALS, MEASUREMENTS, entry
+from tests.integration.test_own_items import OWN_EXERCISE_ID, OWN_FOOD_ID, put_own_exercise, put_own_food
 from tests.integration.test_routines import put_routine
 from tests.integration.test_uploads import image_bytes, upload
 
@@ -125,6 +126,18 @@ def field_paths(node: Any, allowed: set[str], path: str = "") -> set[str]:
     return {path}
 
 
+OWN_EXERCISE = (
+    "id",
+    "client_uuid",
+    "name",
+    "equipment_id",
+    "exercise_type",
+    "unit",
+    "primary_muscle_id",
+    "own",
+    "deleted",
+    "updated_at",
+)
 # What only the server holds, field by field (API.md §16). `profile`, `routines` and the other groups the
 # phone exports too are checked whole by sync_privacy.json; these aren't on its list, so they are spelled out.
 SERVER_ONLY_FIELDS = {
@@ -147,6 +160,12 @@ SERVER_ONLY_FIELDS = {
     *(f"sign_in_links[].{name}" for name in ("provider", "linked_at")),
     *(f"reports[].{name}" for name in REPORT),
     *(f"coach_usage[].{name}" for name in ("day", "messages", "fixed_replies", "tokens")),
+    # Own exercises and foods, until sync_privacy.json lists them (2026-12-24).
+    *(f"own_exercises[].{name}" for name in OWN_EXERCISE),
+    "own_exercises[].secondary_muscle_ids[]",
+    *(f"own_foods[].{name}" for name in ("id", "client_uuid", "name", "own", "deleted", "updated_at")),
+    *(f"own_foods[].per_100g.{name}" for name in ("kcal", "protein_g", "carbs_g", "fat_g")),
+    *(f"own_foods[].serving.{name}" for name in ("label", "grams")),
     # The phone's own coach chats stay on the phone until its coach uses the server.
     *(f"coach_chats[].{name}" for name in ("id", "title", "created_at")),
     *(f"coach_chats[].messages[].{name}" for name in ("role", "kind", "content", "created_at")),
@@ -180,6 +199,8 @@ async def log_everything(api: Api, headers: dict[str, str], name: str) -> None:
     await put_heart_rate(api.client, headers, "imported", "health_connect:hc-1")
     await put_routine(api, headers, "r1", name=f"{name} routine")
     await api.client.put("/api/v1/me/favorites/face_pull", headers=headers)
+    await put_own_exercise(api, headers, OWN_EXERCISE_ID, name=f"{name} press")
+    await put_own_food(api, headers, OWN_FOOD_ID, name=f"{name} dal")
     await api.client.post(
         MEASUREMENTS,
         json={"measured_on": "2026-12-03", "weight_kg": 75.4, "waist_cm": 81.5},
@@ -225,6 +246,8 @@ async def test_the_export_holds_exactly_the_whitelisted_fields_and_nothing_of_an
         "subscription.events",
         "activity.goals",
         "sync.activity_to_account",  # the phone's place for it; the server's is in `settings`
+        "own_exercises",  # log_everything adds none of the person's own
+        "own_foods",
     }
     assert document["format"] == FORMAT == "workoutiq-server-export"
     raw = archive.read("workoutiq-data.json").decode()

@@ -5111,7 +5111,7 @@
           "me"
         ],
         "summary": "Add Favorite",
-        "description": "Idempotent. An unknown exercise \u2192 404.",
+        "description": "Idempotent. A catalogue key or `custom:<uuid>`; an unknown one \u2192 422 on `exercise_id`.",
         "operationId": "add_favorite_api_v1_me_favorites__exercise_id__put",
         "parameters": [
           {
@@ -5121,7 +5121,7 @@
             "schema": {
               "type": "string",
               "maxLength": 64,
-              "pattern": "^[a-z0-9_]+$",
+              "pattern": "^(?:[a-z0-9_]+|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
               "title": "Exercise Id"
             }
           }
@@ -5156,8 +5156,278 @@
             "schema": {
               "type": "string",
               "maxLength": 64,
-              "pattern": "^[a-z0-9_]+$",
+              "pattern": "^(?:[a-z0-9_]+|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
               "title": "Exercise Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/me/exercises": {
+      "get": {
+        "tags": [
+          "own items"
+        ],
+        "summary": "List Own Exercises",
+        "description": "Oldest first, deleted ones a workout or routine still names included (`deleted: true`).",
+        "operationId": "list_own_exercises_api_v1_me_exercises_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OwnExercise"
+                  },
+                  "type": "array",
+                  "title": "Response List Own Exercises Api V1 Me Exercises Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/exercises/{client_uuid}": {
+      "put": {
+        "tags": [
+          "own items"
+        ],
+        "summary": "Save Own Exercise",
+        "description": "Create (201) or replace (200) by the phone's id. Past `own_items.max_exercises` \u2192 422 `too_large` on\n`exercises`; replacing a kept one always works.",
+        "operationId": "save_own_exercise_api_v1_me_exercises__client_uuid__put",
+        "parameters": [
+          {
+            "name": "client_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnExerciseUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnExercise"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnExercise"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "own items"
+        ],
+        "summary": "Delete Own Exercise",
+        "description": "204 also when already gone.",
+        "operationId": "delete_own_exercise_api_v1_me_exercises__client_uuid__delete",
+        "parameters": [
+          {
+            "name": "client_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/me/foods": {
+      "get": {
+        "tags": [
+          "own items"
+        ],
+        "summary": "List Own Foods",
+        "description": "Oldest first, deleted ones the food log still names included (`deleted: true`).",
+        "operationId": "list_own_foods_api_v1_me_foods_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/OwnFood"
+                  },
+                  "type": "array",
+                  "title": "Response List Own Foods Api V1 Me Foods Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/foods/{client_uuid}": {
+      "put": {
+        "tags": [
+          "own items"
+        ],
+        "summary": "Save Own Food",
+        "description": "Create (201) or replace (200) by the phone's id. Past `own_items.max_foods` \u2192 422 `too_large` on\n`foods`; replacing a kept one always works.",
+        "operationId": "save_own_food_api_v1_me_foods__client_uuid__put",
+        "parameters": [
+          {
+            "name": "client_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnFoodUpload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnFood"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnFood"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "own items"
+        ],
+        "summary": "Delete Own Food",
+        "description": "204 also when already gone.",
+        "operationId": "delete_own_food_api_v1_me_foods__client_uuid__delete",
+        "parameters": [
+          {
+            "name": "client_uuid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Client Uuid"
             }
           }
         ],
@@ -11009,7 +11279,8 @@
           "uploads",
           "coach",
           "sandbox_purchase_accounts",
-          "retention"
+          "retention",
+          "own_items"
         ],
         "title": "ConfigKey",
         "description": "Every key the table may hold. Adding one needs its type and default in app/schemas/meta.py and a\nmigration for the CHECK (a test compares them); `ensure_config_defaults` seeds its row."
@@ -11083,6 +11354,9 @@
           },
           "retention": {
             "$ref": "#/components/schemas/Retention"
+          },
+          "own_items": {
+            "$ref": "#/components/schemas/OwnItems"
           }
         },
         "type": "object",
@@ -11099,7 +11373,8 @@
           "coach",
           "sandbox_purchase_accounts",
           "grievance_contact",
-          "retention"
+          "retention",
+          "own_items"
         ],
         "title": "ConfigValues"
       },
@@ -12415,7 +12690,7 @@
           "exercise_id": {
             "type": "string",
             "maxLength": 64,
-            "pattern": "^[a-z0-9_]+$",
+            "pattern": "^(?:[a-z0-9_]+|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
             "title": "Exercise Id"
           },
           "sets": {
@@ -12730,7 +13005,7 @@
           "exercise_id": {
             "type": "string",
             "maxLength": 64,
-            "pattern": "^[a-z0-9_]+$",
+            "pattern": "^(?:[a-z0-9_]+|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
             "title": "Exercise Id"
           }
         },
@@ -14266,7 +14541,7 @@
           "food_id": {
             "type": "string",
             "maxLength": 64,
-            "pattern": "^[a-z0-9_]+$",
+            "pattern": "^(?:[a-z0-9_]+|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
             "title": "Food Id"
           },
           "portion_id": {
@@ -14425,7 +14700,7 @@
           "food_id": {
             "type": "string",
             "maxLength": 64,
-            "pattern": "^[a-z0-9_]+$",
+            "pattern": "^(?:[a-z0-9_]+|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
             "title": "Food Id"
           },
           "portion_id": {
@@ -15276,6 +15551,295 @@
         ],
         "title": "NutritionSummary",
         "description": "Spec \u00a716's daily summary (estimates)."
+      },
+      "OwnExercise": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "client_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "equipment_id": {
+            "type": "string",
+            "title": "Equipment Id"
+          },
+          "exercise_type": {
+            "type": "string",
+            "enum": [
+              "compound",
+              "isolation",
+              "stretching",
+              "cardio"
+            ],
+            "title": "Exercise Type"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "reps",
+              "time"
+            ],
+            "title": "Unit"
+          },
+          "primary_muscle_id": {
+            "type": "string",
+            "title": "Primary Muscle Id"
+          },
+          "secondary_muscle_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Secondary Muscle Ids"
+          },
+          "own": {
+            "type": "boolean",
+            "const": true,
+            "title": "Own",
+            "default": true
+          },
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "client_uuid",
+          "name",
+          "equipment_id",
+          "exercise_type",
+          "unit",
+          "primary_muscle_id",
+          "secondary_muscle_ids",
+          "deleted",
+          "updated_at"
+        ],
+        "title": "OwnExercise",
+        "description": "`OwnExercise` in API.md \u00a720."
+      },
+      "OwnExerciseUpload": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Name"
+          },
+          "equipment_id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Equipment Id"
+          },
+          "exercise_type": {
+            "type": "string",
+            "enum": [
+              "compound",
+              "isolation",
+              "stretching",
+              "cardio"
+            ],
+            "title": "Exercise Type"
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "reps",
+              "time"
+            ],
+            "title": "Unit"
+          },
+          "primary_muscle_id": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^[a-z0-9_]+$",
+            "title": "Primary Muscle Id"
+          },
+          "secondary_muscle_ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9_]+$"
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Secondary Muscle Ids",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "equipment_id",
+          "exercise_type",
+          "unit",
+          "primary_muscle_id"
+        ],
+        "title": "OwnExerciseUpload",
+        "description": "PUT /v1/me/exercises/{client_uuid}: the whole exercise (create or replace)."
+      },
+      "OwnFood": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Name"
+          },
+          "per_100g": {
+            "$ref": "#/components/schemas/OwnFoodValues"
+          },
+          "serving": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Serving"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "client_uuid": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Client Uuid"
+          },
+          "own": {
+            "type": "boolean",
+            "const": true,
+            "title": "Own",
+            "default": true
+          },
+          "deleted": {
+            "type": "boolean",
+            "title": "Deleted"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "per_100g",
+          "id",
+          "client_uuid",
+          "deleted",
+          "updated_at"
+        ],
+        "title": "OwnFood",
+        "description": "`OwnFood` in API.md \u00a720."
+      },
+      "OwnFoodUpload": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "pattern": "^[^\\x00]+$",
+            "title": "Name"
+          },
+          "per_100g": {
+            "$ref": "#/components/schemas/OwnFoodValues"
+          },
+          "serving": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Serving"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "per_100g"
+        ],
+        "title": "OwnFoodUpload",
+        "description": "PUT /v1/me/foods/{client_uuid}: the whole food (create or replace)."
+      },
+      "OwnFoodValues": {
+        "properties": {
+          "kcal": {
+            "type": "number",
+            "maximum": 900.0,
+            "minimum": 0.0,
+            "title": "Kcal"
+          },
+          "protein_g": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Protein G"
+          },
+          "carbs_g": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Carbs G"
+          },
+          "fat_g": {
+            "type": "number",
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Fat G"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kcal",
+          "protein_g",
+          "carbs_g",
+          "fat_g"
+        ],
+        "title": "OwnFoodValues",
+        "description": "Per 100 g, like a catalogue food's `per_100g`. A label that gives values per serving: the phone works\nout per 100 g (value x 100 / serving grams) before sending."
+      },
+      "OwnItems": {
+        "properties": {
+          "max_foods": {
+            "type": "integer",
+            "title": "Max Foods"
+          },
+          "max_exercises": {
+            "type": "integer",
+            "title": "Max Exercises"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "max_foods",
+          "max_exercises"
+        ],
+        "title": "OwnItems",
+        "description": "`own_items` (server-only, 2026-12-24): how many of their own foods and exercises a person may keep\n(deleted ones a log still names don't count). Lowering it deletes nothing: people over it keep theirs\nand can still edit them; only new ones are refused."
       },
       "Per100g": {
         "properties": {
@@ -17022,7 +17586,7 @@
           "exercise_id": {
             "type": "string",
             "maxLength": 64,
-            "pattern": "^[a-z0-9_]+$",
+            "pattern": "^(?:[a-z0-9_]+|custom:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
             "title": "Exercise Id"
           },
           "sets": {
@@ -17390,6 +17954,29 @@
           "value"
         ],
         "title": "SeriesPoint"
+      },
+      "Serving": {
+        "properties": {
+          "label": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1,
+            "pattern": "^[^\\x00]*$",
+            "title": "Label"
+          },
+          "grams": {
+            "type": "number",
+            "maximum": 2000.0,
+            "minimum": 0.01,
+            "title": "Grams"
+          }
+        },
+        "type": "object",
+        "required": [
+          "label",
+          "grams"
+        ],
+        "title": "Serving"
       },
       "SessionUpload": {
         "properties": {

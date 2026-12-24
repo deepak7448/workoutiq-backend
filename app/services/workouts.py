@@ -16,7 +16,7 @@ from app.core.messages import ErrorCode, FieldError
 from app.core.pagination import FULL_WORKOUTS_MAX_LIMIT, KeysetPage, KeysetParams, cursor_after
 from app.models.workouts import UserWorkout
 from app.repositories import heart_rate, workouts
-from app.repositories.workouts import SET_FIELDS, Block
+from app.repositories.workouts import SET_FIELDS, Block, ExerciseRef
 from app.schemas.meta import WorkoutLimits
 from app.schemas.workouts import (
     MAX_FLAT_SETS,
@@ -33,9 +33,7 @@ from app.schemas.workouts import (
 )
 from app.services.heart_rate import summary_of, workout_ref
 from app.services.meta import MetaService
-from app.services.progress import REVISION_TTL_S, progress_revision_key
-
-REFRESH_PROGRESS_JOB = "refresh_progress_records"
+from app.services.progress import queue_records_rebuild
 
 
 def set_values(upload: SetUpload) -> dict[str, Any]:
@@ -100,7 +98,7 @@ class WorkoutsService:
             for i, exercise in enumerate(upload.exercises)
             for j, done in enumerate(exercise.sets)
         )
-        ids = await self.exercise_ids(
+        refs = await self.exercise_refs(
             user_id, [(f"exercises[{i}].exercise_id", x.exercise_id) for i, x in enumerate(upload.exercises)]
         )
         values = {
@@ -114,11 +112,11 @@ class WorkoutsService:
             "notes": upload.notes,
         }
         workout_id, received_at, created = await workouts.upsert_workout(self.session, user_id, values)
-        blocks = [Block(ids[x.exercise_id], [set_values(s) for s in x.sets]) for x in upload.exercises]
+        blocks = [Block(refs[x.exercise_id], [set_values(s) for s in x.sets]) for x in upload.exercises]
         await workouts.replace_content(self.session, workout_id, blocks)
         summary = await self.heart_rate_of(user_id, client_uuid)
         await self.session.commit()
-        await self.refresh_progress(user_id)
+        await queue_records_rebuild(self.queue, user_id)
         workout = Workout(
             id=workout_id,
             client_uuid=client_uuid,
@@ -150,31 +148,29 @@ class WorkoutsService:
         if workout is None:
             raise AppError(ErrorCode.WORKOUT_NOT_SYNCED)
         self.check_unique_sets((f"[{i}].client_uuid", done.client_uuid) for i, done in enumerate(sets))
-        ids = await self.exercise_ids(
+        refs = await self.exercise_refs(
             user_id, [(f"[{i}].exercise_id", done.exercise_id) for i, done in enumerate(sets)]
         )
-        blocks = [
-            Block(exercise_id, []) for exercise_id in await workouts.blocks_of(self.session, workout.id)
-        ]
-        first_block: dict[uuid.UUID, Block] = {}
+        blocks = [Block(exercise, []) for exercise in await workouts.blocks_of(self.session, workout.id)]
+        first_block: dict[ExerciseRef, Block] = {}
         for block in blocks:
-            first_block.setdefault(block.exercise_id, block)
+            first_block.setdefault(block.exercise, block)
         for i, done in enumerate(sets):
-            exercise_id = ids[done.exercise_id]
-            if exercise_id not in first_block:
+            exercise = refs[done.exercise_id]
+            if exercise not in first_block:
                 # The per-workout bounds of C1 (API.md §4.3) hold for the workout C2 leaves behind too.
                 if len(blocks) == limits.max_exercises:
                     raise field_error(f"[{i}].exercise_id", FieldError.FIELD_INVALID)
-                first_block[exercise_id] = Block(exercise_id, [])
-                blocks.append(first_block[exercise_id])
-            block_sets = first_block[exercise_id].sets
+                first_block[exercise] = Block(exercise, [])
+                blocks.append(first_block[exercise])
+            block_sets = first_block[exercise].sets
             if len(block_sets) == limits.max_sets_per_exercise:
                 raise field_error(f"[{i}]", FieldError.FIELD_INVALID)
             block_sets.append(set_values(done))
         await workouts.replace_content(self.session, workout.id, blocks)
         synced = await self.synced(workout.id)
         await self.session.commit()
-        await self.refresh_progress(user_id)
+        await queue_records_rebuild(self.queue, user_id)
         return synced
 
     async def synced(self, workout_id: uuid.UUID) -> SyncedSets:
@@ -198,7 +194,7 @@ class WorkoutsService:
         await heart_rate.delete_one(self.session, user_id, "workout", workout_ref(client_uuid))
         await self.session.commit()
         if deleted:
-            await self.refresh_progress(user_id)
+            await queue_records_rebuild(self.queue, user_id)
 
     async def clear_auto_reps(self, user_id: uuid.UUID) -> None:
         """C4. Records don't use automatic counts, so nothing is rebuilt."""
@@ -300,13 +296,13 @@ class WorkoutsService:
         # The first always fits: no workout has more sets than this.
         return sum(total <= MAX_FLAT_SETS for total in totals)
 
-    async def exercise_ids(self, user_id: uuid.UUID, keys: list[tuple[str, str]]) -> dict[str, uuid.UUID]:
-        """`[(field path, catalogue key)]` → key → id; an unknown key is a 422 on its path."""
-        ids = await workouts.exercise_ids(self.session, {key for _, key in keys}, logged_by=user_id)
-        for path, key in keys:
-            if key not in ids:
+    async def exercise_refs(self, user_id: uuid.UUID, refs: list[tuple[str, str]]) -> dict[str, ExerciseRef]:
+        """`[(field path, the apps' exercise id)]` → id → exercise; an unknown id is a 422 on its path."""
+        found = await workouts.exercise_refs(self.session, user_id, {ref for _, ref in refs}, workout=True)
+        for path, ref in refs:
+            if ref not in found:
                 raise field_error(path, FieldError.FIELD_INVALID)
-        return ids
+        return found
 
     @staticmethod
     def check_unique_sets(client_uuids: Iterable[tuple[str, uuid.UUID | None]]) -> None:
@@ -318,14 +314,3 @@ class WorkoutsService:
             if client_uuid in seen:
                 raise field_error(path, FieldError.FIELD_INVALID)
             seen.add(client_uuid)
-
-    async def refresh_progress(self, user_id: uuid.UUID) -> None:
-        """After the commit, so the job sees the change. Each change queues a rebuild numbered by the person's
-        revision counter; a job that finds a newer number skips, so a backlog collapses to its last job (a
-        fixed arq job id would refuse the newest change while the previous job runs)."""
-        key = progress_revision_key(user_id)
-        async with self.queue.pipeline(transaction=True) as pipe:
-            pipe.incr(key)
-            pipe.expire(key, REVISION_TTL_S)
-            revision, _ = await pipe.execute()
-        await self.queue.enqueue_job(REFRESH_PROGRESS_JOB, str(user_id), revision)

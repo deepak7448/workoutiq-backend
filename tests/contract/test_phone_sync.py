@@ -38,6 +38,18 @@ IMPORTED = "PUT /v1/imported-workouts/health_connect/hc_1"
 CONNECTION = "PUT /v1/health-connections/health_connect"
 ACTIVITY = "POST /v1/activity/sync"
 HEART_RATE = f"PUT /v1/heart-rate/workout/{WORKOUT}"
+# The phone sends its own exercises and foods before anything that names them (API.md §7a, §10a).
+OWN_ITEMS = [
+    (route, body) for route, body in SAVES if route.startswith(("PUT /v1/me/exercises/", "PUT /v1/me/foods/"))
+]
+
+
+async def with_own_items(api: Api) -> dict[str, str]:
+    """Signed in, with the fixture's own exercise and food saved, as the phone has them before a workout."""
+    headers = await signed_in(api)
+    for route, body in OWN_ITEMS:
+        assert (await call(api.client, headers, route, body)).status_code in (200, 201)
+    return headers
 
 
 async def account(api: Api, headers: dict[str, str]) -> dict[str, Any]:
@@ -74,7 +86,7 @@ async def test_every_request_is_accepted_and_a_repeat_changes_nothing(catalog_ap
 
 @pytest.mark.parametrize("route", [route for route in BODIES if "workouts/0" in route or "routines" in route])
 async def test_the_same_id_with_another_body_is_an_edit(catalog_api: Api, route: str) -> None:
-    headers = await signed_in(catalog_api)
+    headers = await with_own_items(catalog_api)
 
     created = await call(catalog_api.client, headers, route, BODIES[route])
     edited = await call(catalog_api.client, headers, route, BODIES[route] | {"name": "Renamed"})
@@ -157,7 +169,8 @@ async def test_food_water_and_body_come_back(catalog_api: Api) -> None:
     headers = await signed_in(catalog_api)
     await save_all(catalog_api.client, headers)
 
-    (meal,) = rows(await read(catalog_api.client, headers, "food"))
+    meals = rows(await read(catalog_api.client, headers, "food"))
+    (meal,) = [row for row in meals if row["client_id"] == "fl_1"]  # fl_2 is of the person's own food
     (water,) = rows(await read(catalog_api.client, headers, "water"))
     body = rows(await read(catalog_api.client, headers, "body"))
 
@@ -237,7 +250,7 @@ async def test_every_time_in_the_account_has_an_offset(catalog_api: Api) -> None
 async def test_starts_keep_the_phones_own_clock(catalog_api: Api, offset: str) -> None:
     """The phone reads the local day of a workout from the text (`startedAt.substring(0, 10)`), so a start
     must come back on the clock it was sent with, never turned into UTC."""
-    headers = await signed_in(catalog_api)
+    headers = await with_own_items(catalog_api)
     client, start = catalog_api.client, f"2026-12-03T00:30:00{offset}"
     activity = BODIES[ACTIVITY]
     await call(client, headers, SWITCH, {"activity_to_account": True})
@@ -262,7 +275,8 @@ async def test_food_logged_after_midnight_stays_on_its_day(catalog_api: Api) -> 
     late = {"eaten_on": "2026-12-02", "logged_at": "2026-12-02T00:30:00+05:30"}
     await call(catalog_api.client, headers, MEAL, BODIES[MEAL] | late)
 
-    (meal,) = rows(await read(catalog_api.client, headers, "food"))
+    meals = rows(await read(catalog_api.client, headers, "food"))
+    (meal,) = [row for row in meals if row["client_id"] == "fl_1"]  # fl_2 is of the person's own food
 
     assert (meal["eaten_on"], meal["logged_at"]) == ("2026-12-02", "2026-12-01T19:00:00Z")
     on_the_phone = datetime.fromisoformat(meal["logged_at"]).astimezone(INDIA)
@@ -302,7 +316,8 @@ async def test_what_the_phone_leaves_empty_comes_back_null(catalog_api: Api) -> 
 
     body = rows(await read(client, headers, "body"))[0]
     assert (body["weight_kg"], body["waist_cm"]) == (None, 80.5)  # an explicit null clears the weight
-    assert rows(await read(client, headers, "food"))[0]["logged_at"] is None
+    (meal,) = [row for row in rows(await read(client, headers, "food")) if row["client_id"] == "fl_1"]
+    assert meal["logged_at"] is None
     imported = rows(await read(client, headers, "imports"))[0]
     assert (imported["recorded_by"], imported["note"], imported["duplicate_choice"]) == (None, None, None)
     (session,) = rows(await read(client, headers, "activity_sessions"))
@@ -371,7 +386,7 @@ async def test_removing_an_imports_heart_rate_keeps_the_import(catalog_api: Api)
 async def test_a_workout_sent_again_after_its_delete_is_stored(catalog_api: Api) -> None:
     """The phone's PUT and DELETE of a workout carry the same Idempotency-Key (its UUID): the second PUT must
     not be taken for a replay of the first."""
-    headers = await signed_in(catalog_api)
+    headers = await with_own_items(catalog_api)
     route = f"PUT /v1/workouts/{WORKOUT}"
 
     await call(catalog_api.client, headers, route, WORKOUT_BODY)
@@ -462,7 +477,7 @@ async def test_one_routine_too_many_leaves_the_others_alone(catalog_api: Api) ->
 
 async def test_the_phone_reaches_every_record_page_by_page(catalog_api: Api) -> None:
     """One row a page, the cursor sent back as it came; no record twice, none missing."""
-    headers = await signed_in(catalog_api)
+    headers = await with_own_items(catalog_api)
     client = catalog_api.client
     for number in range(1, 4):
         client_uuid = str(uuid.uuid4())

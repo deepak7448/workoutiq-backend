@@ -56,6 +56,7 @@ NEW_VALUES: list[tuple[str, Any]] = [
         },
     ),
     ("sandbox_purchase_accounts", ["7f6c8a5e-2a0e-4d55-9f1e-2c9f8b1d3e4a"]),
+    ("own_items", {"max_foods": 50, "max_exercises": 20}),
 ]
 
 
@@ -79,6 +80,11 @@ async def test_get_returns_the_values_and_the_rules(api: Api) -> None:
     assert body["values"]["limits"]["workout"]["max_kg"] == 1000
     assert body["values"]["client_names"] == {"mobile": "the app", "admin": "the admin site"}
     assert body["limits_ranges"]["workout"]["max_kg"] == {"min": 100, "max": 1000}
+    assert body["values"]["own_items"] == {"max_foods": 200, "max_exercises": 100}
+    assert body["limits_ranges"]["own_items"] == {
+        "max_foods": {"min": 10, "max": 1000},
+        "max_exercises": {"min": 10, "max": 500},
+    }
     assert body["maintenance_message_max_chars"] == 160
     assert body["client_name_max_chars"] == 40
     # The admin checks names with the same pattern, as `new RegExp(pattern, "u")`.
@@ -194,6 +200,18 @@ async def test_image_sizes_outside_their_ranges_are_422(api: Api) -> None:
         "image_sizes.thumb_side": {"key": "errors.too_small", "params": {"min": 200}},
         "image_sizes.avatar_side": {"key": "errors.too_large", "params": {"max": 1024}},
         "image_sizes.webp_quality": {"key": "errors.too_large", "params": {"max": 95}},
+    }
+
+
+async def test_own_items_outside_their_ranges_are_422(api: Api) -> None:
+    headers = await staff_headers(api)
+
+    response = await patch(api, headers, "own_items", {"max_foods": 1001, "max_exercises": 9})
+
+    assert response.status_code == 422
+    assert response.json()["error"]["fields"] == {
+        "own_items.max_foods": {"key": "errors.too_large", "params": {"max": 1000}},
+        "own_items.max_exercises": {"key": "errors.too_small", "params": {"min": 10}},
     }
 
 

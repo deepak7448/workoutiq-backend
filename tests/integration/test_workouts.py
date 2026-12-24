@@ -525,6 +525,20 @@ async def test_unknown_fields_are_ignored(catalog_api: Api) -> None:
     assert (await put_workout(catalog_api.client, headers, body)).status_code == 201
 
 
+async def test_an_old_build_sending_warmup_counts_the_set_like_any_other(catalog_api: Api) -> None:
+    # Warm-up sets were removed (user, 2026-12-24); a test build from before still sends the flag.
+    headers = await signed_in(catalog_api)
+    body = workout_body()
+    body["exercises"][0]["sets"][0]["warmup"] = True
+
+    response = await put_workout(catalog_api.client, headers, body)
+    history = (await catalog_api.client.get("/api/v1/workouts", headers=headers)).json()["items"]
+
+    assert response.status_code == 201
+    assert "warmup" not in response.json()["exercises"][0]["sets"][0]
+    assert history[0]["set_count"] == sum(done["done"] for x in body["exercises"] for done in x["sets"])
+
+
 # --- status mapping (API.md §4.6) ---
 
 

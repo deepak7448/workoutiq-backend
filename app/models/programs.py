@@ -21,8 +21,10 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.own_refs import own_ref
 from app.db.base import Base, Timestamps, UuidPk, max_length, one_of
 from app.models.catalogue import Exercise, WorkoutCategory
+from app.models.workouts import ONE_EXERCISE, UserExercise, own_exercise_fk
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
@@ -131,13 +133,16 @@ class WorkoutPlanExercise(UuidPk, Timestamps, Base):
         CheckConstraint("rest_s BETWEEN 0 AND 900", name="rest_s_range"),
         max_length("reps", 40),
         max_length("notes", 200),
+        CheckConstraint(ONE_EXERCISE, name="one_exercise"),
     )
 
     routine_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workout_plan_routines.id", ondelete="CASCADE"))
     # RESTRICT: an exercise a program uses can't be deleted (PLAN.md v0.9 "Locked deletes").
-    exercise_id: Mapped[uuid.UUID] = mapped_column(
+    exercise_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("exercises.id", ondelete="RESTRICT"), index=True
     )
+    # Custom routines only: one of the owner's own exercises instead.
+    user_exercise_id: Mapped[uuid.UUID | None] = mapped_column(own_exercise_fk(), index=True)
     position: Mapped[int] = mapped_column(SmallInteger)
     sets: Mapped[int] = mapped_column(SmallInteger)
     # As written in the data, ranges included ("20-45 s").
@@ -146,7 +151,17 @@ class WorkoutPlanExercise(UuidPk, Timestamps, Base):
     notes: Mapped[str | None] = mapped_column(Text)
     target_kg: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
 
-    exercise: Mapped[Exercise] = relationship(lazy="joined")
+    exercise: Mapped[Exercise | None] = relationship(lazy="joined")
+    user_exercise: Mapped[UserExercise | None] = relationship(lazy="joined")
+
+    @property
+    def exercise_ref(self) -> str:
+        """The id the apps use: the catalogue key, or `custom:<uuid>` for an own exercise."""
+        if self.user_exercise is not None:
+            return own_ref(self.user_exercise.client_uuid)
+        if self.exercise is None:
+            raise ValueError("a routine row without an exercise")  # CHECK one_exercise rules it out
+        return self.exercise.key
 
 
 class WorkoutPlanSchedule(Base):

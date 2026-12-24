@@ -159,6 +159,7 @@ exercise_equipment = Table(
 
 # The exercise types that count as strength training: volume, records, recovery and the coach's facts.
 STRENGTH_TYPES = ("compound", "isolation")
+EXERCISE_TYPES = (*STRENGTH_TYPES, "stretching", "cardio")
 
 
 class Exercise(UuidPk, Timestamps, CatalogueKey, SeedPosition, Base):
@@ -174,7 +175,7 @@ class Exercise(UuidPk, Timestamps, CatalogueKey, SeedPosition, Base):
         max_length("recommended_reps", 40),
         max_length("recommended_rest", 40),
         one_of("difficulty", "beginner", "intermediate", "advanced"),
-        one_of("exercise_type", *STRENGTH_TYPES, "stretching", "cardio"),
+        one_of("exercise_type", *EXERCISE_TYPES),
         one_of("equipment_match", "all", "any"),
         one_of("status", "draft", "published"),
         Index("ix_exercises_status_category", "status", "category"),

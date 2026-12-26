@@ -148,6 +148,26 @@ DOCUMENTED_OBJECTS = {
     "OwnExercise": "\nOwnExercise ",
     "OwnFood": "\nOwnFood ",
     "OwnItems": "\nOwnItems ",
+    # Admin list tools (2026-12-25)
+    **{
+        name: f"\n{name} "
+        for name in (
+            "ExercisesSummary",
+            "ProgramsSummary",
+            "FoodsSummary",
+            "UsersSummary",
+            "ReportsSummary",
+            "BulkRequest",
+            "BulkResult",
+            "BulkOutcome",
+            "ImportPreview",
+            "ImportCounts",
+            "ImportRow",
+            "SearchHit",
+            "NotificationsPage",
+            "AdminNotification",
+        )
+    },
 }
 # Request bodies written in API.md as `Name {` blocks, one field per line: name → section.
 DOCUMENTED_REQUESTS = {

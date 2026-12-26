@@ -19,7 +19,7 @@ from arq.connections import ArqRedis
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.clients.storage import Storage
+from app.clients.storage import Storage, error_code
 from app.core.errors import AppError, field_error
 from app.core.messages import ErrorCode, FieldError
 from app.core.pagination import KeysetPage, KeysetParams
@@ -167,7 +167,7 @@ class UploadsService:
             replaced = await keep_image(self.session, self.storage, row, image)
             await repo.delete_upload(self.session, upload_id)
         except Exception as exc:
-            log.warning("upload_not_stored", error_type=type(exc).__name__)
+            log.warning("upload_not_stored", error_type=type(exc).__name__, storage_error=error_code(exc))
             await self.drop_files(upload_id, new_files)
             raise AppError(ErrorCode.UPLOAD_FAILED) from None
         await self.session.commit()
@@ -430,7 +430,7 @@ async def remove_files(storage: Storage, *keys: str) -> None:
     try:
         await storage.delete(*keys)
     except Exception as exc:  # the upload's outcome is already saved
-        log.warning("upload_cleanup_failed", error_type=type(exc).__name__)
+        log.warning("upload_cleanup_failed", error_type=type(exc).__name__, storage_error=error_code(exc))
 
 
 def stored_keys(row: MediaUpload) -> list[str]:

@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select, update
 
-from app.models.auth import AuditLog, Profile, User
+from app.models.auth import AuditLog, Profile
 from app.models.billing import Subscription, SubscriptionProduct
 from app.models.coach import CoachConversation, CoachMessage
 from tests.admin.helpers import app_user, audit_actions, staff
@@ -254,27 +254,7 @@ async def test_resolving_needs_a_note_and_review_assigns_the_caller(api: Api) ->
     assert [row[0] for row in await audit_actions(api)] == ["report.status", "report.note", "report.resolve"]
 
 
-# --- dashboard, audit, lookups, subscriptions ---
-
-
-async def test_dashboard_counts_real_users_and_shows_recent_audit(api: Api) -> None:
-    admin = await staff(api)
-    user_id, _ = await app_user(api)
-    async with api.db() as db:
-        await db.execute(update(User).where(User.id == user_id).values(last_active_at=datetime.now(UTC)))
-        await db.commit()
-    await api.client.patch(f"{USERS}/{user_id}/status", headers=admin, json={"status": "suspended"})
-
-    response = await api.client.get("/api/v1/admin/dashboard", headers=admin)
-
-    data = response.json()
-    assert data["sample"] is False
-    kpis = {kpi["id"]: kpi["value"] for kpi in data["kpis"]}
-    assert kpis == {"users": 1, "active_this_week": 1, "premium": 0, "workouts_this_week": 0}
-    assert [len(series["points"]) for series in data["series"]] == [14, 14]
-    assert data["recent"][0]["action"] == "user.suspend"
-    assert data["recent"][0]["target_name"] is None  # never a person's name
-    assert data["recent"][0]["who_name"] == "Riya"
+# --- audit, lookups, subscriptions (the dashboard: test_dashboard.py) ---
 
 
 async def test_audit_is_newest_first_with_a_total(api: Api) -> None:

@@ -1,18 +1,26 @@
 """The admin's Foods screen (API.md §19 `foods.*`)."""
 
-from fastapi import APIRouter
+from typing import Annotated
 
-from app.api.deps import AdminContentServiceDep, CurrentUser, Page, PathKey, admin_access
-from app.core.pagination import CataloguePage
-from app.schemas.admin_content import FoodInput
+from fastapi import APIRouter, Query
+
+from app.api.deps import AdminContentServiceDep, CurrentUser, PathKey, admin_access
+from app.core.pagination import AdminPage
+from app.schemas.admin_content import FoodInput, FoodList, FoodsSummary
 from app.schemas.catalogue import Food
 
 router = APIRouter(prefix="/api/v1/admin/foods", tags=["admin"])
 
 
 @router.get("", dependencies=admin_access("nutrition", "view"))
-async def list_foods(content: AdminContentServiceDep, page: Page) -> CataloguePage[Food]:
-    return await content.foods(page)
+async def list_foods(content: AdminContentServiceDep, query: Annotated[FoodList, Query()]) -> AdminPage[Food]:
+    """By name unless sorted."""
+    return await content.foods(query)
+
+
+@router.get("/summary", dependencies=admin_access("nutrition", "view"))  # before `/{food_id}`
+async def foods_summary(content: AdminContentServiceDep) -> FoodsSummary:
+    return await content.foods_summary()
 
 
 @router.get("/{food_id}", dependencies=admin_access("nutrition", "view"))

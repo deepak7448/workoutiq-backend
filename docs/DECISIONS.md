@@ -464,6 +464,13 @@ so the server must not refuse free accounts what they can't unlock.
 - Switching on later takes nothing away: routines over the free count and an active premium program stay; only new
   ones are refused. The phone needs its upgrade screen back first.
 
+## D-25. No staff idle sign-out (**decided 2026-12-25**)
+
+User: "remove this" (the "signed out after 30 minutes without activity" message). 2026-12-25 user removed the staff
+idle sign-out; 12 h limit kept. The API no longer ends an admin sign-in that hasn't refreshed for 45 minutes
+(`ADMIN_IDLE_MINUTES` is gone); the 12 h end from login, refresh-token rotation with reuse detection, and the
+password-change liveness check stay.
+
 ---
 
 ## Smaller points (answer any time)

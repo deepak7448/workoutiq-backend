@@ -15,6 +15,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, CITEXT, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -67,6 +68,8 @@ class UserRole(UuidPk, Timestamps, Base):
     granted_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), index=True
     )
+    # When they last opened the admin's notifications: newer ones are unread. NULL = never.
+    notifications_seen_at: Mapped[datetime | None]
 
 
 class AuthIdentity(UuidPk, Timestamps, Base):
@@ -254,6 +257,11 @@ class UserConsent(UuidPk, Timestamps, Base):
     withdrawn_at: Mapped[datetime | None]
 
 
+# The audit entries a user page's Recent activity shows: all but page openings. Plain SQL, used by the partial
+# index and by the query alike: with a bound parameter instead, a generic plan couldn't use the index.
+NOT_A_PAGE_OPENING = "action <> 'user.view'"
+
+
 class AuditLog(UuidPk, Base):
     """Append-only: a trigger refuses UPDATE and DELETE (migration 0001). No FK on the actor, so purging a
     user keeps the history."""
@@ -265,6 +273,15 @@ class AuditLog(UuidPk, Base):
         CheckConstraint("char_length(target_id) <= 120", name="target_id_length"),
         # The admin's Audit list: newest first, keyset on (created_at, id).
         Index("ix_audit_logs_created_at_id", "created_at", "id"),
+        # A user page's Recent activity: one account's newest entries. Page openings (`user.view`) are most
+        # rows and never shown there, so they stay out of the index.
+        Index(
+            "ix_audit_logs_target_type_target_id_created_at",
+            "target_type",
+            "target_id",
+            "created_at",
+            postgresql_where=text(NOT_A_PAGE_OPENING),
+        ),
     )
 
     actor_user_id: Mapped[uuid.UUID | None]

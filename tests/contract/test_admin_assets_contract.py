@@ -37,7 +37,7 @@ SERVICES = BACKEND / "app" / "services"
 # AdminApi method → (its TS answer, the server's status, body fields, answer schema). An image is the body
 # itself (no JSON fields).
 ASSET_METHODS: dict[str, tuple[str, int, set[str], str]] = {
-    "media.list": ("MediaRow[]", 200, set(), "CataloguePage_MediaRow_"),  # the client follows next_cursor
+    "media.list": ("Page<MediaRow>", 200, set(), "AdminPage_MediaRow_"),
     "media.get": ("MediaRow", 200, set(), "MediaRow"),
     "media.upload": ("MediaRow", 200, set(), "MediaRow"),
     "media.remove": ("MediaRow", 200, set(), "MediaRow"),

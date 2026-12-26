@@ -1,17 +1,27 @@
 """The admin's Programs screen (API.md §19 `programs.*`)."""
 
-from fastapi import APIRouter
+from typing import Annotated
 
-from app.api.deps import AdminContentServiceDep, CurrentUser, Page, PathKey, admin_access
-from app.core.pagination import CataloguePage
-from app.schemas.admin_content import AdminProgram, ProgramInput
+from fastapi import APIRouter, Query
+
+from app.api.deps import AdminContentServiceDep, CurrentUser, PathKey, admin_access
+from app.core.pagination import AdminPage
+from app.schemas.admin_content import AdminProgram, ProgramInput, ProgramList, ProgramsSummary
 
 router = APIRouter(prefix="/api/v1/admin/programs", tags=["admin"])
 
 
 @router.get("", dependencies=admin_access("programs", "view"))
-async def list_programs(content: AdminContentServiceDep, page: Page) -> CataloguePage[AdminProgram]:
-    return await content.programs(page)
+async def list_programs(
+    content: AdminContentServiceDep, query: Annotated[ProgramList, Query()]
+) -> AdminPage[AdminProgram]:
+    """By name unless sorted."""
+    return await content.programs(query)
+
+
+@router.get("/summary", dependencies=admin_access("programs", "view"))  # before `/{program_id}`
+async def programs_summary(content: AdminContentServiceDep) -> ProgramsSummary:
+    return await content.programs_summary()
 
 
 @router.get("/{program_id}", dependencies=admin_access("programs", "view"))

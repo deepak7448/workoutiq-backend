@@ -1,7 +1,7 @@
 """Admin catalogue: exercises, mapping, muscles and groups, programs, foods, featured (API.md §19)."""
 
 import asyncio
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -295,10 +295,29 @@ async def test_groups_are_created_renamed_and_only_empty_custom_ones_deleted(edi
 
     assert created.json()["custom"] is True
     assert (created.json()["icon"], created.json()["icon_label"]) == (None, None)
+    assert created.json()["muscles"] == 0
     assert taken.status_code == 422
-    assert renamed.json()["display_name"] == "Grip work"
+    assert (renamed.json()["display_name"], renamed.json()["muscles"]) == ("Grip work", 0)
     assert reason(builtin) == "builtin_group"
     assert deleted.status_code == 204
+
+
+async def test_groups_count_their_muscles(catalog_api: Api) -> None:
+    editor = await staff(catalog_api, "content_editor")
+
+    groups = (await catalog_api.client.get(f"{ADMIN}/muscle-groups", headers=editor)).json()
+    chest = (
+        await catalog_api.client.get(f"{ADMIN}/muscles", headers=editor, params={"group": "chest"})
+    ).json()
+    every = (await catalog_api.client.get(f"{ADMIN}/muscles", headers=editor, params={"limit": 1})).json()
+    renamed = await catalog_api.client.patch(
+        f"{ADMIN}/muscle-groups/chest", headers=editor, json={"name": "Chest"}
+    )
+
+    counts = {group["id"]: group["muscles"] for group in groups}
+    assert counts["chest"] == chest["total"] > 0
+    assert sum(counts.values()) == every["total"]
+    assert renamed.json()["muscles"] == chest["total"]
 
 
 async def test_muscle_edit_and_summary(edited_catalog: Api) -> None:
@@ -326,6 +345,23 @@ async def test_muscle_edit_and_summary(edited_catalog: Api) -> None:
     assert summary["pectoralis_major_sternal"]["exercises"] > 0
 
 
+async def test_a_muscle_says_when_it_was_last_updated(edited_catalog: Api) -> None:
+    api = edited_catalog
+    editor = await staff(api, "content_editor")
+    url = f"{ADMIN}/muscles/pectoralis_minor"
+    before = (await api.client.get(url, headers=editor)).json()
+    keys = ("display_name", "common_name", "group", "location", "primary_function", "secondary_function")
+    body = {k: before[k] or "" for k in keys} | {"related": before["related"]}
+
+    saved = (await api.client.put(url, headers=editor, json=body | {"location": "Under the chest"})).json()
+    listed = (await api.client.get(f"{ADMIN}/muscles", headers=editor, params={"limit": 500})).json()
+    public = (await api.client.get("/api/v1/muscles/pectoralis_minor")).json()
+
+    assert datetime.fromisoformat(saved["updated_at"]) > datetime.fromisoformat(before["updated_at"])
+    assert {m["id"]: m["updated_at"] for m in listed["items"]}["pectoralis_minor"] == saved["updated_at"]
+    assert "updated_at" not in public
+
+
 # --- programs ---
 
 
@@ -336,8 +372,15 @@ async def test_a_program_is_created_with_estimates_and_published(edited_catalog:
     created = await api.client.post(f"{ADMIN}/programs", headers=editor, json=program_body())
     published = await api.client.post(f"{ADMIN}/programs/two_day_starter/publish", headers=editor)
 
+    bench = (await api.client.get(f"{ADMIN}/exercises/flat_bench_press", headers=editor)).json()
     assert created.status_code == 201, created.text
     assert created.json()["routines"][0]["estimated_minutes"] == 10  # 3 x (40 + 90) s → 10 min
+    row = created.json()["routines"][0]["exercises"][0]
+    assert (row["exercise_id"], row["name"], row["status"]) == (
+        "flat_bench_press",
+        bench["name"],
+        "published",
+    )
     assert published.json()["status"] == "published"
     assert (await api.client.get("/api/v1/programs/two_day_starter")).status_code == 200
 
@@ -352,8 +395,18 @@ async def test_a_program_with_a_draft_exercise_cant_be_published(edited_catalog:
     await api.client.post(f"{ADMIN}/programs", headers=editor, json=program_body(routines=[routine]))
 
     response = await api.client.post(f"{ADMIN}/programs/two_day_starter/publish", headers=editor)
+    saved = (await api.client.get(f"{ADMIN}/programs/two_day_starter", headers=editor)).json()
 
     assert reason(response) == "draft_exercise"
+    assert saved["routines"][0]["exercises"][0] == {
+        "exercise_id": "cable_fly_low",
+        "name": "Cable Fly Low",
+        "status": "draft",
+        "sets": 3,
+        "reps": "12",
+        "rest_s": 60,
+        "notes": None,
+    }
 
 
 @pytest.mark.parametrize(
@@ -396,6 +449,29 @@ async def test_a_food_is_created_edited_and_deleted(edited_catalog: Api) -> None
     assert actions == ["food.create", "food.delete"]
 
 
+async def test_a_food_name_is_taken_whatever_its_case_or_spaces(edited_catalog: Api) -> None:
+    api = edited_catalog
+    editor = await staff(api, "content_editor")
+    await api.client.post(f"{ADMIN}/foods", headers=editor, json=food_body())
+
+    again = await api.client.post(
+        f"{ADMIN}/foods", headers=editor, json=food_body(display_name=" sprouts CHAAT ")
+    )
+    renamed = await api.client.put(
+        f"{ADMIN}/foods/paneer", headers=editor, json=food_body(display_name="SPROUTS chaat")
+    )
+    kept = await api.client.put(f"{ADMIN}/foods/sprouts_chaat", headers=editor, json=food_body(kcal=130))
+
+    for response in (again, renamed):
+        assert response.status_code == 422, response.text
+        error = response.json()["error"]
+        assert (error["code"], error["fields"]) == (
+            "validation_failed",
+            {"display_name": {"key": "errors.already_used", "params": {}}},
+        )
+    assert kept.status_code == 200, kept.text
+
+
 async def test_a_featured_food_cant_be_deleted(edited_catalog: Api) -> None:
     api = edited_catalog
     editor = await staff(api, "content_editor")
@@ -429,9 +505,17 @@ async def test_featured_dates_never_overlap_and_undo_restores(edited_catalog: Ap
         f"{ADMIN}/featured/{first['id']}/restore", headers=editor, json=featured_body()
     )
 
+    name = (await api.client.get(f"{ADMIN}/exercises/flat_bench_press", headers=editor)).json()["name"]
     assert reason(overlap) == "overlap"
+    # The clashing entry with its item's name, so the dialog needs no list of every entry.
+    assert overlap.json()["error"]["details"] == {
+        "reason": "overlap",
+        "clash": first["id"],
+        "featured": first | {"item_name": name},
+    }
     assert removed.json() == first
     assert reason(clash) == "undo_clash"
+    assert clash.json()["error"]["details"]["featured"]["id"] == other.json()["id"]
     assert restored.json() == first
 
 

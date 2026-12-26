@@ -5,18 +5,25 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query
 
-from app.api.deps import AdminPeopleServiceDep, CurrentUser, Page, admin_access
-from app.core.pagination import CataloguePage
-from app.schemas.admin import ReportFilters, ReportNote, ReportStatusChange, ReportView
+from app.api.deps import AdminPeopleServiceDep, CurrentUser, admin_access
+from app.core.pagination import AdminPage
+from app.schemas.admin import ReportList, ReportNote, ReportsSummary, ReportStatusChange, ReportView
 
 router = APIRouter(prefix="/api/v1/admin/reports", tags=["admin"])
 
 
 @router.get("", dependencies=admin_access("reports", "view"))
 async def list_reports(
-    people: AdminPeopleServiceDep, filters: Annotated[ReportFilters, Query()], page: Page
-) -> CataloguePage[ReportView]:
-    return await people.reports(filters.status, page)
+    people: AdminPeopleServiceDep, query: Annotated[ReportList, Query()]
+) -> AdminPage[ReportView]:
+    """Newest first unless sorted."""
+    return await people.reports(query)
+
+
+@router.get("/summary", dependencies=admin_access("reports", "view"))  # before `/{report_id}`
+async def reports_summary(people: AdminPeopleServiceDep, caller: CurrentUser) -> ReportsSummary:
+    """Open, not resolved and assigned to the caller, resolved in the last 7 days."""
+    return await people.reports_summary(caller)
 
 
 @router.get("/{report_id}", dependencies=admin_access("reports", "view"))

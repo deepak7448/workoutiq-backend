@@ -6,9 +6,9 @@ import datetime as dt
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field
 
-from app.core.pagination import CataloguePage
+from app.core.pagination import AdminListParams, AdminPage
 from app.core.permissions import Role, StaffRole
 from app.schemas.catalogue import Equipment, SearchText, WorkoutCategory
 from app.schemas.subscriptions import SubscriptionPlan
@@ -16,9 +16,13 @@ from app.schemas.workouts import NO_NUL
 
 UserStatus = Literal["active", "suspended"]
 Plan = Literal["free", "premium"]
+# When someone last used the app: within 7 or 30 days, more than 30 days ago (or never), or never.
+LastActive = Literal["7d", "30d", "over_30d", "never"]
 ReportType = Literal["content_error", "bug", "coach_answer"]
 ReportStatus = Literal["open", "in_review", "resolved"]
 FeaturedSlot = Literal["home_program", "explore_exercise", "nutrition_food"]
+# An admin list's sort direction; the admin sends it with `sort`.
+Order = Literal["asc", "desc"]
 SubscriptionStatus = Literal["active", "in_grace", "on_hold", "cancelled", "expired", "refunded", "revoked"]
 
 
@@ -111,18 +115,37 @@ class AuditRow(BaseModel):
     report: AuditReport | None
 
 
+class AuditList(AdminListParams):
+    sort: Literal["when", "who", "role"] = "when"
+    order: Order = "desc"
+
+
 # --- dashboard ---
 
 
-class Kpi(BaseModel):
-    id: Literal["users", "active_this_week", "premium", "workouts_this_week"]
-    value: int
-    week: bool  # counted over this week
+# The ranges the dashboard offers, in days (a protocol bound with the admin's range picker). A query string is
+# text, and Pydantic matches an int Literal strictly, so it is made a number first.
+DashboardDays = Annotated[Literal[7, 14, 30, 90], BeforeValidator(int)]
+# A user page's training chart: a person's daily counts beyond a month aren't needed (review 2026-12-25).
+ActivityDays = Annotated[Literal[7, 14, 30], BeforeValidator(int)]
 
 
-class Week(BaseModel):
+class DateRange(BaseModel):
+    days: int
     start: dt.date
-    end: dt.date
+    end: dt.date  # today, India time
+
+
+class Kpi(BaseModel):
+    id: Literal["users", "exercises", "programs"]
+    value: int  # live now
+    change_pct: float | None  # growth over the range; null when there were none at its start
+
+
+class Attention(BaseModel):
+    missing_media: int  # live exercises with no media file
+    drafts: int  # draft exercises and programs
+    open_reports: int  # not resolved
 
 
 class SeriesPoint(BaseModel):
@@ -132,14 +155,31 @@ class SeriesPoint(BaseModel):
 
 class Series(BaseModel):
     id: Literal["daily_active_users", "workouts_per_day"]
+    total: int  # over the range: distinct people, or workouts
+    change_pct: float | None  # vs the range before; null when that was 0
     points: list[SeriesPoint]
+
+
+class ContentCounts(BaseModel):
+    exercises: int
+    programs: int
+    muscle_groups: int
+    foods: int
+    media_files: int
+
+
+class SystemStatus(BaseModel):
+    database: Literal["ok"]  # the counts were read; a down database fails the whole request
 
 
 class DashboardData(BaseModel):
     sample: bool  # always false: real counts
+    range: DateRange
     kpis: list[Kpi]
-    week: Week
+    attention: Attention
     series: list[Series]
+    content: ContentCounts
+    system: SystemStatus
     recent: list[AuditRow]
 
 
@@ -160,12 +200,22 @@ class AdminUser(BaseModel):
     workouts_logged: int
 
 
-class UserFilters(BaseModel):
+class UserList(AdminListParams):
     # With an "@": the exact email (case does not matter); else part of the name.
     q: SearchText | None = None
     plan: Plan | None = None
     status: UserStatus | None = None
     role: Role | None = None
+    last_active: LastActive | None = None
+    sort: Literal["name", "email", "plan", "status", "role", "joined", "last_active", "workouts"] = "joined"
+    order: Order = "desc"
+
+
+class UsersSummary(BaseModel):
+    total: int
+    active_7d: int  # used the app within the last 7 days (the list's `last_active=7d`)
+    premium: int
+    suspended: int
 
 
 class StatusChange(BaseModel):
@@ -174,11 +224,41 @@ class StatusChange(BaseModel):
     status: UserStatus
 
 
+class RoleChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    role: Role  # `user` takes the staff role away
+
+
 class UserDelete(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     # The account's email, typed again to confirm.
     typed_email: Annotated[str, Field(max_length=320)]
+
+
+class TrainingTotals(BaseModel):
+    """Counts only: never a workout, exercise, weight or health value (user 2026-12-25)."""
+
+    workouts: int  # in the range
+    plans_followed: int  # catalogue programs with at least one workout logged from them, ever
+    active_days: int  # days in the range with a workout
+    minutes: int  # the range's workout durations as the phone synced them, rounded
+
+
+class UserEvent(BaseModel):
+    # An audit action on the account (`user.suspend`, `user.role`, `password.reset`…) or `sign_in`.
+    action: str
+    when: dt.datetime
+    by: Literal["staff", "self", "system"]
+    who_name: str | None  # the staff member's name; None for anyone else, or staff without a name
+
+
+class UserActivity(BaseModel):
+    range: DateRange
+    totals: TrainingTotals
+    points: list[SeriesPoint]  # workouts per day, every day of the range, oldest first
+    recent: list[UserEvent]  # newest first
 
 
 # --- reports ---
@@ -211,8 +291,17 @@ class ReportView(BaseModel):
     assignee_name: str | None
 
 
-class ReportFilters(BaseModel):
+class ReportList(AdminListParams):
     status: ReportStatus | None = None
+    type: ReportType | None = None
+    sort: Literal["created", "type", "about", "status", "assigned"] = "created"
+    order: Order = "desc"
+
+
+class ReportsSummary(BaseModel):
+    open: int
+    assigned_to_me: int  # open or in review, assigned to the caller
+    resolved_7d: int  # resolved within the last 7 days
 
 
 ReportNoteText = Annotated[str, Field(max_length=1000, pattern=NO_NUL)]
@@ -256,4 +345,45 @@ class SubscriptionsData(CamelModel):
     sample: bool  # always false
     plans: list[SubscriptionPlan]
     premium_programs: list[ProgramRef] = Field(alias="premiumPrograms")
-    subscribers: CataloguePage[Subscriber]  # newest first
+    subscribers: AdminPage[Subscriber]  # newest first unless sorted
+
+
+class SubscriberList(AdminListParams):
+    sort: Literal["user", "product", "store", "started", "renews", "status"] = "started"
+    order: Order = "desc"
+
+
+# --- the top bar: search and notifications ---
+
+SearchType = Literal["user", "exercise", "program", "food", "muscle"]
+# At least 2 characters: one matches nearly everything.
+SearchQuery = Annotated[str, Field(min_length=2, max_length=80, pattern=r"^[^\x00]+$")]
+
+
+class SearchHit(BaseModel):
+    type: SearchType
+    id: str  # a user's uuid, else the catalogue key
+    title: str
+    subtitle: str | None
+
+
+NotificationKind = Literal["report_new", "video_ready", "video_rejected"]
+
+
+class AdminNotification(BaseModel):
+    id: uuid.UUID  # the report's or the upload's
+    kind: NotificationKind
+    at: dt.datetime
+    unread: bool
+    target_id: str  # the report's id, or the exercise's key
+    name: str | None  # the exercise's name (videos); null for reports
+    # The report's type, or why a video was refused (an error code); null for a ready video.
+    detail: str | None
+
+
+class NotificationsPage(AdminPage[AdminNotification]):
+    unread: int  # of every notification, not only this page's
+
+
+class NotificationList(AdminListParams):
+    pass

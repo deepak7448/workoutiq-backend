@@ -16,7 +16,7 @@ from app.clients.storage import Storage
 from app.core.config import Settings
 from app.core.errors import AppError, rate_limited
 from app.core.messages import ErrorCode
-from app.core.pagination import AdminKeysetParams, CatalogueParams
+from app.core.pagination import CatalogueParams
 from app.core.permissions import can
 from app.core.security import same_secret
 from app.schemas.catalogue import KEY_MAX_LENGTH, KEY_PATTERN, REF_PATTERN
@@ -26,9 +26,11 @@ from app.services import rate_limit as limits
 from app.services.account_deletion import AccountDeletionService
 from app.services.activity import ActivityService
 from app.services.admin.content import AdminContentService
+from app.services.admin.exercise_csv import ExerciseCsvService
 from app.services.admin.media import AdminMediaService
 from app.services.admin.overview import AdminOverviewService
 from app.services.admin.people import AdminPeopleService
+from app.services.admin.top_bar import AdminTopBarService
 from app.services.auth import AuthService, Caller
 from app.services.catalogue import CatalogueService
 from app.services.coach.service import CoachService
@@ -223,7 +225,7 @@ def get_admin_people_service(
     db: Db, meta: MetaServiceDep, auth: AuthServiceDep, request: Request
 ) -> AdminPeopleService:
     # app.state.redis is an ArqRedis: the job queue too.
-    return AdminPeopleService(db, meta, auth, request.app.state.redis)
+    return AdminPeopleService(db, meta, auth, request.app.state.redis, request.app.state.rbac)
 
 
 def get_admin_content_service(db: Db) -> AdminContentService:
@@ -231,6 +233,18 @@ def get_admin_content_service(db: Db) -> AdminContentService:
 
 
 AdminContentServiceDep = Annotated[AdminContentService, Depends(get_admin_content_service)]
+
+
+def get_exercise_csv_service(content: AdminContentServiceDep, redis: RedisDep) -> ExerciseCsvService:
+    return ExerciseCsvService(content, redis)
+
+
+def get_admin_top_bar_service(db: Db, request: Request) -> AdminTopBarService:
+    return AdminTopBarService(db, request.app.state.rbac)
+
+
+ExerciseCsvServiceDep = Annotated[ExerciseCsvService, Depends(get_exercise_csv_service)]
+AdminTopBarServiceDep = Annotated[AdminTopBarService, Depends(get_admin_top_bar_service)]
 AdminOverviewServiceDep = Annotated[AdminOverviewService, Depends(get_admin_overview_service)]
 AdminPeopleServiceDep = Annotated[AdminPeopleService, Depends(get_admin_people_service)]
 CatalogueServiceDep = Annotated[CatalogueService, Depends(get_catalogue_service)]
@@ -329,8 +343,6 @@ OptionalUser = Annotated[Caller | None, Depends(optional_user)]
 
 # `?limit=&cursor=` on catalogue lists; the cursor is checked when the params are built.
 Page = Annotated[CatalogueParams, Depends()]
-# `?limit=&cursor=` on the admin's users and audit lists (keyset, with the total).
-AdminPage = Annotated[AdminKeysetParams, Depends()]
 # A catalogue id in the path (`/exercises/{exercise_id}`): the same rule as in the filters.
 PathKey = Annotated[str, Path(max_length=KEY_MAX_LENGTH, pattern=KEY_PATTERN)]
 # The same, or `custom:<uuid>` for one of the person's own (API.md §7a).

@@ -36,13 +36,14 @@ PAIRS = [
     (DATA_TS, "FeaturedItem", "FeaturedEntry"),
     (DATA_TS, "Food", "Food"),
     (DATA_TS, "Portion", "Portion"),
-    (DATA_TS, "Muscle", "Muscle"),
+    (ADMIN_TS, "Muscle", "AdminMuscle"),
     (TYPES_TS, "MuscleSummary", "MuscleSummary"),
     (DATA_TS, "Subscriber", "Subscriber"),
     (TYPES_TS, "SubscriptionsData", "SubscriptionsData"),
     (TYPES_TS, "MediaRow", "MediaRow"),
     (ADMIN_TS, "MediaSlot", "AdminMediaSlot"),
     (ADMIN_TS, "MediaFileVersion", "MediaFileVersion"),
+    (ADMIN_TS, "MediaSummary", "MediaSummary"),
 ]
 # Admin type → (fields the admin drops, fields it adds). The server has no country or demo flag for a
 # person, reports the stores' truth for subscribers (no prices), and has no 3D meshes (DECISIONS D-22: the
@@ -50,6 +51,7 @@ PAIRS = [
 ADMIN_CHANGES = {
     "AdminUser": ({"country", "demo_user"}, set()),
     "MuscleSummary": ({"meshes"}, set()),
+    # The muscle's last change (user decision 2026-12-26), being added on the admin side.
     "Subscriber": (
         {"amount_inr", "example_price", "price_id", "started_on"},
         {"display_name", "product_key", "sandbox", "started_at"},
@@ -70,8 +72,14 @@ def admin_fields(file: Path, name: str) -> set[str]:
             break
         if depth == 1:
             own += char
-    # The bases (Exercise, Program, AuditEntry, Report) are the shared data types.
-    return ts_fields(DATA_TS, found.group(1)) | set(re.findall(r"(\w+)\??:", own))
+    # The bases (Exercise, Program, AuditEntry, Report, Muscle) are the shared data types.
+    return ts_fields(DATA_TS, data_name(source, found.group(1))) | set(re.findall(r"(\w+)\??:", own))
+
+
+def data_name(source: str, base: str) -> str:
+    """A shared data type's own name, when the file imports it under another (`Muscle as MuscleRecord`)."""
+    alias = re.search(rf"(\w+) as {base}\b", source)
+    return alias.group(1) if alias else base
 
 
 @pytest.mark.parametrize(("file", "name", "schema"), PAIRS, ids=[pair[1] for pair in PAIRS])
@@ -132,16 +140,17 @@ def admin_api_methods() -> dict[str, str]:
 
 
 def documented_admin_routes() -> dict[str, tuple[str, str]]:
-    """API.md §19 rows: `users.list` → ("GET", "/api/v1/admin/users"); `media.list` / `get` is two rows."""
+    """API.md §19 rows: `users.list` → ("GET", "/api/v1/admin/users"). A row naming two methods is two rows:
+    `media.list` / `get` has a second path (`/v1/admin/media/{exercise_id}`)."""
     rows = {}
     for line in section(API_MD, "19").splitlines():
         found = re.match(rf"\| `([\w.]+)`(?: / `(\w+)`)? \| ({METHODS}) `(/v1/[^`?\s]+)[^`]*`", line)
         if found:
             first, second, method, path = found.groups()
             rows[first] = (method, "/api" + path)
-            if second:  # `media.list` / `get`: GET `/v1/admin/media`, `/v1/admin/media/{exercise_id}`
-                second_path = re.findall(r"`(/v1/[^`]+)`", line)[1]
-                rows[f"{first.split('.')[0]}.{second}"] = (method, "/api" + second_path)
+            if second:
+                paths = re.findall(r"`(/v1/[^`?]+)[^`]*`", line)
+                rows[f"{first.split('.')[0]}.{second}"] = (method, "/api" + paths[-1])
     return rows
 
 
@@ -176,7 +185,7 @@ def ts_types(file: Path, name: str) -> dict[str, str]:
     source = without_comments(file.read_text())
     found = re.search(rf"(?:interface {name}(?: extends (\w+))?|type {name} =) \{{", source)
     assert found, f"{name} not found in {file.name}"
-    fields = ts_types(DATA_TS, found.group(1)) if found.group(1) else {}
+    fields = ts_types(DATA_TS, data_name(file.read_text(), found.group(1))) if found.group(1) else {}
     part, depth = "", 0
     for char in body_after(source, found.end()) + ";":
         depth += {"{": 1, "}": -1, "<": 1, ">": -1, "(": 1, ")": -1}.get(char, 0)
@@ -223,6 +232,27 @@ def test_growing_lists_read_pages() -> None:
     growing = ("users.list", "audit.list", "reports.list")
 
     assert {name for name in growing if methods[name].endswith("[]>")} == set()
+
+
+def page_methods() -> list[str]:
+    return sorted(name for name, answer in admin_api_methods().items() if answer.startswith("Promise<Page<"))
+
+
+@pytest.mark.parametrize("method_name", page_methods())
+def test_paged_methods_read_the_server_page(openapi: dict[str, Any], method_name: str) -> None:
+    """API.md §19 "Lists": every admin list answers `{items, next_cursor, total}`."""
+    method, path = documented_admin_routes()[method_name]
+    operation = openapi["paths"][path][method.lower()]
+    page_ref = operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"]
+    page = server_schema(openapi, page_ref.rsplit("/", 1)[1])
+
+    assert method == "GET"
+    assert set(page["properties"]) == set(ts_types(TYPES_TS, "Page<T>"))
+
+
+def test_the_admin_never_reads_a_whole_list() -> None:
+    """User 2026-12-25: the admin searches and pages on the server; no method follows every page."""
+    assert [name for name in admin_api_methods() if name.endswith(".all")] == []
 
 
 def test_subscribers_are_a_page() -> None:

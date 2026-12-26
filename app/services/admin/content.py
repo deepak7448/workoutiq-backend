@@ -7,15 +7,16 @@ import itertools
 import math
 import re
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.errors import AppError, field_problem
+from app.core.errors import AppError, error_body, field_problem
 from app.core.messages import ErrorCode, FieldError
-from app.core.pagination import CataloguePage, CatalogueParams
+from app.core.pagination import AdminPage
 from app.models.catalogue import AnatomicalMuscle, Exercise, FeaturedItem, MuscleGroup
 from app.models.nutrition import FoodPortion, NutritionFood
 from app.models.programs import (
@@ -28,7 +29,8 @@ from app.models.programs import (
 from app.repositories import admin_content as repo
 from app.repositories import catalogue
 from app.schemas import admin_content as io
-from app.schemas.catalogue import ExerciseMedia, Food, MediaSlot, Muscle
+from app.schemas.catalogue import ExerciseMedia, Food, MediaSlot
+from app.schemas.errors import ErrorBody
 from app.services import audit
 from app.services.admin.overview import admin_today
 from app.services.admin.people import conflict
@@ -53,6 +55,8 @@ PORTION_GRAMS = (1, 1000)
 # The routine estimate the admin shows (content.ts estMinutes): 40 s a set plus its rest, in 5-minute steps.
 SECONDS_PER_SET = 40
 KEY_MAX = 60
+# Path words next to `/{key}` routes (`GET /v1/admin/exercises/summary`): never given out as a key.
+RESERVED_KEYS = frozenset({"summary"})
 
 Fields = dict[str, dict[str, Any]]
 
@@ -110,11 +114,29 @@ def featured_conflict(entry: io.FeaturedEntry) -> AppError:
 class AdminContentService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+        self.equipment: dict[str, uuid.UUID] | None = None
+
+    async def equipment_ids(self, keys: list[str]) -> dict[str, uuid.UUID]:
+        """The known ones of these equipment keys. Every key is read once per request: an import asks for
+        each of its rows (twice), and the list is short."""
+        if self.equipment is None:
+            self.equipment = await repo.equipment_ids(self.session)
+        return {key: self.equipment[key] for key in keys if key in self.equipment}
 
     async def done(
+        self, caller: Caller, action: str, target_type: str, target_id: str, bump: bool = True, **details: Any
+    ) -> None:
+        """Ends a successful write: its audit row, a new catalogue version (unless the caller bumps it once
+        for many writes), one commit."""
+        await self.record(caller, action, target_type, target_id, **details)
+        if bump:
+            await self.save()
+        else:
+            await self.session.commit()
+
+    async def record(
         self, caller: Caller, action: str, target_type: str, target_id: str, **details: Any
     ) -> None:
-        """Ends a successful write: its audit row, a new catalogue version, one commit."""
         await audit.record(
             self.session,
             actor_user_id=caller.user.id,
@@ -124,13 +146,16 @@ class AdminContentService:
             target_id=target_id,
             details=details,
         )
+
+    async def save(self) -> None:
+        """Commits catalogue changes with a new catalogue version (phones and caches fetch them)."""
         await repo.bump_catalog_version(self.session)
         await self.session.commit()
 
     async def unique_key(self, model: Any, text: str, fallback: str) -> str:
         base = key_from(text, fallback)
         key, n = base, 2
-        while await repo.taken(self.session, model.key, key, None):
+        while key in RESERVED_KEYS or await repo.taken(self.session, model.key, key, None):
             key, n = f"{base}_{n}", n + 1
         return key
 
@@ -139,13 +164,9 @@ class AdminContentService:
 
     # --- exercises ---
 
-    async def exercises(
-        self, filters: io.FilterByStatus, params: CatalogueParams
-    ) -> CataloguePage[io.AdminExercise]:
-        page = await repo.exercises(self.session, filters.status, filters.muscle, params)
-        return CataloguePage(
-            items=[exercise_view(row) for row in page.items], next_cursor=page.next_cursor, total=page.total
-        )
+    async def exercises(self, params: io.ExerciseList) -> AdminPage[io.AdminExercise]:
+        page = await repo.exercises(self.session, params)
+        return page.with_items([exercise_view(row) for row in page.items])
 
     async def exercise(self, key: str) -> io.AdminExercise:
         return exercise_view(await self.find_exercise(key))
@@ -178,6 +199,12 @@ class AdminContentService:
     async def create_exercise(self, caller: Caller, body: io.ExerciseInput) -> io.AdminExercise:
         await repo.lock(self.session, "admin:exercises")
         await self.check_exercise(body, None, full=False)
+        row = await self.new_exercise(caller, body)
+        await self.done(caller, "exercise.create", "exercise", row.key)
+        return await self.exercise(row.key)
+
+    async def new_exercise(self, caller: Caller, body: io.ExerciseInput) -> Exercise:
+        """A checked body saved as a draft (not committed). The caller holds the `admin:exercises` lock."""
         row = Exercise(
             key=await self.unique_key(Exercise, body.slug, "exercise"),
             status="draft",
@@ -185,8 +212,7 @@ class AdminContentService:
         )
         mark_edited(row, caller)
         await self.fill_exercise(row, body)
-        await self.done(caller, "exercise.create", "exercise", row.key)
-        return await self.exercise(row.key)
+        return row
 
     async def update_exercise(self, caller: Caller, key: str, body: io.ExerciseInput) -> io.AdminExercise:
         row = await self.find_exercise(key, lock=True)
@@ -198,7 +224,7 @@ class AdminContentService:
         return await self.exercise(key)
 
     async def fill_exercise(self, row: Exercise, body: io.ExerciseInput) -> None:
-        equipment = await repo.equipment_ids(self.session, body.equipment_ids)
+        equipment = await self.equipment_ids(body.equipment_ids)
         values = body.model_dump(exclude={"equipment_ids", "unlisted_equipment"})
         for name, value in values.items():
             setattr(row, name, value.strip() if isinstance(value, str) else value)
@@ -222,7 +248,7 @@ class AdminContentService:
             fields["slug"] = field_problem(FieldError.ALREADY_USED)
         for name_ in ("category", "difficulty", "exercise_type"):
             required(fields, name_, getattr(body, name_))
-        known = await repo.equipment_ids(self.session, body.equipment_ids)
+        known = await self.equipment_ids(body.equipment_ids)
         if len(known) != len(set(body.equipment_ids)) or len(body.equipment_ids) != len(
             set(body.equipment_ids)
         ):
@@ -232,6 +258,10 @@ class AdminContentService:
         check(fields)
 
     async def publish_exercise(self, caller: Caller, key: str) -> io.AdminExercise:
+        await self.publish(caller, key)
+        return await self.exercise(key)
+
+    async def publish(self, caller: Caller, key: str, bump: bool = True, **details: Any) -> None:
         row = await self.find_exercise(key, lock=True)
         fields: Fields = {}
         check_full_exercise(exercise_input(row), fields)
@@ -240,10 +270,13 @@ class AdminContentService:
             raise conflict("no_primary_muscle")
         row.status = "published"
         mark_edited(row, caller)
-        await self.done(caller, "exercise.publish", "exercise", key)
-        return await self.exercise(key)
+        await self.done(caller, "exercise.publish", "exercise", key, bump, **details)
 
     async def unpublish_exercise(self, caller: Caller, key: str) -> io.AdminExercise:
+        await self.unpublish(caller, key)
+        return await self.exercise(key)
+
+    async def unpublish(self, caller: Caller, key: str, bump: bool = True, **details: Any) -> None:
         row = await self.find_exercise(key, lock=True)
         if featured := await self.featured_use("exercise", key):
             raise featured_conflict(featured_view(featured))
@@ -257,10 +290,9 @@ class AdminContentService:
             raise conflict("published_programs", programs=programs)
         row.status = "draft"
         mark_edited(row, caller)
-        await self.done(caller, "exercise.unpublish", "exercise", key)
-        return await self.exercise(key)
+        await self.done(caller, "exercise.unpublish", "exercise", key, bump, **details)
 
-    async def delete_exercise(self, caller: Caller, key: str) -> None:
+    async def delete_exercise(self, caller: Caller, key: str, bump: bool = True, **details: Any) -> None:
         """Blocked while featured or in any program or person's routine; else archived."""
         row = await self.find_exercise(key, lock=True)
         usage = await self.usage_of(row)
@@ -269,7 +301,32 @@ class AdminContentService:
         if usage.any:
             raise conflict("in_use", usage=usage.model_dump(mode="json"))
         archive(row, caller)
-        await self.done(caller, "exercise.delete", "exercise", key, name=row.name)
+        await self.done(caller, "exercise.delete", "exercise", key, bump, name=row.name, **details)
+
+    async def bulk(self, caller: Caller, body: io.BulkRequest) -> io.BulkResult:
+        """The single action for each id in turn, each its own transaction with its own audit row: a blocked
+        one changes nothing and doesn't stop the others. One new catalogue version at the end, not one per id
+        (each would make phones and caches fetch the catalogue again)."""
+        actions = {"publish": self.publish, "unpublish": self.unpublish, "delete": self.delete_exercise}
+        act = actions[body.action]
+        results = []
+        for key in body.ids:
+            try:
+                await act(caller, key, bump=False, via="bulk")
+            except AppError as error:
+                await self.session.rollback()
+                await self.session.refresh(caller.user)  # a rollback expires it; the next item reads it
+                blocked = ErrorBody.model_validate(error_body(error, request_id=None))
+                results.append(io.BulkOutcome(id=key, result="blocked", error=blocked))
+            else:
+                results.append(io.BulkOutcome(id=key, result="done", error=None))
+        if any(result.result == "done" for result in results):
+            await self.save()
+        return io.BulkResult(results=results)
+
+    async def exercises_summary(self) -> io.ExercisesSummary:
+        total, published, draft, media_pending = await repo.exercises_summary(self.session)
+        return io.ExercisesSummary(total=total, published=published, draft=draft, media_pending=media_pending)
 
     # --- mapping ---
 
@@ -309,16 +366,12 @@ class AdminContentService:
 
     # --- muscles and groups ---
 
-    async def muscles(self, params: CatalogueParams) -> CataloguePage[Muscle]:
+    async def muscles(self, params: io.MuscleList) -> AdminPage[io.AdminMuscle]:
         page = await repo.muscles(self.session, params)
-        return CataloguePage(
-            items=[muscle_body(row) for row in page.items],
-            next_cursor=page.next_cursor,
-            total=page.total,
-        )
+        return page.with_items([admin_muscle(row) for row in page.items])
 
-    async def muscle(self, key: str) -> Muscle:
-        return muscle_body(await self.find_muscle(key))
+    async def muscle(self, key: str) -> io.AdminMuscle:
+        return admin_muscle(await self.find_muscle(key))
 
     async def find_muscle(self, key: str, lock: bool = False) -> AnatomicalMuscle:
         row = await repo.muscle(self.session, key, lock)
@@ -326,7 +379,7 @@ class AdminContentService:
             raise not_found()
         return row
 
-    async def update_muscle(self, caller: Caller, key: str, body: io.MuscleInput) -> Muscle:
+    async def update_muscle(self, caller: Caller, key: str, body: io.MuscleInput) -> io.AdminMuscle:
         """Muscles are never created or deleted here: their ids are shared with the apps' 3D meshes."""
         row = await self.find_muscle(key, lock=True)
         fields: Fields = {}
@@ -355,7 +408,8 @@ class AdminContentService:
         return await self.muscle(key)
 
     async def groups(self) -> list[io.AdminMuscleGroup]:
-        return [group_view(row) for row in await catalogue.muscle_groups(self.session)]
+        counts = await repo.group_muscle_counts(self.session)
+        return [group_view(row, counts.get(row.id, 0)) for row in await catalogue.muscle_groups(self.session)]
 
     async def create_group(self, caller: Caller, body: io.NewGroup) -> io.AdminMuscleGroup:
         await repo.lock(self.session, "admin:muscle_groups")
@@ -371,7 +425,7 @@ class AdminContentService:
         self.session.add(row)
         await self.session.flush()
         await self.done(caller, "muscle_group.create", "muscle_group", row.key)
-        return group_view(row)
+        return group_view(row, 0)
 
     async def rename_group(self, caller: Caller, key: str, body: io.GroupName) -> io.AdminMuscleGroup:
         row = await self.find_group(key, lock=True)
@@ -379,7 +433,8 @@ class AdminContentService:
         row.display_name = await self.group_name(body.name, row.id)
         mark_edited(row, caller)
         await self.done(caller, "muscle_group.edit", "muscle_group", key)
-        return group_view(row)
+        counts = await repo.group_muscle_counts(self.session)
+        return group_view(row, counts.get(row.id, 0))
 
     async def delete_group(self, caller: Caller, key: str) -> None:
         row = await self.find_group(key, lock=True)
@@ -415,11 +470,13 @@ class AdminContentService:
 
     # --- programs ---
 
-    async def programs(self, params: CatalogueParams) -> CataloguePage[io.AdminProgram]:
+    async def programs(self, params: io.ProgramList) -> AdminPage[io.AdminProgram]:
         page = await repo.programs(self.session, params)
-        return CataloguePage(
-            items=[program_view(row) for row in page.items], next_cursor=page.next_cursor, total=page.total
-        )
+        return page.with_items([program_view(row) for row in page.items])
+
+    async def programs_summary(self) -> io.ProgramsSummary:
+        total, published, draft, premium = await repo.programs_summary(self.session)
+        return io.ProgramsSummary(total=total, published=published, draft=draft, premium=premium)
 
     async def program(self, key: str) -> io.AdminProgram:
         return program_view(await self.find_program(key))
@@ -568,11 +625,14 @@ class AdminContentService:
 
     # --- foods ---
 
-    async def foods(self, params: CatalogueParams) -> CataloguePage[Food]:
+    async def foods(self, params: io.FoodList) -> AdminPage[Food]:
         page = await repo.foods(self.session, params)
-        return CataloguePage(
-            items=[food_body(row) for row in page.items], next_cursor=page.next_cursor, total=page.total
-        )
+        return page.with_items([food_body(row) for row in page.items])
+
+    async def foods_summary(self) -> io.FoodsSummary:
+        diets = ("veg", "vegan", "egg", "non_veg")
+        total, *per_diet = await repo.foods_summary(self.session, diets)
+        return io.FoodsSummary(total=total, **dict(zip(diets, per_diet, strict=True)))
 
     async def food(self, key: str) -> Food:
         return food_body(await self.find_food(key))
@@ -681,11 +741,13 @@ class AdminContentService:
 
     # --- featured ---
 
-    async def featured(self, params: CatalogueParams) -> CataloguePage[io.FeaturedEntry]:
+    async def featured(self, params: io.FeaturedList) -> AdminPage[io.FeaturedRow]:
         page = await repo.featured(self.session, params)
-        return CataloguePage(
-            items=[featured_view(row) for row in page.items], next_cursor=page.next_cursor, total=page.total
-        )
+        return page.with_items(await self.featured_rows(page.items))
+
+    async def featured_rows(self, rows: Sequence[FeaturedItem]) -> list[io.FeaturedRow]:
+        names = await repo.featured_names(self.session, {row.id for row in rows})
+        return [io.FeaturedRow(**featured_view(row).model_dump(), item_name=names[row.id]) for row in rows]
 
     async def create_featured(self, caller: Caller, body: io.FeaturedInput) -> io.FeaturedEntry:
         await self.check_featured(body, None, reason="overlap")
@@ -742,8 +804,11 @@ class AdminContentService:
             fields["item_id"] = field_problem(FieldError.FIELD_INVALID)
         check(fields)
         clash = await repo.featured_clash(self.session, body.slot, body.start, body.end, self_id)
-        if clash:
-            raise conflict(reason, clash=str(clash.id))
+        if clash is None:
+            return
+        # The clashing entry with its item's name, so the dialog can say what holds those dates.
+        [row] = await self.featured_rows([clash])
+        raise conflict(reason, clash=str(clash.id), featured=row.model_dump(mode="json"))
 
 
 # --- views and pure checks ---
@@ -815,7 +880,11 @@ def mapping_of(row: Exercise) -> io.Mapping:
     )
 
 
-def group_view(row: MuscleGroup) -> io.AdminMuscleGroup:
+def admin_muscle(row: AnatomicalMuscle) -> io.AdminMuscle:
+    return io.AdminMuscle(**muscle_body(row).model_dump(), updated_at=row.updated_at)
+
+
+def group_view(row: MuscleGroup, muscles: int) -> io.AdminMuscleGroup:
     return io.AdminMuscleGroup(
         id=row.key,
         display_name=row.display_name,
@@ -824,6 +893,7 @@ def group_view(row: MuscleGroup) -> io.AdminMuscleGroup:
         icon_label=row.icon_label,
         order=row.sort_order,
         custom=row.custom,
+        muscles=muscles,
     )
 
 
@@ -885,6 +955,24 @@ def day_routine(
     return row_ids[position]
 
 
+def routine_item_view(item: WorkoutPlanExercise) -> dict[str, Any]:
+    """A program's exercise row with the exercise's name and status (joined-loaded with the row)."""
+    exercise = item.exercise
+    if exercise is None:
+        raise ValueError(
+            "a catalogue program row without a catalogue exercise"
+        )  # the admin's rules rule it out
+    return {
+        "exercise_id": exercise.key,
+        "name": exercise.name,
+        "status": exercise.status,
+        "sets": item.sets,
+        "reps": item.reps,
+        "rest_s": item.rest_s,
+        "notes": item.notes,
+    }
+
+
 def program_view(row: WorkoutPlan) -> io.AdminProgram:
     days = sorted(row.schedule, key=lambda day: WEEKDAYS.index(day.weekday))
     return io.AdminProgram.model_validate(
@@ -907,16 +995,7 @@ def program_view(row: WorkoutPlan) -> io.AdminProgram:
                     "name": routine.name,
                     "focus": routine.focus,
                     "estimated_minutes": routine.estimated_minutes,
-                    "exercises": [
-                        {
-                            "exercise_id": item.exercise_ref,
-                            "sets": item.sets,
-                            "reps": item.reps,
-                            "rest_s": item.rest_s,
-                            "notes": item.notes,
-                        }
-                        for item in routine.exercises
-                    ],
+                    "exercises": [routine_item_view(item) for item in routine.exercises],
                 }
                 for routine in row.routines
             ],

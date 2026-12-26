@@ -1,11 +1,13 @@
 """The admin's shared lookups, Dashboard and Audit screens (API.md §19)."""
 
-from fastapi import APIRouter, Request
+from typing import Annotated
 
-from app.api.deps import AdminOverviewServiceDep, AdminPage, CurrentUser, admin_access
-from app.core.pagination import AdminKeysetPage
+from fastapi import APIRouter, Query, Request
+
+from app.api.deps import AdminOverviewServiceDep, CurrentUser, admin_access
+from app.core.pagination import AdminPage
 from app.core.permissions import can
-from app.schemas.admin import AuditRow, DashboardData, Lookups
+from app.schemas.admin import AuditList, AuditRow, DashboardData, DashboardDays, Lookups
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
@@ -18,14 +20,18 @@ async def lookups(overview: AdminOverviewServiceDep) -> Lookups:
 
 @router.get("/dashboard", dependencies=admin_access("dashboard", "view"))
 async def dashboard(
-    overview: AdminOverviewServiceDep, caller: CurrentUser, request: Request
+    overview: AdminOverviewServiceDep, caller: CurrentUser, request: Request, days: DashboardDays = 14
 ) -> DashboardData:
-    """Real counts (India time): users, active this week, Premium, workouts; 14 days of workouts and of the
-    people who saved one; the last 6 audit entries for a caller with `audit.view` (else none)."""
-    return await overview.dashboard(show_recent=can(request.app.state.rbac, caller.role, "audit", "view"))
+    """Real counts over the last `days` India days: users, exercises and programs with their growth, what
+    needs attention, workouts and the people who saved one per day, content totals, and the last 6 audit
+    entries for a caller with `audit.view` (else none)."""
+    show_recent = can(request.app.state.rbac, caller.role, "audit", "view")
+    return await overview.dashboard(days, show_recent)
 
 
 @router.get("/audit", dependencies=admin_access("audit", "view"))
-async def audit_log(overview: AdminOverviewServiceDep, page: AdminPage) -> AdminKeysetPage[AuditRow]:
-    """Newest first. Entries are never changed or deleted."""
-    return await overview.audit(page)
+async def audit_log(
+    overview: AdminOverviewServiceDep, query: Annotated[AuditList, Query()]
+) -> AdminPage[AuditRow]:
+    """Newest first unless sorted. Entries are never changed or deleted."""
+    return await overview.audit(query)

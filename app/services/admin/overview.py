@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.pagination import AdminKeysetPage, AdminKeysetParams, CataloguePage, CatalogueParams
+from app.core.pagination import AdminPage
 from app.models.auth import AuditLog
 from app.repositories import admin as repo
 from app.repositories import admin_content as content
@@ -20,9 +20,10 @@ from app.services.meta import MetaService
 from app.services.subscriptions import store_plans
 
 ADMIN_ZONE = ZoneInfo(repo.ADMIN_TZ)
-# The dashboard's charts: the last two weeks, day by day (admin_demo.json analytics).
-SERIES_DAYS = 14
 RECENT_AUDIT_ROWS = 6
+# Opening a user's page is logged, but it isn't a change: the dashboard's Recent changes leaves it out (user
+# 2026-12-24); All changes still lists it.
+RECENT_HIDDEN_ACTIONS = ("user.view",)
 DIET_TAGS = ["veg", "vegan", "egg", "non_veg"]
 FEATURED_SLOTS = [
     out.FeaturedSlotRef(id="home_program", source="programs"),
@@ -40,6 +41,30 @@ def admin_today() -> date:
 def start_of(day: date) -> datetime:
     """Midnight India time, as an instant."""
     return datetime.combine(day, time(), ADMIN_ZONE).astimezone(UTC)
+
+
+def last_days(days: int) -> out.DateRange:
+    """The last `days` India days, today included: the dashboard's and a user page's charts."""
+    end = admin_today()
+    return out.DateRange(days=days, start=end - timedelta(days=days - 1), end=end)
+
+
+def instants(days: out.DateRange) -> tuple[datetime, datetime]:
+    """[since, until) of those days, as instants."""
+    return start_of(days.start), start_of(days.end + timedelta(days=1))
+
+
+def daily_points(days: out.DateRange, per_day: dict[date, int]) -> list[out.SeriesPoint]:
+    """One point per day of the range, oldest first, 0 for a day with nothing."""
+    every_day = (days.start + timedelta(days=n) for n in range(days.days))
+    return [out.SeriesPoint(date=day, value=per_day.get(day, 0)) for day in every_day]
+
+
+def change_pct(now: int, before: int) -> float | None:
+    """Growth from `before` to `now` in percent, to 1 decimal; None when there was nothing before."""
+    if before == 0:
+        return None
+    return round((now - before) / before * 100, 1)
 
 
 async def audit_rows(session: AsyncSession, entries: Sequence[AuditLog]) -> list[out.AuditRow]:
@@ -141,55 +166,75 @@ class AdminOverviewService:
             today=admin_today(),
         )
 
-    async def dashboard(self, show_recent: bool) -> out.DashboardData:
-        """Real counts; one query each. "Daily active users" counts the people who saved a workout that day
-        (the server keeps no other per-day activity); `active_this_week` counts the people who used the app
-        this week. The recent audit entries only for a caller who may read the audit log."""
-        today = admin_today()
-        week_start = today - timedelta(days=today.weekday())
-        first_day = today - timedelta(days=SERIES_DAYS - 1)
-        sandbox = await self.meta.sandbox_accounts()
-        users, active = await repo.user_counts(self.session, start_of(week_start))
-        per_day = {
-            day: (count, people)
-            for day, count, people in await repo.workouts_per_day(self.session, start_of(first_day))
-        }
-        days = [first_day + timedelta(days=n) for n in range(SERIES_DAYS)]
+    async def dashboard(self, days: out.DashboardDays, show_recent: bool) -> out.DashboardData:
+        """Real counts over the last `days` India days (today included); one query per group of numbers.
+        "Daily active users" are the people who saved a workout that day (the server keeps no other per-day
+        activity). The recent audit entries only for a caller who may read the audit log."""
+        shown = last_days(days)
+        since, until = instants(shown)
+        previous = start_of(shown.start - timedelta(days=days))
+
+        users, users_before = await repo.user_totals(self.session, since)
+        exercises, exercises_before, missing_media, draft_exercises, media_files = await repo.exercise_totals(
+            self.session, since
+        )
+        programs, programs_before, draft_programs = await repo.program_totals(self.session, since)
+        groups, foods, open_reports = await repo.other_totals(self.session)
+        workouts, workouts_before, people, people_before = await repo.workout_totals(
+            self.session, previous, since, until
+        )
+        workouts_on: dict[date, int] = {}
+        active_on: dict[date, int] = {}
+        for day, count, active in await repo.workouts_per_day(self.session, since, until):
+            workouts_on[day], active_on[day] = count, active
+
         return out.DashboardData(
             sample=False,
+            range=shown,
             kpis=[
-                out.Kpi(id="users", value=users, week=False),
-                out.Kpi(id="active_this_week", value=active, week=True),
-                out.Kpi(id="premium", value=await repo.premium_count(self.session, sandbox), week=False),
-                out.Kpi(
-                    id="workouts_this_week",
-                    value=sum(count for day, (count, _) in per_day.items() if day >= week_start),
-                    week=True,
-                ),
+                out.Kpi(id="users", value=users, change_pct=change_pct(users, users_before)),
+                out.Kpi(id="exercises", value=exercises, change_pct=change_pct(exercises, exercises_before)),
+                out.Kpi(id="programs", value=programs, change_pct=change_pct(programs, programs_before)),
             ],
-            week=out.Week(start=week_start, end=week_start + timedelta(days=6)),
+            attention=out.Attention(
+                missing_media=missing_media,
+                drafts=draft_exercises + draft_programs,
+                open_reports=open_reports,
+            ),
             series=[
                 out.Series(
                     id="daily_active_users",
-                    points=[out.SeriesPoint(date=day, value=per_day.get(day, (0, 0))[1]) for day in days],
+                    total=people,
+                    change_pct=change_pct(people, people_before),
+                    points=daily_points(shown, active_on),
                 ),
                 out.Series(
                     id="workouts_per_day",
-                    points=[out.SeriesPoint(date=day, value=per_day.get(day, (0, 0))[0]) for day in days],
+                    total=workouts,
+                    change_pct=change_pct(workouts, workouts_before),
+                    points=daily_points(shown, workouts_on),
                 ),
             ],
-            recent=await audit_rows(self.session, await repo.recent_audit(self.session, RECENT_AUDIT_ROWS))
-            if show_recent
-            else [],
+            content=out.ContentCounts(
+                exercises=exercises,
+                programs=programs,
+                muscle_groups=groups,
+                foods=foods,
+                media_files=media_files,
+            ),
+            system=out.SystemStatus(database="ok"),
+            recent=await self.recent_changes() if show_recent else [],
         )
 
-    async def audit(self, params: AdminKeysetParams) -> AdminKeysetPage[out.AuditRow]:
+    async def recent_changes(self) -> list[out.AuditRow]:
+        entries = await repo.recent_audit(self.session, RECENT_AUDIT_ROWS, RECENT_HIDDEN_ACTIONS)
+        return await audit_rows(self.session, entries)
+
+    async def audit(self, params: out.AuditList) -> AdminPage[out.AuditRow]:
         page = await repo.audit_page(self.session, params)
-        return AdminKeysetPage(
-            items=await audit_rows(self.session, page.items), next_cursor=page.next_cursor, total=page.total
-        )
+        return page.with_items(await audit_rows(self.session, [row.AuditLog for row in page.items]))
 
-    async def subscriptions(self, params: CatalogueParams) -> out.SubscriptionsData:
+    async def subscriptions(self, params: out.SubscriberList) -> out.SubscriptionsData:
         sandbox = await self.meta.sandbox_accounts()
         page = await repo.subscribers(self.session, params, sandbox)
         programs = await content.premium_programs(self.session)
@@ -197,8 +242,8 @@ class AdminOverviewService:
             sample=False,
             plans=await store_plans(self.session),
             premium_programs=[out.ProgramRef(id=key, name=name) for key, name in programs],
-            subscribers=CataloguePage(
-                items=[
+            subscribers=page.with_items(
+                [
                     out.Subscriber(
                         user_id=row.Subscription.user_id,
                         display_name=row.display_name,
@@ -213,8 +258,6 @@ class AdminOverviewService:
                         access_until=row.Subscription.current_period_end if row.access else None,
                     )
                     for row in page.items
-                ],
-                next_cursor=page.next_cursor,
-                total=page.total,
+                ]
             ),
         )

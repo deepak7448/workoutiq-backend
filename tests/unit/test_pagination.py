@@ -1,3 +1,4 @@
+import json
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
 
@@ -5,6 +6,7 @@ import pytest
 
 from app.core.errors import AppError
 from app.core.pagination import CataloguePage, CatalogueParams, KeysetParams, decode_offset, encode_offset
+from app.schemas.admin import UserList
 from tests.helpers import bookmark, raw_cursor
 
 pytestmark = pytest.mark.unit
@@ -74,5 +76,90 @@ def test_a_keyset_cursor_of_time_and_id_passes() -> None:
 def test_a_bad_keyset_cursor_is_a_field_error(cursor: str) -> None:
     with pytest.raises(AppError) as error:
         KeysetParams(limit=10, cursor=cursor).to_raw_params()
+
+    assert list(error.value.fields) == ["cursor"]
+
+
+# --- admin lists (API.md §19 "Lists") ---
+
+
+def admin_cursor(params: UserList, *place: object) -> str:
+    """A cursor that names `params`' list, holding any place (what a crafted one could send)."""
+    return raw_cursor(json.dumps([params.list_key(), *place]))
+
+
+def test_an_admin_cursor_round_trip() -> None:
+    first = UserList(sort="joined", order="desc")
+    at, row_id = datetime(2026, 12, 1, tzinfo=UTC), uuid.uuid4()
+
+    page_two = UserList(sort="joined", order="desc", cursor=first.cursor_for(at.isoformat(), str(row_id)))
+
+    assert page_two.after(datetime) == (at, row_id)
+
+
+def test_an_admin_cursor_ignores_the_page_size() -> None:
+    cursor = UserList(limit=25).cursor_for(3)
+
+    assert UserList(limit=100, cursor=cursor).offset == 3
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"sort": "name"},
+        {"order": "asc"},
+        {"q": "asha"},
+        {"plan": "free"},
+    ],
+)
+def test_an_admin_cursor_is_only_good_for_its_own_list(other: dict[str, str]) -> None:
+    cursor = UserList().cursor_for(3)
+
+    with pytest.raises(AppError) as error:
+        UserList(cursor=cursor, **other)
+
+    assert list(error.value.fields) == ["cursor"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "place"),
+    [
+        (datetime, [1, str(uuid.uuid4())]),
+        (datetime, ["2026-12-01T00:00:00", str(uuid.uuid4())]),  # no offset
+        (datetime, ["9999-12-31T00:00:00+00:00", str(uuid.uuid4())]),  # would overflow in the driver
+        (datetime, ["2026-12-01T00:00:00+00:00", "not-a-uuid"]),
+        (datetime, ["2026-12-01T00:00:00+00:00", 5]),
+        (datetime, ["2026-12-01T00:00:00+00:00"]),
+        (str, [None, str(uuid.uuid4())]),
+        (str, [["a"], str(uuid.uuid4())]),
+        (int, [True, str(uuid.uuid4())]),  # bool is an int to Python, not to the query
+        (int, ["1", str(uuid.uuid4())]),
+        (bool, [1, str(uuid.uuid4())]),
+    ],
+)
+def test_a_crafted_keyset_place_is_a_cursor_error(kind: type, place: list[object]) -> None:
+    params = UserList()
+    crafted = UserList(cursor=admin_cursor(params, *place))
+
+    with pytest.raises(AppError) as error:
+        crafted.after(kind)
+
+    assert list(error.value.fields) == ["cursor"]
+
+
+@pytest.mark.parametrize("place", [[-1], [True], [10_000_000], ["5"], [1, 2], [1.5]])
+def test_a_crafted_offset_is_a_cursor_error(place: list[object]) -> None:
+    crafted = UserList(cursor=admin_cursor(UserList(), *place))
+
+    with pytest.raises(AppError) as error:
+        _ = crafted.offset
+
+    assert list(error.value.fields) == ["cursor"]
+
+
+@pytest.mark.parametrize("cursor", ["nope!", raw_cursor("[]"), raw_cursor("{}"), raw_cursor("7"), "\u0080"])
+def test_a_junk_admin_cursor_is_a_cursor_error(cursor: str) -> None:
+    with pytest.raises(AppError) as error:
+        UserList(cursor=cursor)
 
     assert list(error.value.fields) == ["cursor"]

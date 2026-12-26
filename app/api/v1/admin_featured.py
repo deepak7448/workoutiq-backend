@@ -1,26 +1,31 @@
 """The admin's Featured screen (API.md §19 `featured.*`)."""
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
-from app.api.deps import AdminContentServiceDep, CurrentUser, Page, admin_access
-from app.core.pagination import CataloguePage
-from app.schemas.admin_content import FeaturedEntry, FeaturedInput, FeaturedRestore
+from app.api.deps import AdminContentServiceDep, CurrentUser, admin_access
+from app.core.pagination import AdminPage
+from app.schemas.admin_content import FeaturedEntry, FeaturedInput, FeaturedList, FeaturedRestore, FeaturedRow
 
 router = APIRouter(prefix="/api/v1/admin/featured", tags=["admin"])
 
 
 @router.get("", dependencies=admin_access("featured", "view"))
-async def list_featured(content: AdminContentServiceDep, page: Page) -> CataloguePage[FeaturedEntry]:
-    return await content.featured(page)
+async def list_featured(
+    content: AdminContentServiceDep, query: Annotated[FeaturedList, Query()]
+) -> AdminPage[FeaturedRow]:
+    """By slot, newest start first; `slot` and `item_id` narrow it (is this item featured?)."""
+    return await content.featured(query)
 
 
 @router.post("", status_code=201, dependencies=admin_access("featured", "create"))
 async def create_featured(
     body: FeaturedInput, content: AdminContentServiceDep, caller: CurrentUser
 ) -> FeaturedEntry:
-    """A published item (422 `item_id`); dates inclusive and free in the slot (409 `overlap`)."""
+    """A published item (422 `item_id`); dates inclusive and free in the slot (409 `overlap`, with the
+    clashing entry and its item's name in `details.featured`)."""
     return await content.create_featured(caller, body)
 
 

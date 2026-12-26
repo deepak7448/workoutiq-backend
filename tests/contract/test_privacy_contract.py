@@ -197,8 +197,8 @@ DOCUMENTED_SHAPES = {
     path: {name.strip() for name in names.split(",")}
     for path, names in SHAPE_LINE.findall(section(API_MD, "16").split("```")[1])
 }
-# Groups the test person has nothing in (no store purchase, no activity goal).
-EMPTY_HERE = {"subscription.subscriptions[]", "subscription.events[]", "activity.goals[]"}
+# Groups the test person has nothing in (no store purchase, no activity goal, not staff).
+EMPTY_HERE = {"subscription.subscriptions[]", "subscription.events[]", "activity.goals[]", "staff_roles[]"}
 
 
 def records_at(node: Any, path: str) -> list[dict[str, Any]]:

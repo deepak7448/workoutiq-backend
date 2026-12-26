@@ -391,6 +391,14 @@ async def reports(session: AsyncSession, user_id: uuid.UUID) -> Rows:
     return await as_dicts(session, query)
 
 
+async def staff_roles(session: AsyncSession, user_id: uuid.UUID) -> Rows:
+    """A staff member's role (none for anyone else). Not who granted it: that is another person."""
+    query = select(
+        UserRole.role, UserRole.created_at.label("granted_at"), UserRole.notifications_seen_at
+    ).where(UserRole.user_id == user_id)
+    return await as_dicts(session, query)
+
+
 # --- account deletion ---
 
 

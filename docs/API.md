@@ -42,7 +42,8 @@ after log-in (`include=sets`, the whole food and water logs, C10, C11, `updated_
 **Pagination** (marked **Pg**, built with fastapi-pagination): `?limit=` (default 50; max 200 on personal lists,
 500 on catalogue and admin lists) and `?cursor=` (opaque, ≤200 characters; a cursor the server didn't issue → 422
 `field_invalid` on `cursor`). Response: `{ "items": [...], "next_cursor": "..." | null }`; admin and catalogue lists
-also return `"total"`. Personal lists (workout history) page by keyset on their sort columns, so a row added while
+also return `"total"`. Admin lists differ (§19 "Lists"): `limit` default 25, server-side filters and `sort`/`order`,
+cursors up to 1,000 characters and tied to their list. Personal lists (workout history) page by keyset on their sort columns, so a row added while
 paging never shifts a page; they have no `total`.
 
 **Shorthand in the tables.** `Workout`, `Exercise`, … are the response objects in §20. `→ 200 X` means the response
@@ -152,18 +153,18 @@ Field paths use the admin's form: `exercises[0].sets[2].reps`; an error about th
 | POST | `/v1/auth/verify-email` | P | `{email, code, password, full_name?, date_of_birth?, adult_confirmed: true, accepted: {terms, privacy_notice}}` → 200 `{user: Me, tokens: Tokens}` | the first sign-in after register: the register body plus `code`, same rules and field keys. **Stores the sign-up**: profile, consents (timestamped now), password, verified (ARCHITECTURE §6.1, D-21). Register only checks the body; the app sends what the register screen collected, or asks again if the code is opened later. A finished sign-up → 422 `code_invalid`. Any failure → 422 `code_invalid` (§2). 20/h per IP, 10/h + 30/day per email |
 | POST | `/v1/auth/verify-email/resend` | P | `{email}` → 202 `{verification: "sent"}` | always 202; a fresh code only for an unverified account. 60 s cool-down (was 30 s; demo.json `resend_cooldown_s` should follow), 5 / hour per email |
 | POST | `/v1/auth/login` | P | `{email, password}` → 200 `{user: Me, tokens: Tokens}` | spec §23 example. Signs out the account's other device (one device at a time, any client); when that sign-in was live, the owner gets a "new sign-in" email (client and time, no IP; "Not you? Reset your password"). 401 `invalid_credentials` (same for an unknown email and for an unfinished sign-up, which has no password yet; nothing is sent — the app can offer "finish sign-up", which registers again or resends the code), 403 `account_suspended` |
-| POST | `/v1/auth/refresh` | P (refresh token) | `{refresh_token}` → 200 `Tokens`. Admin: no body, `wiq_rt` cookie + `X-CSRF-Token` → **204** with new cookies | spec §23 example. Rotation. Two refreshes sent at once with the same token both get 200 (15 s grace after the rotation; both get the same next refresh token), so the phone needn't serialise refreshes. A replaced token after the 15 s → 401 `token_reused` and the sign-in ends. Signed in on another device since → 401 `session_replaced` (not theft). Signed out (even within 15 s) → 401 `unauthenticated`; expired JWT → 401 `token_expired`. The sign-in lasts 30 days from a phone login and 12 hours from an admin login (admin security review S1, user 2026-12-23); refreshing doesn't extend it. An admin sign-in not refreshed for more than 45 min → 401 `token_expired` and the sign-in ends (sign-in review R1). An access token never outlives its sign-in: the last one before the end gets a shorter `access_expires_in` (staff session review S3); cookies last as long as the sign-in |
+| POST | `/v1/auth/refresh` | P (refresh token) | `{refresh_token}` → 200 `Tokens`. Admin: no body, `wiq_rt` cookie + `X-CSRF-Token` → **204** with new cookies | spec §23 example. Rotation. Two refreshes sent at once with the same token both get 200 (15 s grace after the rotation; both get the same next refresh token), so the phone needn't serialise refreshes. A replaced token after the 15 s → 401 `token_reused` and the sign-in ends. Signed in on another device since → 401 `session_replaced` (not theft). Signed out (even within 15 s) → 401 `unauthenticated`; expired JWT → 401 `token_expired`. The sign-in lasts 30 days from a phone login and 12 hours from an admin login (admin security review S1, user 2026-12-23); refreshing doesn't extend it. There is no idle limit: an unused admin sign-in still refreshes until its 12 h end (user 2026-12-25). An access token never outlives its sign-in: the last one before the end gets a shorter `access_expires_in` (staff session review S3); cookies last as long as the sign-in |
 | POST | `/v1/auth/logout` | U | → 204 | ends the sign-in of the access token (`fam` claim; a device that was already replaced leaves the new one alone) and blocks its access tokens at once; an expired access token is accepted here. A `refresh_token` in the body is ignored. Admin: clears cookies |
 | POST | `/v1/auth/password/forgot` | P | `{email}` → 202 | always 202 (no account-exists hint); a code is sent only to a verified account (an unfinished sign-up has no password) |
 | POST | `/v1/auth/password/reset` | P | `{email, code, new_password}` → 204 | ends the session at once. Code (D-6 default, phase 1); same 422 `code_invalid` and limits as verify-email |
-| POST | `/v1/auth/password/change` | U | `{current_password, new_password}` → 200 `Tokens`. Cookies + `X-CSRF-Token`: → **204** with new cookies | this device stays signed in with a **new pair** (store it) of the same client: an admin sign-in stays admin and keeps its 12 h end, a phone one stays phone (sign-in review R2); the old pair stops at once, so a stolen copy of it is useless. Wrong current password → 422, field `current_password` key `errors.password_wrong` (counts toward the sign-in pause). The caller's sign-in has ended (signed out, replaced, past its end, or a staff sign-in idle for more than 45 min), also when that happens while the change runs → 401 `unauthenticated` and the password is not changed (staff session review S1, 2026-12-23). While sign-in is paused for the email → 429 `rate_limited` with `Retry-After` and `params.retry_after_s` (the pause's time left; the password isn't checked, so the right one doesn't extend the pause; user decision 2026-12-12). 5 / min per user |
+| POST | `/v1/auth/password/change` | U | `{current_password, new_password}` → 200 `Tokens`. Cookies + `X-CSRF-Token`: → **204** with new cookies | this device stays signed in with a **new pair** (store it) of the same client: an admin sign-in stays admin and keeps its 12 h end, a phone one stays phone (sign-in review R2); the old pair stops at once, so a stolen copy of it is useless. Wrong current password → 422, field `current_password` key `errors.password_wrong` (counts toward the sign-in pause). The caller's sign-in has ended (signed out, replaced, or past its end), also when that happens while the change runs → 401 `unauthenticated` and the password is not changed (staff session review S1, 2026-12-23). While sign-in is paused for the email → 429 `rate_limited` with `Retry-After` and `params.retry_after_s` (the pause's time left; the password isn't checked, so the right one doesn't extend the pause; user decision 2026-12-12). 5 / min per user |
 | POST | `/v1/auth/email/change` | U | `{new_email, password}` → 202 `{verification: "sent"}` | emails a code to the new address (template `change_email`); nothing changes yet. Wrong password → 422, field `password` key `errors.password_wrong` (counts toward the sign-in pause, as for password change). The address the account has now → 422, field `new_email` key `errors.already_used`. An address another account has → the same 202, and its owner gets `account_exists` (no hint). 5 / min per user, plus the code send limits |
 | POST | `/v1/auth/email/change/confirm` | U | `{new_email, code}` → 204 | the account signs in with the new email from now on; this device stays signed in. The code works only for the address it was sent to; same 422 `code_invalid` as verify-email. The old address is told (`email_changed`), and a reset code sent to it and its linked Google account stop working. An unfinished sign-up with the new address is removed |
 | GET | `/v1/auth/google/start?challenge=` | P | 302 | opened in the phone's browser; `challenge` = PKCE S256 of a secret the app made. To Google's account page, or back to the app with `error` (`unavailable`: not set up; `rate_limited`: 20 / hour per IP) |
 | GET | `/v1/auth/google/callback?state=&code=` | P | 302 | Google sends the browser here (`GOOGLE_REDIRECT_URL`). Always on to `com.workoutiq.app://google` with `code` (one use, 10 minutes) or `error`: `cancelled`, `google_sign_in_failed`, `unavailable` |
 | POST | `/v1/auth/google` | P | `{code, verifier, sign_up?: {adult_confirmed, accepted, full_name?, date_of_birth?}}` → 200 `{user: Me, tokens: Tokens}` | D-7. `code` from the app link, `verifier` the secret behind `challenge`. A known Google account, or one whose email has an account (it is linked), signs in like login. Someone new → 422 `sign_up_needed` and nothing is stored; the same call with `sign_up` makes the account, without a password (`Me.has_password` false; password reset sets one). Used, expired or wrong code or verifier → 422 `google_sign_in_failed`. An address Google doesn't run (not Gmail or Workspace) → 422 `google_email_unsupported`, the same with and without an account. 20 / hour per IP |
 | POST | `/v1/auth/apple` | P | `{id_token, nonce, full_name?}` → 200 `{user, tokens, created}` | D-7 |
-| POST | `/v1/auth/admin/login` | P | `{email, password}` → 200 `Session` `{user_id, email, name, role}` + cookies `__Host-wiq_at`, `wiq_rt`, `__Host-wiq_csrf` | staff only; non-staff → 422 `not_staff` (admin `sign_in` copy). Wrong password → 401 `invalid_credentials` |
+| POST | `/v1/auth/admin/login` | P | `{email, password}` → 200 `Session` `{user_id, email, name, role, expires_at}` + cookies `__Host-wiq_at`, `wiq_rt`, `__Host-wiq_csrf` | staff only; non-staff → 422 `not_staff` (admin `sign_in` copy). Wrong password → 401 `invalid_credentials`. The sign-in lasts 12 h ("Remember me" was removed by the user 2026-12-26). `expires_at` (ISO 8601 UTC) is the sign-in's end; refreshes and password changes keep it, and the `wiq_rt` cookie's `Max-Age` counts down to it |
 
 `Tokens` = `{access_token, access_expires_in: 900, refresh_token, token_type: "Bearer"}` (`access_expires_in` is less in the sign-in's last 15 minutes).
 Note on existing emails: register answers 202 for an email that already has an account too, and emails the owner
@@ -842,7 +843,7 @@ against a real export, `tests/contract/test_privacy_contract.py`, and another ev
 `tests/integration/test_export.py`):
 
 ```
-(top-level)                    {format, exported_at, sample_data, profile, onboarding_answers, active_program_id, own_exercises, own_foods, workouts, imported_workouts, unmatched_heart_rate, progress_records, routines, favourites, saved_muscles, meal_plans, saved_programs, program_days, weight_log, measurements, food_log, water_log, coach_chats, settings, sync, progress_photos, subscription, activity, consents, sign_in_links, reports, coach_usage}
+(top-level)                    {format, exported_at, sample_data, profile, onboarding_answers, active_program_id, own_exercises, own_foods, workouts, imported_workouts, unmatched_heart_rate, progress_records, routines, favourites, saved_muscles, meal_plans, saved_programs, program_days, weight_log, measurements, food_log, water_log, coach_chats, settings, sync, progress_photos, subscription, activity, consents, sign_in_links, reports, coach_usage, staff_roles}
 profile                        {email, plan, full_name, units, height_cm, date_of_birth, gender, anatomical_model, avatar_file}
 onboarding_answers             {goal, experience, activity_level, days_per_week, workout_minutes, equipment_preset, equipment_ids, diet_type, diet_modifiers}   (null before onboarding)
 workouts[]                     {id, client_uuid, routine_id, name, started_at, duration_s, notes, heart_rate, merged_import_id, sample_data, exercises}   (started_at in the offset the phone sent)
@@ -886,6 +887,7 @@ consents[]                     {kind, version, accepted_at, withdrawn_at}
 sign_in_links[]                {provider, linked_at}
 reports[]                      {type, status, target_type, target_id, description, platform, app_version, created_at, resolved_at}
 coach_usage[]                  {day, messages, fixed_replies, tokens}
+staff_roles[]                  {role, granted_at, notifications_seen_at}   (staff only: their admin role, not who granted it; empty for everyone else)
 ```
 
 Stored at `exports/{user_id}/{export_id}.zip` in the private bucket (outside `users/`, so a 1-day bucket rule can
@@ -936,7 +938,7 @@ All under `/v1/admin`. The admin web app reaches them through its own server-sid
 forwarder sends `Authorization: Bearer <access token>` (kept in NextAuth's encrypted cookie, never in the browser).
 CSRF is checked there (`Sec-Fetch-Site` must be `same-origin` when present; writes must carry the admin's `Origin`),
 so no CORS is needed for the admin; the backend's cookie + `X-CSRF-Token` mode is still accepted but unused. Every
-write audited, list endpoints accept `limit` up to 500 and return `total`. 409 `conflict` carries `details` for locked deletes and overlaps. Images are sent in one request; videos use the presigned flow
+write audited, list endpoints accept `limit` up to 500 and return `total`; the catalogue's lists also take `page` (see "Lists"). 409 `conflict` carries `details` for locked deletes and overlaps. Images are sent in one request; videos use the presigned flow
 (ARCHITECTURE §11).
 
 | AdminApi method | Method + path | Perm |
@@ -945,13 +947,23 @@ write audited, list endpoints accept `limit` up to 500 and return `total`. 409 `
 | `auth.signOut` | POST `/v1/auth/logout` | staff |
 | `auth.verify` | GET `/v1/me` | staff |
 | `lookups` | GET `/v1/admin/lookups` | `dashboard.view` |
-| `dashboard.get` | GET `/v1/admin/dashboard` (KPIs: users, active_this_week, premium, workouts_this_week; series; `recent` only with `audit.view`, else `[]`) | `dashboard.view` |
-| `audit.list` | GET `/v1/admin/audit` Pg (admin page `dashboard/audit`) | `audit.view` |
-| `users.list` | GET `/v1/admin/users?q=&plan=&status=&role=` Pg | `users.view` |
+| `dashboard.get` | GET `/v1/admin/dashboard?days=` → `DashboardData` (`days` 7, 14 (default), 30 or 90, else 422; "Dashboard" below; `recent` only with `audit.view`, else `[]`) | `dashboard.view` |
+| `audit.list` | GET `/v1/admin/audit?sort=&order=` Pg (admin page `dashboard/audit`) | `audit.view` |
+| `users.list` | GET `/v1/admin/users?q=&plan=&status=&role=&sort=&order=` Pg | `users.view` |
+| `users.summary` | GET `/v1/admin/users/summary` → `UsersSummary` (stat tiles; "List summaries" below) | `users.view` |
 | `users.get` | GET `/v1/admin/users/{user_id}` (no passwords, no health details — PLAN.md v0.9; opening it writes a `user.view` audit row, D-14 2026-12-11) | `users.view` |
+| `users.activity` | GET `/v1/admin/users/{user_id}/activity?days=` → `UserActivity` (`days` 7, 14 (default) or 30, else 422; 404 unknown; not audited itself: opening the page already writes `user.view` through `users.get`; "User page" below) | `users.view` |
+| `users.setRole` | PATCH `/v1/admin/users/{user_id}/role` `{role}` → `AdminUser` (admin only, else 403; not yourself, 409 `self`; "User page" below) | `users.edit` |
+| `users.sendPasswordReset` | POST `/v1/admin/users/{user_id}/password-reset` → 202 (the forgot-password email; 409 `self` / `suspended` / `no_password`; a staff account needs an admin, 403; 429 within the forgot-password per-email send limits; "User page" below) | `users.edit` |
 | `users.setStatus` | PATCH `/v1/admin/users/{user_id}/status` `{status}` (not yourself; not staff by non-admin) | `users.edit` |
 | `users.delete` | DELETE `/v1/admin/users/{user_id}` `{typed_email}` (app users only) | `users.delete` |
-| `exercises.list` | GET `/v1/admin/exercises?status=&muscle=` | `exercises.view` |
+| `exercises.list` | GET `/v1/admin/exercises?q=&category=&equipment=&difficulty=&type=&status=&muscle=&sort=&order=&page=` Pg (pickers search with `q`, a page at a time; each row's `media.image.status` / `media.video.status` is `ready` when that slot has a file, for the Media column) | `exercises.view` |
+| `exercises.summary` | GET `/v1/admin/exercises/summary` → `ExercisesSummary` | `exercises.view` |
+| `exercises.bulk` | POST `/v1/admin/exercises/bulk` `BulkRequest` → `BulkResult` ("Bulk actions" below); `delete` also needs `exercises.delete` (else 403) | `exercises.publish` |
+| `exercises.exportCsv` | GET `/v1/admin/exercises/export.csv?q=&category=&equipment=&difficulty=&type=&status=&muscle=&sort=&order=` → `text/csv` ("Exercises CSV" below) | `exercises.view` |
+| `exercises.importTemplate` | GET `/v1/admin/exercises/import/template.csv` → `text/csv`, the export's header and one example new row ("Exercises CSV" below) | `exercises.create` |
+| `exercises.importPreview` | POST `/v1/admin/exercises/import`, the CSV file as the body → `ImportPreview` (saves nothing); also needs `exercises.edit` | `exercises.create` |
+| `exercises.importApply` | POST `/v1/admin/exercises/import/{token}/apply` → `ImportCounts`; also needs `exercises.edit` | `exercises.create` |
 | `exercises.get` | GET `/v1/admin/exercises/{exercise_id}` | `exercises.view` |
 | `exercises.usage` | GET `/v1/admin/exercises/{exercise_id}/usage` (programs, custom-routine count, featured) | `exercises.view` |
 | `exercises.create` | POST `/v1/admin/exercises` (draft) | `exercises.create` |
@@ -959,55 +971,216 @@ write audited, list endpoints accept `limit` up to 500 and return `total`. 409 `
 | `exercises.publish` | POST `/v1/admin/exercises/{exercise_id}/publish` (≥1 primary muscle) | `exercises.publish` |
 | `exercises.unpublish` | POST `/v1/admin/exercises/{exercise_id}/unpublish` (409 if a published program / live featured uses it) | `exercises.publish` |
 | `exercises.delete` | DELETE `/v1/admin/exercises/{exercise_id}` (409 `in_use` with `details.usage` if any program or custom routine uses it, 409 `featured`; else archived) | `exercises.delete` |
-| `muscles.list` | GET `/v1/admin/muscles` | `muscles.view` |
-| `muscles.get` | GET `/v1/admin/muscles/{muscle_id}` | `muscles.view` |
-| `muscles.update` | PUT `/v1/admin/muscles/{muscle_id}` | `muscles.edit` |
-| `muscles.groups` | GET `/v1/admin/muscle-groups` | `muscles.view` |
+| `muscles.list` | GET `/v1/admin/muscles?q=&group=` Pg → `AdminMuscle` (pickers search with `q`, a page at a time) | `muscles.view` |
+| `muscles.get` | GET `/v1/admin/muscles/{muscle_id}` → `AdminMuscle` | `muscles.view` |
+| `muscles.update` | PUT `/v1/admin/muscles/{muscle_id}` → `AdminMuscle` | `muscles.edit` |
+| `muscles.groups` | GET `/v1/admin/muscle-groups` → every group with `custom` and `muscles` (how many muscles are in it; also in the create and rename answers) | `muscles.view` |
 | `muscles.createGroup` | POST `/v1/admin/muscle-groups` | `muscles.create` |
 | `muscles.renameGroup` | PATCH `/v1/admin/muscle-groups/{group_id}` | `muscles.edit` |
 | `muscles.deleteGroup` | DELETE `/v1/admin/muscle-groups/{group_id}` (custom and empty only; archived) | `muscles.delete` |
 | `muscles.summary` | GET `/v1/admin/muscles/summary` → `{muscle_id: {exercises}}` (how many exercises map each muscle; the admin takes mesh names from its own bundled 3D model, D-22) | `muscles.view` |
 | `mapping.get` | GET `/v1/admin/mapping/{exercise_id}` | `mapping.view` |
 | `mapping.save` | PUT `/v1/admin/mapping/{exercise_id}` `{primary: [], secondary: []}` | `mapping.edit` |
-| `mapping.exercisesFor` | GET `/v1/admin/muscles/{muscle_id}/exercises` | `mapping.view` |
-| `media.list` / `get` | GET `/v1/admin/media` (page of `MediaRow`, live exercises by name), GET `/v1/admin/media/{exercise_id}` → `MediaRow` | `media.view` |
+| (no admin method; was `mapping.exercisesFor`) | GET `/v1/admin/muscles/{muscle_id}/exercises` → every exercise id mapping the muscle. The admin stopped calling it on 2026-12-25 (its Exercises screen names the `muscle` filter with `muscles.get`); kept until its removal is decided | `mapping.view` |
+| `media.list` / `get` | GET `/v1/admin/media?q=&status=&sort=&order=` (page of `MediaRow`, live exercises by name), GET `/v1/admin/media/{exercise_id}` → `MediaRow` | `media.view` |
+| `media.summary` | GET `/v1/admin/media/summary` → `MediaSummary {total, images_ready, videos_ready}` (the exercises `media.list` pages, and those whose image / video slot is `ready`) | `media.view` |
 | `media.upload` | PUT `/v1/admin/media/{exercise_id}/image`, the image file as the body (JPEG/PNG/WebP, up to `uploads.image_max_mb`) → `MediaRow`; refused: 422 with the `reason` codes below, 413 over 5 MB, 403 / 404 when the uploader lost access or the exercise was deleted, 503 `upload_failed`. Video: POST `/v1/admin/media/{exercise_id}/video/uploads` `{content_type, size}` → 201 `Upload` (MP4/WebM; 422 `size` over `uploads.video_max_mb`); PUT the file; POST `/v1/admin/media/uploads/{upload_id}/complete` → 202; poll GET `/v1/admin/media/uploads/{upload_id}`: `ready` with `result` `{exercise_id, kind, version}`, or `rejected` with `reason` (`file_type_not_allowed`, `file_too_large`, `file_unreadable`, `file_has_hidden_content`, `image_too_small`, `video_too_long`, `upload_failed`, `forbidden` when the uploader is no longer active staff with `media.create`, `not_found` when the exercise was deleted; a video with a codec off the list, or without a duration (a WebM recorded live), is `file_type_not_allowed` / `file_unreadable`; a video with a subtitle track or cover art is `file_unreadable`, since ffprobe won't open a decoder off the list); a refused file marks an empty slot `failed`; 503 `video_uploads_off` for a video where this server checks none (ARCHITECTURE §10.2) | `media.create` |
 | `media.remove` | DELETE `/v1/admin/media/{exercise_id}/{kind}` → `MediaRow` (slot back to pending, history kept) | `media.delete` |
-| `programs.list` | GET `/v1/admin/programs` | `programs.view` |
-| `programs.get` | GET `/v1/admin/programs/{program_id}` | `programs.view` |
+| `programs.list` | GET `/v1/admin/programs?q=&level=&access=&status=&sort=&order=` Pg (pickers search with `q`, a page at a time) | `programs.view` |
+| `programs.summary` | GET `/v1/admin/programs/summary` → `ProgramsSummary` | `programs.view` |
+| `programs.get` | GET `/v1/admin/programs/{program_id}` (every admin program answer, list rows too: each routine exercise also has the exercise's `name` and `status` draft\|published; a save may send them back, they are ignored) | `programs.view` |
 | `programs.create` | POST `/v1/admin/programs` (draft; routine ids are global, a new routine sends `id: null`, a taken one is 422 `routines[N].id` `already_used`) | `programs.create` |
 | `programs.update` | PUT `/v1/admin/programs/{program_id}` (a published program takes published exercises only, 409 `draft_exercise`) | `programs.edit` |
 | `programs.publish` | POST `/v1/admin/programs/{program_id}/publish` (409 `draft_exercise`) | `programs.publish` |
 | `programs.unpublish` | POST `/v1/admin/programs/{program_id}/unpublish` (409 `featured`) | `programs.publish` |
 | `programs.delete` | DELETE `/v1/admin/programs/{program_id}` (409 `featured`; else archived) | `programs.delete` |
-| `foods.list` | GET `/v1/admin/foods` | `nutrition.view` |
+| `foods.list` | GET `/v1/admin/foods?q=&category=&diet=&sort=&order=` Pg (pickers search with `q`, a page at a time) | `nutrition.view` |
+| `foods.summary` | GET `/v1/admin/foods/summary` → `FoodsSummary` | `nutrition.view` |
 | `foods.get` | GET `/v1/admin/foods/{food_id}` | `nutrition.view` |
 | `foods.create` | POST `/v1/admin/foods` | `nutrition.create` |
 | `foods.update` | PUT `/v1/admin/foods/{food_id}` | `nutrition.edit` |
 | `foods.delete` | DELETE `/v1/admin/foods/{food_id}` (409 while featured; else archived) | `nutrition.delete` |
-| `featured.list` | GET `/v1/admin/featured` | `featured.view` |
+| `featured.list` | GET `/v1/admin/featured` Pg → `FeaturedItem` + `item_name` (filters `slot`, `item_id`: one page answers "is this item featured?"; the server checks overlaps, so the admin never reads every entry) | `featured.view` |
 | `featured.create` | POST `/v1/admin/featured` (409 `overlap`) | `featured.create` |
-| `featured.update` | PUT `/v1/admin/featured/{item_id}` | `featured.edit` |
+| `featured.update` | PUT `/v1/admin/featured/{item_id}` (409 `overlap`) | `featured.edit` |
 | `featured.remove` | DELETE `/v1/admin/featured/{item_id}` → the removed entry | `featured.delete` |
 | `featured.restore` | POST `/v1/admin/featured/{item_id}/restore` `FeaturedItem` (the removed entry as `featured.remove` answered it; its `id` is ignored, the path's is used) (409 `undo_clash`) | `featured.create` |
-| `reports.list` | GET `/v1/admin/reports?status=` | `reports.view` |
+| `reports.list` | GET `/v1/admin/reports?status=&type=&sort=&order=` Pg | `reports.view` |
+| `reports.summary` | GET `/v1/admin/reports/summary` → `ReportsSummary` | `reports.view` |
 | `reports.get` | GET `/v1/admin/reports/{report_id}` | `reports.view` |
 | `reports.setStatus` | PATCH `/v1/admin/reports/{report_id}/status` `{status, note}` (resolve needs a note) | `reports.edit` |
 | `reports.saveNote` | PUT `/v1/admin/reports/{report_id}/note` | `reports.edit` |
-| `subscriptions.get` | GET `/v1/admin/subscriptions` (plans, premium programs, subscribers — read only; no refunds from the admin) | `subscriptions.view` |
+| `subscriptions.get` | GET `/v1/admin/subscriptions?sort=&order=` (plans, premium programs, subscribers — read only; no refunds from the admin; `limit`/`cursor` page `subscribers`) | `subscriptions.view` |
+| `search` | GET `/v1/admin/search?q=` → `[SearchHit]` ("Top bar" below) | `dashboard.view` |
+| `notifications.list` | GET `/v1/admin/notifications?limit=&cursor=` → `NotificationsPage` ("Top bar" below) | `dashboard.view` |
+| `notifications.seen` | POST `/v1/admin/notifications/seen` → 204 (all seen, now) | `dashboard.view` |
 | `config.get` | GET `/v1/admin/config` → `AdminConfig` (§20): the editable values in force (read fresh) and the rules the form checks | `config.view` |
 | `config.set` | PATCH `/v1/admin/config/{key}` `{value}` → `AdminConfig`. `key` ∈ `coach_enabled`, `form_check_enabled`, `maintenance_message` (≤ `maintenance_message_max_chars`), `min_app_version` (`min_app_version_pattern`), `client_names`, `limits`, `image_sizes`, `plans`, `uploads`, `coach`, `sandbox_purchase_accounts`, `retention`, `own_items` (2026-12-24), `grievance_contact` (phase 10; null refused); `value` is the key's whole value (every field of an object), strict JSON types. 422 `validation_failed` with paths under the key (`limits.workout.max_kg` `too_large {max}` / `too_small {min}`, `image_sizes.thumb_side` `too_large {max}` when not below `photo_max_side`, `client_names.admin` `too_long`; a refused character, e.g. a URL in a client name or a bidi override in the message, is `field_invalid`, text rules in ARCHITECTURE §15); unknown body fields are 422; 422 `fields.key` for `catalog_version` (seed only) and unknown keys. Saves with `updated_by`, writes an audit row (`config.set`, old and new value), applies at once in this process and within 60 s in the others. Built 2026-12-10 | `config.edit` |
 
 Phase 9 (built 2026-12-11: people, overview, catalogue, then parts 3–4: exercise media and 3D model
 versions; the 3D model versions were removed on 2026-12-12, DECISIONS D-22: the admin and the phone ship the
 3D body themselves, so `anatomy.*` has no server route):
-- Lists answer pages: `users` and `audit` `{items, next_cursor, total}` (keyset, newest first, `limit` ≤ 500);
-  the others `{items, next_cursor, total}` (offset cursor, ≤ 500). `muscles.summary` is a map, `muscle-groups` a list.
+- **Lists** (user 2026-12-25: search, filters, sort and paging all on the server; the admin shows 25 rows a page)
+  answer `{items, next_cursor, total}`, `total` = every row matching the filters. `limit` 1–500, **default 25**.
+  `cursor` is opaque (≤ 1,000 characters) and only good for the exact query it came from: the same filters,
+  `q`, `sort` and `order` (`limit` may change). Sent with anything else, or crafted, → 422 `field_invalid` on
+  `cursor`. An unknown `sort` or `order` → 422 `field_invalid` on that field. Every sort ends with the row id in
+  the same direction, so pages never repeat or skip a row. No "previous" cursor: the admin keeps the cursors of
+  the pages it has seen. `users`, `audit`, `reports`, `subscriptions` and `notifications` page by keyset (a row
+  added meanwhile never shifts a page); the catalogue's lists (`exercises`, `muscles`, `media`, `programs`,
+  `foods`, `featured`) by offset (they are small).
+  **Page numbers** (2026-12-25; the admin shows "1–15 of 742", 15/25/50/100 rows a page and pages 1 2 3 … 50):
+  the catalogue's lists also take **`page`** (1–10,000): page N is the rows after the first (N − 1) × `limit`,
+  so any page can be opened directly; a page past the end is `{items: [], next_cursor: null, total}`. `page` with
+  `cursor` → 422 `field_invalid` on `page`; `page` is not part of the query a cursor belongs to, so the
+  `next_cursor` of page N goes on to N + 1. The keyset lists take **no** `page` (it is ignored): they go to the
+  next page or back to one seen, and show "Page X of Y" with Y = ⌈`total` / `limit`⌉ (jumping would need an
+  OFFSET scan over every earlier row, slower each page; measured in the 2026-12-25 report).
+  `muscles.summary` is a map, `muscle-groups` a list. Per list (filters are exact values unless noted; `q` is
+  1–80 characters, part of the text, any case):
+
+  | List | Filters | `sort` (default first) | default `order` |
+  |---|---|---|---|
+  | `users` | `q` (with "@": the exact email, any case; else part of the name), `plan` free\|premium, `status` active\|suspended, `role` user\|admin\|content_editor\|support, `last_active` 7d\|30d (used the app within the last 7 / 30 days)\|over_30d (more than 30 days ago, or never)\|never | `joined`, `name` (display name: the name, else the email), `email`, `plan` (free before premium), `status`, `role`, `last_active` (never first), `workouts` | `desc` |
+  | `audit` | — | `when`, `who` (the staff name; unnamed first), `role` | `desc` |
+  | `reports` | `status` open\|in_review\|resolved, `type` content_error\|bug\|coach_answer | `created`, `type`, `about` (the item's name; none first), `status` (open, in review, resolved), `assigned` (the assignee's name; none first) | `desc` |
+  | `subscriptions` (`subscribers`) | — | `started`, `user` (display name), `product`, `store`, `renews` (the period's end while it gives access; else first), `status` | `desc` |
+  | `exercises` | `q` (name), `category`, `equipment` (an equipment id it uses), `difficulty`, `type` compound\|isolation\|stretching\|cardio (`exercise_type`), `status` draft\|published, `muscle` (a muscle id it maps, either role) | `name`, `category`, `difficulty`, `status`, `updated` (never edited first) | `asc` |
+  | `muscles` | `q` (name or common name), `group` (a group id) | — (by id) | — |
+  | `media` | `q` (exercise name), `status` pending\|ready\|failed (either slot) | `name`, `image`, `video` (the slot's status) | `asc` |
+  | `programs` | `q` (name), `level` beginner\|intermediate\|advanced, `access` free\|premium, `status` draft\|published | `name`, `days`, `level` (easiest first; none last), `access`, `routines` (count), `status` | `asc` |
+  | `foods` | `q` (name), `category`, `diet` veg\|vegan\|egg\|non_veg | `name`, `category`, `kcal`, `protein`, `carbs`, `fat` (per 100 g) | `asc` |
+  | `featured` | `slot` home_program\|explore_exercise\|nutrition_food, `item_id` (the featured item's id) | — (by slot, newest start first) | — |
+
+  Text sorts follow the database's collation (en_US: letters before punctuation, any case), enum sorts their
+  key, except where noted. Built 2026-12-25.
+- **List summaries** (the stat tiles over a list; built 2026-12-25): `GET /v1/admin/{list}/summary`, with the
+  list's own permission, real counts from one query each, every count with the list's meaning (archived rows
+  never count):
+  `exercises` → `ExercisesSummary {total, published, draft, media_pending}` (media_pending: neither slot has a
+  file); `programs` → `ProgramsSummary {total, published, draft, premium}`; `foods` → `FoodsSummary {total, veg,
+  vegan, egg, non_veg}` (a food with two tags counts in both); `users` → `UsersSummary {total, active_7d, premium,
+  suspended}` (the Users list's rows, staff too; active_7d = its `last_active=7d`); `reports` → `ReportsSummary
+  {open, assigned_to_me, resolved_7d}` (assigned_to_me: open or in review and assigned to the caller;
+  resolved_7d: resolved within the last 7 days). `summary` is never given out as a catalogue id.
+- **User page** (built 2026-12-25, user-approved privacy change: totals and a daily count only, never a workout,
+  exercise, weight, heart rate or other health detail). The three routes' rows name the admin's `AdminApi` methods
+  (added 2026-12-25).
+  - `UserActivity {range: DateRange {days, start, end}, totals: TrainingTotals {workouts, plans_followed, active_days, minutes},
+    points: [{date, value}], recent: [UserEvent]}`. Days are India days, today included, as on the dashboard;
+    `points` has every day of the range, oldest first, `value` = workouts started that day (0 included).
+    `workouts`, `active_days` (days with a workout) and `minutes` (the synced `duration_s` summed, rounded to the
+    minute) cover the range. `plans_followed` covers **all time**: how many catalogue programs have at least one
+    of the person's workouts logged from one of their routines (`routine_ref` = a program routine key, archived
+    routines included); free workouts and custom routines don't count. The server keeps no record of a program
+    being started, so a program the person picked but never trained from isn't counted. `days` stops at 30: a
+    person's daily counts beyond a month aren't needed (review 2026-12-25). Not audited separately: the page's
+    `users.get` already writes `user.view`.
+  - `recent`: newest first, at most 10. `UserEvent {action, when, by: staff|self|system, who_name}`: the audit
+    entries about the account (`user.suspend`, `user.restore`, `user.role`, `user.password_reset`,
+    `password.reset`, `password.change`, `email.change`, `google.link`, `staff.create`…; page openings,
+    `user.view`, are left out), and `sign_in` at the start of the person's current sign-in (the server keeps one
+    sign-in per person, `refresh_tokens.created_at`, so only the latest; it stays until the expiry sweep; a
+    password change continues the sign-in and keeps its start).
+    `who_name` only names staff (as in the audit log); the person's own actions are `by: self`, unnamed.
+  - `setRole`: `role` ∈ `user` (takes the staff role away), `admin`, `content_editor`, `support`. Never on
+    yourself, so an active admin always remains. Every `users.*` write (status, role, reset, delete) locks the
+    caller's and the target's `users` rows, then reads both roles again: the caller must still be active and
+    have the permission with that fresh role (else 403), and staff-target checks use it too. So two admins
+    demoting or suspending each other at once leave one active admin (the other gets 403). The same role
+    again changes nothing (no audit row). Audited `user.role` with `details {from, to}`. A staff member whose
+    role changes or goes is signed out at once (as on suspension); promoting an app user keeps their sign-in.
+    Permissions are re-read on every request either way.
+  - `sendPasswordReset`: sends the forgot-password code email (`reset_password`) to the account's own address;
+    nothing of the code reaches the admin; the email says staff will never ask for the code. The per-email send
+    limits of `POST /v1/auth/password/forgot` (60 s, then 5 an hour), 429 `rate_limited` over them; not its
+    per-IP limit, since every staff request comes from the admin server's one address. 409 `self`
+    (use forgot-password), `suspended` (a suspended account can't reset), `no_password` (Google / Apple sign-in
+    only). Audited `user.password_reset` (no details).
+  - Plan: no route. `plan` is derived from store subscriptions (Premium while a Play / App Store subscription
+    gives access, DATA_MODEL §13), so there is nothing an admin could set; see the Subscriptions page.
+- **Bulk actions** (exercises; built 2026-12-25): `POST /v1/admin/exercises/bulk` `BulkRequest {action:
+  publish|unpublish|delete, ids}` (1–100 exercise ids, each once, else 422 `ids`) → 200 `BulkResult {results:
+  [BulkOutcome]}`, one per id in the order sent: `BulkOutcome {id, result: done|blocked, error: ErrorBody|null}`.
+  Each id runs the single action (`exercises.publish` / `unpublish` / `delete`) with all of its rules, in its own
+  transaction with its own audit row (`details.via = "bulk"`), and the request makes one new catalogue version
+  at the end when any id was done (not one per id): a blocked id changes nothing and doesn't stop the others (no all-or-nothing: each id's answer says exactly what happened to it). `error` is
+  the body the single call would have answered (ARCHITECTURE §12, `request_id` null): 409 `conflict` with
+  `details.reason` `no_primary_muscle`, `featured`, `published_programs` or `in_use` and the same `details`,
+  `not_found` (unknown or deleted), `validation_failed` with `fields` (publishing an incomplete exercise).
+  Permission `exercises.publish`; `delete` also needs `exercises.delete` (403 for the whole request).
+- **Exercises CSV** (built 2026-12-25). Columns, in this order (the header names them; import takes any order):
+  `id, name, slug, category, description, difficulty, exercise_type, equipment_ids, equipment_match,
+  unlisted_equipment, starting_position, movement_steps, breathing, common_mistakes, safety, recommended_sets,
+  recommended_reps, recommended_rest` (the single create / update's fields, `ExerciseInput`, after the id), then
+  read-only `status, primary_muscles, secondary_muscles, image, video, updated` (image / video: the slot's
+  `pending|ready|failed`; updated: the last admin edit's date or empty). List columns (`equipment_ids`,
+  `movement_steps`, `common_mistakes`, `safety`, `primary_muscles`, `secondary_muscles`) hold one item per line
+  in the cell (an empty cell = no items; an item can't hold a line break). UTF-8, comma-separated, RFC 4180
+  quoting, CRLF line ends. A cell starting with a tab or a carriage return, or whose first non-space character is
+  `=`, `+`, `-`, `@` or a full-width `＝ ＋ － ＠`, is written with a leading `'` (so a spreadsheet never runs it as a formula), and import takes that `'` off again, so export →
+  edit → import gives back exactly what was exported.
+  - **Export** `GET /v1/admin/exercises/export.csv` with the list's filters, `sort` and `order` (no paging): every
+    matching exercise in the list's order, `Content-Disposition: attachment; filename="exercises.csv"`, streamed.
+    More than 1,000 matching → 422 `fields.rows` `too_large {max: 1000}` (narrow the filters).
+  - **Template** `GET /v1/admin/exercises/import/template.csv` (for "Download CSV template"; permission
+    `exercises.create`, as import): the export's header (every column above, in that order) and one example new
+    row (empty `id`, read-only columns empty, "Kettlebell floor press") that previews as one `create` and no
+    errors. Same encoding as export; `Content-Disposition: attachment; filename="exercises-template.csv"`,
+    `Cache-Control: no-store`. Reads nothing from the database.
+  - **Import, step 1: preview** `POST /v1/admin/exercises/import` with the file as the body (any Content-Type;
+    20 an hour per staff member, else 429). Nothing is saved. The file is judged by its bytes only (never its
+    name or declared type): at most 4 MB (413 `payload_too_large` when declared larger, else 422
+    `file_too_large`); a known file type (an .xlsx, a PDF, JSON, …), anything that isn't UTF-8 (a BOM is fine),
+    or control characters (NUL, …; tab and line breaks are fine) → 422 `file_type_not_allowed`; a script,
+    executable or archive marker (ARCHITECTURE §11a step 3) → 422 `file_has_hidden_content`; CSV that can't be
+    read (a quote never closed) → 422 `file_unreadable`. Then 422 `validation_failed`: `fields["columns.<name>"]`
+    `field_required` for a missing column, `fields["columns[<n>]"]` `field_invalid` for an unknown or repeated
+    one (n from 0), `fields.rows` `field_required` (no rows) or `too_large {max: 1000}`. Blank lines are skipped.
+    Otherwise 200 `ImportPreview {token|null, expires_at|null, counts: ImportCounts, rows: [ImportRow]}`:
+    `ImportCounts {create, update, unchanged, error}`, `ImportRow {row, id|null, name, action:
+    create|update|unchanged|error, fields}` (row: as a spreadsheet numbers it, the header is 1; fields: by column,
+    the single create / update's field problems, e.g. `movement_steps[1]`, `name` `already_used`). A row with
+    an `id` updates that exercise (an unknown or deleted id, or a second row for the same id, is `fields.id`
+    `field_invalid`); one without creates a draft (its id from the slug, as `exercises.create`). Each row gets
+    exactly the single create / update's checks (a published exercise must stay complete), and rows are checked
+    against each other (two rows can't take one name or slug). `unchanged`: the row equals the exercise. Status,
+    muscles and media are never imported. `token` is given only when no row has an error (fix the file and send
+    it again otherwise); it can be applied for 15 minutes (`expires_at`), once, by the same staff member. A row
+    shows at most 120 characters of its `id` and `name`. The preview doesn't wait for other exercise saves; if
+    a row it changes is being saved by someone it waits at most 5 s, then 503 `unavailable` (send it again).
+  - **Import, step 2: apply** `POST /v1/admin/exercises/import/{token}/apply` → 200 `ImportCounts` (error 0):
+    every change of the preview in one transaction, with one audit row per created or edited exercise
+    (`exercise.create` / `exercise.edit`, `details.via = "import"`) and one new catalogue version. If anything
+    changed since the preview (an exercise edited by someone, a name taken meanwhile), or exercises were being
+    saved by someone for more than 5 s → 409 `conflict` `details.reason` `import_outdated` and nothing is saved: send the file again for a new preview. An unknown,
+    used, expired or someone else's token → 404.
+- **Top bar** (built 2026-12-25; every staff role, `dashboard.view`):
+  - `GET /v1/admin/search?q=` (`q` 2–80 characters, no NUL, else 422 `q`) → `[SearchHit {type:
+    user|exercise|program|food|muscle, id, title, subtitle|null}]`: up to 5 per type, by title, only for the
+    lists the caller's role may view (`users.view`, `exercises.view`, `programs.view`, `nutrition.view`,
+    `muscles.view`), each matched by its list's own `q` (users: with an "@" the exact email, else part of the
+    name). id: a user's uuid, else the catalogue id; title / subtitle: user = display name / email, exercise =
+    name / category, program = name / workout category, food = name / category, muscle = name / common name.
+    Shows nothing the list doesn't; finding a person writes no `user.view` audit row (opening their page does).
+    Reports are not searched (their list has no text search).
+  - `GET /v1/admin/notifications?limit=&cursor=` → `NotificationsPage {items: [AdminNotification], next_cursor,
+    total, unread}` (keyset, newest first, the last 30 days): `AdminNotification {id, kind:
+    report_new|video_ready|video_rejected, at, unread, target_id, name|null, detail|null}`. `report_new`: a
+    report sent from the app (only for roles with `reports.view`; target_id = the report's id, detail = its
+    type); `video_ready` / `video_rejected`: one of the caller's own exercise video uploads finished its check
+    (target_id = the exercise id, name = its name, detail = the refusal reason code when rejected). Images are
+    checked while they upload, so they have none. `unread` (on an item, and the count of every unread item): newer than the
+    caller's last `POST /v1/admin/notifications/seen` (204; marks everything seen now). Nothing else is stored:
+    the items are read from the reports and uploads themselves.
 - A refused write that needs the admin's own sentence is 409 `conflict` with `details.reason`: `self` (your own
   account), `staff` (staff are never deleted), `no_primary_muscle`, `featured` (a live or scheduled slot shows
   it), `published_programs`, `in_use` (a program or a person's routine; for a food's logged servings also
-  `details.portions`), `draft_exercise`, `builtin_group`, `group_not_empty`, `overlap` / `undo_clash`
-  (`details.clash` = the other entry's id).
+  `details.portions`), `draft_exercise`, `builtin_group`, `group_not_empty`, `import_outdated` (an exercises CSV import changed
+  since its preview), `suspended` / `no_password` (a password reset for a suspended account, or one that signs in
+  with Google / Apple only), `overlap` / `undo_clash`
+  (`details.clash` = the other entry's id, `details.featured` = that entry as `featured.list` shows it, with
+  `item_name`).
   `details` also carries what blocks, as the admin's dialogs show it: `featured` = the blocking entry
   (`FeaturedItem`: `id, slot, item_id, start, end`), `programs` = `[{id, name}]` of the published programs
   (`published_programs`), `usage` = `exercises.usage` (an exercise's `in_use`).
@@ -1026,7 +1199,8 @@ versions; the 3D model versions were removed on 2026-12-12, DECISIONS D-22: the 
 - Deleting a catalogue item (exercise, program, food, muscle group) always archives it (`archived_at`): it
   leaves every list and public read, history keeps pointing at it, its key, slug and name are never given out
   again, and the seed never brings it back.
-- Every successful write adds exactly one `audit_logs` row and bumps `catalog_version` for catalogue changes;
+- Every successful write adds exactly one `audit_logs` row (bulk actions and an applied CSV import: one per
+  changed exercise; an import preview and `notifications.seen` change no content and add none) and bumps `catalog_version` for catalogue changes;
   opening a user's page (`users.get`) adds a `user.view` row (who, whom, when; no personal data). Rows can't be
   changed or deleted (a database trigger). Audit rows name content and staff, never an app user
   (`target_name: null` for users and reports; `who_name: null` when the actor isn't staff or set no name).
@@ -1036,9 +1210,25 @@ versions; the 3D model versions were removed on 2026-12-12, DECISIONS D-22: the 
   the deletion job (phase 10). Two admins suspending each other at once: one wins, the other gets 403.
 - `lookups` also carries `people` (staff names by id; `name: null` until they set one, never their email),
   `today` (India date) and `uploadLimits` (`{image, video}`: the D-14 limits in force, `uploads` setting).
-- `dashboard`: `sample: false`. The two counts of people mean different things: `daily_active_users` (series)
-  is the people who saved a workout that India day; the KPI `active_this_week` is the people who used the app
-  (any signed-in request, `last_active_at`) since Monday, India time.
+- `dashboard` (redesigned 2026-12-25): real counts over the last `days` India days, today included
+  (`range: {days, start, end}`, `end` = today, `start` = end − (days − 1)). Shape:
+  `{sample: false, range, kpis, attention, series, content, system: {database: "ok"}, recent}`.
+  - `kpis`: exactly `users`, `exercises`, `programs`, in that order, each `{id, value, change_pct}`. `value` is
+    the live total now: verified app users not deleted (staff left out), and exercises / catalogue programs not
+    archived (drafts included). `change_pct` = (now − at the range start) / at the start × 100, 1 decimal,
+    `null` when the start total is 0. "At the start" counts users verified before it and not deleted before it,
+    and exercises / programs created before it and not archived before it (archiving is final and dated); a
+    purged account has left the table and counts in neither.
+  - `attention: {missing_media, drafts, open_reports}`: live exercises with no media file (no slot `ready`),
+    draft exercises + draft programs, reports `open` or `in_review`.
+  - `series`: `daily_active_users` (the people who saved a workout that India day; the server keeps no other
+    per-day activity) and `workouts_per_day`, each `{id, total, change_pct, points: [{date, value}]}` with one
+    point per day of the range. `total`: distinct people over the whole range / workouts in it; `change_pct`
+    against the range of the same length just before it (`null` when that was 0).
+  - `content: {exercises, programs, muscle_groups, foods, media_files}`: live counts; muscle groups built-in and
+    custom, not archived; media files = the current file of each slot of a live exercise.
+  - `system.database` is always `"ok"`: the counts were just read from it; a database that is down fails the
+    request. There is no backup field (the server has no backup data to show).
 - **Media uploads** (part 3) use the shared upload steps (ARCHITECTURE §11, §11a) and take no file name:
   `file_name` in `MediaFileVersion` is made by the server (`flat_bench_press_image_v2.webp`). Each route serves
   its own uploads only (the uploader's, of that screen). The worker writes the audit row (`media.upload`) when it
@@ -1187,6 +1377,7 @@ ConnectedHealthSource {id, platform: health_connect|healthkit, status: connected
 ActivityGoal  {id, metric: steps|active_minutes, period: daily|weekly, target, active}
 Muscle        {id (key), display_name, common_name, group, location, primary_function, secondary_function|null,
                related: [id], layer: superficial|deep, views}
+AdminMuscle   Muscle + {updated_at}   (admin only, 2026-12-26: the row's last change, for "Last updated")
 MuscleGroup   {id, display_name, group_word, order, icon|null, icon_label|null}   (icon: the group's glyph described
                for whoever draws it, not shown; icon_label: the glyph's screen-reader
                label. Both null on a group made in the admin)
@@ -1272,4 +1463,18 @@ Subscription  {plan: free|premium, status: active|in_grace|on_hold|cancelled|exp
                access, renews_on only when it renews by itself; all null on the free plan with no subscription)
 SubscriptionPlan {id: premium, products: [StoreProduct]}
 StoreProduct  {key, period: month|year, play_product_id|null, app_store_product_id|null}
+ExercisesSummary {total, published, draft, media_pending}   (admin list summaries, §19; integers)
+ProgramsSummary {total, published, draft, premium}
+FoodsSummary  {total, veg, vegan, egg, non_veg}
+UsersSummary  {total, active_7d, premium, suspended}
+ReportsSummary {open, assigned_to_me, resolved_7d}
+BulkRequest   {action: publish|unpublish|delete, ids: [exercise id]}   (1–100, each once)
+BulkResult    {results: [BulkOutcome]}
+BulkOutcome   {id, result: done|blocked, error: ErrorBody|null}   (ErrorBody: ARCHITECTURE §12, request_id null)
+ImportPreview {token|null, expires_at|null, counts: ImportCounts, rows: [ImportRow]}
+ImportCounts  {create, update, unchanged, error}
+ImportRow     {row, id|null, name, action: create|update|unchanged|error, fields: {path: {key, params}}}
+SearchHit     {type: user|exercise|program|food|muscle, id, title, subtitle|null}
+NotificationsPage {items: [AdminNotification], next_cursor|null, total, unread}
+AdminNotification {id, kind: report_new|video_ready|video_rejected, at, unread, target_id, name|null, detail|null}
 ```

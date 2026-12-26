@@ -60,10 +60,13 @@ class OtpService:
 
     async def check_send_limits(self, email: str, purpose: Purpose, ip: str) -> None:
         """Keyed on the email, not the account, so the answer is the same whether it exists or not."""
+        await self.check_email_limits(email, purpose)
+        await rate_limit.enforce(self.redis, f"otp_ip:{ip}", SENDS_PER_IP_PER_HOUR, 3600)
+
+    async def check_email_limits(self, email: str, purpose: Purpose) -> None:
         key = email_key(email, self.settings.log_hash_salt)
         await rate_limit.enforce(self.redis, f"otp_cooldown:{purpose}:{key}", 1, RESEND_COOLDOWN_S)
         await rate_limit.enforce(self.redis, f"otp_email:{key}", SENDS_PER_EMAIL_PER_HOUR, 3600)
-        await rate_limit.enforce(self.redis, f"otp_ip:{ip}", SENDS_PER_IP_PER_HOUR, 3600)
 
     async def send(self, user: User, purpose: Purpose, new_email: str = "") -> None:
         """Replaces any unused code with a new one, commits, then emails it: to the account's address, or to

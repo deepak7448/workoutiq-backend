@@ -4,20 +4,19 @@ presigned PUT → complete → poll. Only the re-encoded file is kept, as the sl
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Path
+from fastapi import APIRouter, Path, Query
 
 from app.api.deps import (
     IMAGE_BODY,
     AdminMediaServiceDep,
     CurrentUser,
     FileBody,
-    Page,
     PathKey,
     UploadsServiceDep,
     admin_access,
 )
-from app.core.pagination import CataloguePage
-from app.schemas.admin_assets import MediaKind, MediaRow, VideoUploadRequest
+from app.core.pagination import AdminPage
+from app.schemas.admin_assets import MediaKind, MediaList, MediaRow, MediaSummary, VideoUploadRequest
 from app.schemas.uploads import ADMIN_IMAGE_MAX_MB, MB, Upload
 from app.services.admin.media import MEDIA_PURPOSES
 
@@ -27,9 +26,17 @@ Kind = Annotated[MediaKind, Path()]
 
 
 @router.get("", dependencies=admin_access("media", "view"))
-async def list_media(media: AdminMediaServiceDep, page: Page) -> CataloguePage[MediaRow]:
-    """Every live exercise's image and video slots, by exercise name."""
-    return await media.rows(page)
+async def list_media(
+    media: AdminMediaServiceDep, query: Annotated[MediaList, Query()]
+) -> AdminPage[MediaRow]:
+    """Every live exercise's image and video slots, by exercise name unless sorted."""
+    return await media.rows(query)
+
+
+@router.get("/summary", dependencies=admin_access("media", "view"))  # before `/{exercise_id}`
+async def media_summary(media: AdminMediaServiceDep) -> MediaSummary:
+    """Counts for the page's tiles: the listed exercises, and those whose image / video is ready."""
+    return await media.summary()
 
 
 @router.get("/{exercise_id}", dependencies=admin_access("media", "view"))

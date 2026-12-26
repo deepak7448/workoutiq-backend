@@ -18,10 +18,10 @@ from typing import Any
 import structlog
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.clients.storage import Storage
+from app.clients.storage import Storage, error_code
 from app.core.errors import AppError, field_error
 from app.core.messages import ErrorCode, FieldError
-from app.core.pagination import CataloguePage, CatalogueParams
+from app.core.pagination import AdminPage
 from app.core.permissions import Matrix
 from app.models.catalogue import Exercise, ExerciseMedia, MediaFile, MediaUpload
 from app.repositories import admin_content, media
@@ -117,11 +117,13 @@ class AdminMediaService:
         self.rbac = rbac
         self.videos_on = videos_on  # Settings.video_uploads_on
 
-    async def rows(self, params: CatalogueParams) -> CataloguePage[io.MediaRow]:
-        rows = await media.media_rows(self.session, params)
-        return CataloguePage(
-            items=[media_row(row) for row in rows.items], next_cursor=rows.next_cursor, total=rows.total
-        )
+    async def rows(self, params: io.MediaList) -> AdminPage[io.MediaRow]:
+        page = await media.media_rows(self.session, params)
+        return page.with_items([media_row(row) for row in page.items])
+
+    async def summary(self) -> io.MediaSummary:
+        total, images_ready, videos_ready = await media.media_summary(self.session)
+        return io.MediaSummary(total=total, images_ready=images_ready, videos_ready=videos_ready)
 
     async def row(self, key: str) -> io.MediaRow:
         row = await media.media_row(self.session, key)
@@ -152,7 +154,7 @@ class AdminMediaService:
             except AppError:
                 raise
             except Exception as exc:
-                log.warning("upload_not_stored", error_type=type(exc).__name__)
+                log.warning("upload_not_stored", error_type=type(exc).__name__, storage_error=error_code(exc))
                 raise AppError(ErrorCode.UPLOAD_FAILED) from None
             await self.session.commit()
         return await self.row(key)

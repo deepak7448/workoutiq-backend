@@ -74,7 +74,7 @@ class Caller:
 
 
 def has_ended(row: RefreshToken, now: datetime) -> bool:
-    """Signed out, ended by the server, or past its end (the staff idle limit is checked apart)."""
+    """Signed out, ended by the server, or past its end."""
     return row.revoked_at is not None or row.expires_at <= now
 
 
@@ -169,7 +169,11 @@ class AuthService:
         tokens = await self.sign_in_on(user, "admin")
         me = await self.users.me(user.id)
         session = AdminSession(
-            user_id=user.id, email=user.email, name=me.profile.full_name or user.email, role=me.role
+            user_id=user.id,
+            email=user.email,
+            name=me.profile.full_name or user.email,
+            role=me.role,
+            expires_at=tokens.ends_at,
         )
         return session, tokens
 
@@ -237,21 +241,21 @@ class AuthService:
         """A new family in the user's one row. Returns the tokens and the family it replaced, if live.
 
         `continuing` is the caller's own sign-in on a password change. It is checked here, under the lock and
-        after the slow password hash, so a sign-out, an idle end or a sign-in elsewhere that came first wins:
-        401 and nothing is saved, the new password included. A staff sign-in keeps its end (12 h from login);
-        a phone one gets a fresh 30 days, as at sign-in."""
+        after the slow password hash, so a sign-out, the sign-in's end or a sign-in elsewhere that came first
+        wins: 401 and nothing is saved, the new password included. A staff sign-in keeps its end (12 h from
+        login); a phone one gets a fresh 30 days, as at sign-in."""
         now = datetime.now(UTC)
         old = await tokens.lock(self.session, user.id)
         live = old if old is not None and not has_ended(old, now) else None
-        if continuing is not None and (
-            live is None or live.family_id != continuing or self.is_idle(live, self.idle_cutoff(now))
-        ):
+        if continuing is not None and (live is None or live.family_id != continuing):
             await self.session.rollback()
             raise AppError(ErrorCode.UNAUTHENTICATED)
         if continuing is not None and live is not None and client == "admin":
             ends_at = live.expires_at
         else:
             ends_at = now + self.session_life(client)
+        # A password change continues the sign-in: it keeps its start (the admin's Recent activity shows it).
+        signed_in_at = live.created_at if continuing is not None and live is not None else now
         family_id = uuid.uuid4()
         new_tokens, jti = self.token_pair(user, family_id, client, ends_at)
         await tokens.start(
@@ -262,6 +266,7 @@ class AuthService:
             token_hash=sha256(jti),
             expires_at=ends_at,
             now=now,
+            signed_in_at=signed_in_at,
         )
         await self.session.commit()
         return new_tokens, live.family_id if live is not None else None
@@ -273,14 +278,13 @@ class AuthService:
 
     async def refresh(self, refresh_token: str) -> Tokens:
         """Rotation in place on the user's one row. A token the row doesn't accept is either from a sign-in a
-        newer one replaced (`session_replaced`, not theft), from an ended sign-in (`unauthenticated`), from a
-        staff sign-in idle too long (it ends, `token_expired`), or a used copy of the live sign-in's token
-        (theft: the sign-in ends, `token_reused`)."""
+        newer one replaced (`session_replaced`, not theft), from an ended sign-in (`unauthenticated`), or a
+        used copy of the live sign-in's token (theft: the sign-in ends, `token_reused`). A token past the
+        sign-in's end (12 h for staff) already fails its own `exp` check (`token_expired`)."""
         claims = self.decode(refresh_token, "refresh")
         user_id, family_id = uuid.UUID(claims["sub"]), uuid.UUID(claims["fam"])
         next_jti = next_refresh_jti(self.settings.signing_key, claims["jti"])
         now = datetime.now(UTC)
-        admin_used_since = self.idle_cutoff(now)
         row = await tokens.rotate(
             self.session,
             user_id=user_id,
@@ -289,10 +293,9 @@ class AuthService:
             next_hash=sha256(next_jti),
             now=now,
             grace=timedelta(seconds=REFRESH_GRACE_S),
-            admin_used_since=admin_used_since,
         )
         if row is None:
-            await self.refuse_refresh(user_id, family_id, now, admin_used_since)
+            await self.refuse_refresh(user_id, family_id, now)
         user = await users.get_by_id(self.session, user_id)
         if user is None or user.status == "deleted":
             raise AppError(ErrorCode.UNAUTHENTICATED)
@@ -301,35 +304,23 @@ class AuthService:
         new_tokens, _ = self.token_pair(user, family_id, cast(Client, row.client), row.expires_at, next_jti)
         return new_tokens
 
-    def idle_cutoff(self, now: datetime) -> datetime:
-        """A staff sign-in last used before this has been idle too long."""
-        return now - timedelta(minutes=self.settings.admin_idle_minutes)
-
-    @staticmethod
-    def is_idle(row: RefreshToken, cutoff: datetime) -> bool:
-        return row.client == "admin" and row.last_used_at < cutoff
-
-    def log_sign_in_end(self, user_id: uuid.UUID, reason: Literal["idle", "reused", "replaced"]) -> None:
+    def log_sign_in_end(self, user_id: uuid.UUID, reason: Literal["reused", "replaced"]) -> None:
         """Something to alert on, above all for staff accounts. No token, email or IP."""
         user = hash_for_logs(str(user_id), self.settings.log_hash_salt)
         log.info("sign_in_ended", reason=reason, user=user)
 
-    async def refuse_refresh(
-        self, user_id: uuid.UUID, family_id: uuid.UUID, now: datetime, admin_used_since: datetime
-    ) -> NoReturn:
-        """The live sign-in ends either way: an idle staff sign-in (`token_expired`, like the 12 h end), or
-        a used copy of its token (`token_reused`)."""
+    async def refuse_refresh(self, user_id: uuid.UUID, family_id: uuid.UUID, now: datetime) -> NoReturn:
+        """A used copy of the live sign-in's token: theft, so the sign-in ends (`token_reused`)."""
         row = await tokens.get(self.session, user_id)
         if row is not None and row.family_id != family_id:
             raise AppError(ErrorCode.SESSION_REPLACED)
         if row is None or has_ended(row, now):
             raise AppError(ErrorCode.UNAUTHENTICATED)
-        idle = self.is_idle(row, admin_used_since)
         await tokens.revoke(self.session, user_id, now, family_id)
         await self.session.commit()
-        self.log_sign_in_end(user_id, "idle" if idle else "reused")
+        self.log_sign_in_end(user_id, "reused")
         await self.block_families({family_id}, REVOKED)
-        raise AppError(ErrorCode.TOKEN_EXPIRED if idle else ErrorCode.TOKEN_REUSED)
+        raise AppError(ErrorCode.TOKEN_REUSED)
 
     def token_pair(
         self, user: User, family_id: uuid.UUID, client: Client, ends_at: datetime, jti: str | None = None
@@ -346,7 +337,7 @@ class AuthService:
             access_token=access_token,
             access_expires_in=int(access_life.total_seconds()),
             refresh_token=refresh_token,
-            refresh_expires_in=int(left.total_seconds()),
+            ends_at=ends_at,
         )
         return pair, jti
 

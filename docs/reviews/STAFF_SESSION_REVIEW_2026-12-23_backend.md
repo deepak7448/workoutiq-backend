@@ -1,5 +1,8 @@
 # Staff session changes: backend review (2026-12-23)
 
+> **2026-12-25:** the user removed the staff idle sign-out (the 45 min idle limit, `ADMIN_IDLE_MINUTES`); the 12 h
+> limit is kept. The idle findings below are history.
+
 Reviewer: backend-reviewer (read-only). Scope: the 12 h end for admin sign-ins, the 45 min idle limit on refresh,
 password change keeping the client, and bounds on the token-lifetime settings.
 Files: `app/core/config.py`, `app/repositories/tokens.py`, `app/services/auth.py`, `app/api/v1/auth.py`, `.env.example`,

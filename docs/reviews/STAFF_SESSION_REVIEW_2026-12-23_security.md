@@ -1,5 +1,8 @@
 # Staff session changes: security review, 2026-12-23
 
+> **2026-12-25:** the user removed the staff idle sign-out (the 45 min idle limit, `ADMIN_IDLE_MINUTES`); the 12 h
+> limit is kept. The idle findings below are history.
+
 **Scope.** The backend fixes for sign-in review R1, R2 and R5 (`workoutiq-admin/docs/SIGNIN_REVIEW_2026-12-23.md`), in these files:
 - `app/core/config.py`
 - `app/repositories/tokens.py`

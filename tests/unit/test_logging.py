@@ -3,7 +3,9 @@ import logging
 import sys
 
 import pytest
+from botocore.exceptions import ClientError
 
+from app.clients.storage import error_code
 from app.core.logging import REDACTED_KEYS, configure_logging, drop_secrets, hash_for_logs, stdlib_handler
 
 pytestmark = pytest.mark.unit
@@ -55,3 +57,11 @@ def test_secret_keys_inside_lists_are_dropped() -> None:
     event = {"event": "batch", "items": [{"email": "a@example.com", "status": 422}, "plain"]}
 
     assert drop_secrets(None, "info", event) == {"event": "batch", "items": [{"status": 422}, "plain"]}
+
+
+def test_a_storage_error_code_is_kept() -> None:
+    """It says what to fix (AccessDenied, NoSuchBucket); a `code` field would be dropped."""
+    exc = ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "PutObject")
+    event = {"event": "upload_not_stored", "error_type": "ClientError", "storage_error": error_code(exc)}
+
+    assert drop_secrets(None, "warning", dict(event)) == event

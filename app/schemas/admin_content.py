@@ -6,18 +6,27 @@ import datetime as dt
 import uuid
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.schemas.admin import FeaturedSlot
+from app.core.errors import invalid_field
+from app.core.messages import FieldError
+from app.core.pagination import AdminOffsetParams
+from app.schemas.admin import FeaturedSlot, Order
 from app.schemas.catalogue import (
     Difficulty,
     ExerciseMedia,
     ExerciseType,
     Key,
     MediaStatus,
+    Muscle,
     MuscleGroup,
     Program,
+    Routine,
+    RoutineExercise,
+    SearchText,
 )
+from app.schemas.errors import ErrorBody
+from app.schemas.errors import FieldError as FieldProblem
 from app.schemas.workouts import NO_NUL
 
 ContentStatus = Literal["draft", "published"]
@@ -103,6 +112,12 @@ class FeaturedEntry(BaseModel):
     end: dt.date
 
 
+class FeaturedRow(FeaturedEntry):
+    """A featured entry as the admin's list shows it."""
+
+    item_name: str
+
+
 class ExerciseUsage(BaseModel):
     programs: list[ProgramUse]
     # People's own routines using it: a count, their names are personal.
@@ -111,9 +126,130 @@ class ExerciseUsage(BaseModel):
     featured: FeaturedEntry | None  # live or scheduled
 
 
-class FilterByStatus(BaseModel):
+# --- the list screens' queries (filters as the admin's controls, sorts as its sortable columns) ---
+
+
+class ExerciseFilters(BaseModel):
+    """The Exercises screen's filters and sort; also what its CSV export takes."""
+
+    q: SearchText | None = None  # part of the name
+    category: Key | None = None
+    equipment: Key | None = None
+    difficulty: Difficulty | None = None
+    type: ExerciseType | None = None
     status: ContentStatus | None = None
-    muscle: Key | None = None
+    muscle: Key | None = None  # those mapping it, primary or secondary
+    sort: Literal["name", "category", "difficulty", "status", "updated"] = "name"
+    order: Order = "asc"
+
+
+class ExerciseList(AdminOffsetParams, ExerciseFilters):
+    pass
+
+
+class MuscleList(AdminOffsetParams):
+    q: SearchText | None = None  # part of the name or the common name
+    group: Key | None = None
+
+
+class ProgramList(AdminOffsetParams):
+    q: SearchText | None = None
+    level: Difficulty | None = None
+    access: Literal["free", "premium"] | None = None
+    status: ContentStatus | None = None
+    sort: Literal["name", "days", "level", "access", "routines", "status"] = "name"
+    order: Order = "asc"
+
+
+class FoodList(AdminOffsetParams):
+    q: SearchText | None = None
+    category: Key | None = None
+    diet: Literal["veg", "vegan", "egg", "non_veg"] | None = None
+    sort: Literal["name", "category", "kcal", "protein", "carbs", "fat"] = "name"
+    order: Order = "asc"
+
+
+class FeaturedList(AdminOffsetParams):
+    slot: FeaturedSlot | None = None
+    item_id: Key | None = None  # with `slot`: "is this item featured?"
+
+
+# --- list summaries (the stat tiles over each list) ---
+
+
+class ExercisesSummary(BaseModel):
+    total: int
+    published: int
+    draft: int
+    media_pending: int  # neither an image nor a video yet
+
+
+class ProgramsSummary(BaseModel):
+    total: int
+    published: int
+    draft: int
+    premium: int
+
+
+class FoodsSummary(BaseModel):
+    total: int
+    # Foods with each diet tag (a food can have several).
+    veg: int
+    vegan: int
+    egg: int
+    non_veg: int
+
+
+# --- exercises: bulk actions and CSV import ---
+
+BULK_MAX_IDS = 100
+
+
+class BulkRequest(Input):
+    action: Literal["publish", "unpublish", "delete"]
+    ids: Annotated[list[Key], Field(min_length=1, max_length=BULK_MAX_IDS)]
+
+    @field_validator("ids")
+    @classmethod
+    def each_once(cls, ids: list[str]) -> list[str]:
+        if len(set(ids)) != len(ids):
+            raise invalid_field(FieldError.FIELD_INVALID)
+        return ids
+
+
+class BulkOutcome(BaseModel):
+    id: str
+    result: Literal["done", "blocked"]
+    # Blocked: what the single action would have answered (`conflict` with `details.reason`, `not_found`,
+    # `validation_failed` with `fields`); `request_id` is null.
+    error: ErrorBody | None
+
+
+class BulkResult(BaseModel):
+    results: list[BulkOutcome]  # in the order of `ids`
+
+
+class ImportCounts(BaseModel):
+    create: int
+    update: int
+    unchanged: int
+    error: int
+
+
+class ImportRow(BaseModel):
+    row: int  # the line in the file (the header is line 1)
+    id: str | None  # the exercise it updates; null for a new one
+    name: str
+    action: Literal["create", "update", "unchanged", "error"]
+    fields: dict[str, FieldProblem]  # `error`: what is wrong, by column (`movement_steps[1]`, `id`)
+
+
+class ImportPreview(BaseModel):
+    # Null when any row has an error: fix the file and send it again.
+    token: str | None
+    expires_at: dt.datetime | None
+    counts: ImportCounts
+    rows: list[ImportRow]
 
 
 # --- mapping ---
@@ -147,8 +283,13 @@ class MuscleInput(Input):
     related: Annotated[list[Key], Field(max_length=20)] = []
 
 
+class AdminMuscle(Muscle):
+    updated_at: dt.datetime  # its last change (the admin's "Last updated")
+
+
 class AdminMuscleGroup(MuscleGroup):
     custom: bool  # made in the admin; the spec §6 groups are not
+    muscles: int  # how many muscles are in it (only an empty custom group can be deleted)
 
 
 class NewGroup(Input):
@@ -167,8 +308,20 @@ class MuscleSummary(BaseModel):
 # --- programs ---
 
 
+class AdminRoutineExercise(RoutineExercise):
+    """With the exercise's name and status, so the program editor names every saved row."""
+
+    name: str
+    status: ContentStatus
+
+
+class AdminRoutine(Routine):
+    exercises: list[AdminRoutineExercise]  # type: ignore[assignment]  # narrower rows, same field
+
+
 class AdminProgram(Program):
     status: ContentStatus
+    routines: list[AdminRoutine]  # type: ignore[assignment]
 
 
 class RoutineExerciseInput(Input):
@@ -177,6 +330,9 @@ class RoutineExerciseInput(Input):
     reps: Annotated[str, Field(max_length=60, pattern=NO_NUL)]
     rest_s: int
     notes: ShortText | None = None
+    # Read-only (AdminRoutineExercise): the admin saves the program as it read it; these are ignored.
+    name: ShortText | None = None
+    status: ContentStatus | None = None
 
 
 class RoutineInput(Input):

@@ -62,8 +62,9 @@ Type shorthand below: `uuid`, `text(n)` = text with `CHECK (char_length(col) <= 
 | deleted_at | ts NULL | set when deletion is requested; the row is then purged (§16) |
 | restored_at | ts NULL | `0024`: when the database was last restored from a backup with this account in it; written for every account by `scripts/after_restore.py`, read in `GET /v1/me` (API.md §4.6 item 11) |
 
-Indexes: unique(email). (status) and (last_active_at) come with the admin user list (phase 9), the first query
-that filters on them.
+Indexes: unique(email), (created_at, id) for the admin Users list. No index on (status) or (last_active_at): the
+list's filters on them stay at or under 45 ms p95 at 100k users without one (2026-12-25), and an index on
+last_active_at would turn its hourly update into a non-HOT write.
 
 ### `user_roles` §22
 Staff roles only (everyone is a `user` without a row).
@@ -72,6 +73,7 @@ Staff roles only (everyone is a `user` without a row).
 | user_id | uuid UNIQUE FK users CASCADE | one staff role per person (admin_demo.json) |
 | role | text NOT NULL | CHECK in (`admin`, `content_editor`, `support`) |
 | granted_by | uuid NULL FK users SET NULL | indexed (FK; a deleted granter sets NULL) |
+| notifications_seen_at | timestamptz NULL | when they last marked the admin's notifications seen; newer ones are unread (migration 0004, 2026-12-25). The notifications themselves are not stored: they are read from `user_reports` and `media_uploads` (API.md §19 "Top bar"). Goes with the role row (CASCADE); staff operational data, not in the person's export |
 
 ### `auth_identities` (Google / Apple sign-in; pending.md #13)
 | user_id | uuid FK | |
@@ -89,7 +91,7 @@ UNIQUE (provider, subject); index (user_id).
 | token_hash | bytea NOT NULL | SHA-256 of the live refresh token's id; tokens are never stored. The token it replaced is recognised through its derived successor (15 s after `rotated_at`), so one hash is enough (user decision 2026-12-10) |
 | rotated_at | ts NULL | last real rotation |
 | expires_at | ts NOT NULL | the sign-in's end: 30 days after a phone sign-in, 12 hours after an admin sign-in; not extended by refresh |
-| revoked_at | ts NULL | logout, reset, theft, suspension, staff idle limit (an admin sign-in not refreshed for more than `ADMIN_IDLE_MINUTES`) |
+| revoked_at | ts NULL | logout, reset, theft, suspension |
 | created_at | ts | the sign-in |
 | last_used_at | ts | last refresh |
 No `updated_at`. Built by the phase 1 migration `0001` (edited in place before any deploy). Index (expires_at)
@@ -734,8 +736,9 @@ Index (received_at) (`0017`): the nightly purge deletes rows older than `retenti
 | details | jsonb | before/after of changed fields for content; never personal data |
 | request_id | uuid NULL | |
 | created_at | ts | (no updated_at) |
-Index (created_at, id) for the admin Audit list (keyset, newest first; `0013`). No index on (target_type,
-target_id) or actor_user_id yet: nothing filters by them; they come with the first screen or job that does.
+Index (created_at, id) for the admin Audit list (keyset, newest first; `0013`). Index `ix_audit_logs_target_type_target_id_created_at`
+(target_type, target_id, created_at) `WHERE action <> 'user.view'` for a user page's Recent activity (one account's
+newest entries; page openings, most of the rows, are never shown there; `0005`, 2026-12-25). No index on actor_user_id: nothing filters by it.
 Append-only in the database: a `BEFORE UPDATE OR DELETE` trigger raises (`0015`), whatever the role, except a
 DELETE of a row older than `interval '2 years'` (`0017`, D-9): the floor is in the database, so no setting or
 bug can delete younger history; the nightly purge deletes rows older than `retention.audit_log_months` (≥ 24).
@@ -743,7 +746,8 @@ A `BEFORE TRUNCATE` statement trigger refuses TRUNCATE (`0018`), which row trigg
 can still disable triggers, so production splits the roles (phase 11, pending.md): migrations run as the owner;
 the app's role gets SELECT, INSERT and DELETE on this table (DELETE for the nightly purge, which the trigger limits
 to rows over 2 years old), never TRUNCATE or ownership. In dev the app owns the database. Phase 1 writes `staff.create`, `password.reset`,
-`password.change`, `email.change`.
+`password.change`, `email.change`. The admin's user page (2026-12-25) writes `user.role` (details `{from, to}`, the
+two roles) and `user.password_reset` (no details).
 
 ### `user_reports` (admin Reports; `admin_demo.json reports`)
 | type | text | CHECK in (`content_error`, `bug`, `coach_answer`) |
@@ -772,7 +776,8 @@ and deletion.
 compares it with the CHECK, and a new key needs a one-line migration. **Every key has a row** (user decision
 2026-12-10): seeded with its default by `ensure_config_defaults` (one `INSERT … ON CONFLICT (key) DO NOTHING`, at
 API startup and in `make seed`; `updated_by` NULL), and admin edits update it. A saved value is never overwritten;
-a deleted row comes back on the next start; a new key gets its row on the next deploy.
+a deleted row comes back on the next start; a new key gets its row on the next deploy. The `admin_sign_in` key (staff "Remember me",
+`0006`) was removed by the user on 2026-12-26: `0007` deletes its row and drops it from the CHECK.
 
 | Key | Value | Who reads it |
 |---|---|---|

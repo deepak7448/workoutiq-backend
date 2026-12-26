@@ -1,4 +1,4 @@
-.PHONY: up down dev local worker minio bucket migrate seed seed-sync revision lint fmt type test check messages email-previews openapi
+.PHONY: up down dev local worker minio bucket migrate migrate-local seed seed-sync revision lint fmt type test check messages email-previews openapi
 
 # Postgres and Redis run natively on this machine for now (user decision 2026-12-10);
 # docker/docker-compose.yml is kept for later.
@@ -29,6 +29,11 @@ bucket:
 
 migrate:
 	uv run alembic upgrade head
+# The same against the local database, whatever .env says (it may point at live). Override with
+# `make migrate-local LOCAL_DATABASE_URL=...`.
+LOCAL_DATABASE_URL ?= postgresql+asyncpg://workoutiq:workoutiq@localhost:5432/workoutiq
+migrate-local:
+	ENV=dev DATABASE_URL=$(LOCAL_DATABASE_URL) uv run alembic upgrade head
 
 # Loads seed_data/ (a copy of fitzone-design/data); safe to re-run. `make seed args=--check` only checks the files.
 seed:

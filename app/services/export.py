@@ -73,6 +73,7 @@ SERVER_ONLY = (
     "sign_in_links",
     "reports",
     "coach_usage",
+    "staff_roles",
     # Not on the phone's list until the phone exports its own exercises and foods.
     "own_exercises",
     "own_foods",
@@ -456,4 +457,5 @@ class ExportService:
             ],
             "reports": await repo.reports(session, user_id),
             "coach_usage": await repo.coach_usage(session, user_id),
+            "staff_roles": await repo.staff_roles(session, user_id),
         }

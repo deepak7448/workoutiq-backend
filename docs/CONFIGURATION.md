@@ -77,8 +77,18 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `MAX_ROUTINES` | `app/services/routines.py` | code | abuse bound: 200 custom routines per person while `plans.limits_enabled` is off (422) |
 | `PURCHASE_CHECKS_PER_HOUR` | `app/api/deps.py` | code | rate limit protecting the stores' API quotas: 30 purchase checks/h per person (verify counts one, restore one per distinct proof) |
 | `purchase_limit` | `app/api/deps.py` | code | the verify route's use of `PURCHASE_CHECKS_PER_HOUR` (window 1 h) |
+| `IMPORTS_PER_HOUR` | `app/api/v1/admin_catalogue.py` | code | rate limit protecting the server: 20 exercise CSV import previews an hour per staff member (each reads and checks a whole file; ARCHITECTURE §9 admin uploads) |
+| `MAX_ROWS` | `app/services/admin/exercise_csv.py` | code | one request's work: an exercises CSV export or import holds at most 1,000 rows (one bound both ways, so any export imports back; 1,000 new exercises take about 4 s to preview and 4 s to apply, measured 2026-12-25 after the security fixes; only apply holds the exercises lock) |
+| `MAX_FILE_BYTES` | `app/services/admin/exercise_csv.py` | code | upload bound: an import file is at most 4 MB (the catalogue's 277 exercises export to about 0.3 MB) |
+| `PREVIEW_TTL` | `app/services/admin/exercise_csv.py` | code | protocol: an import preview can be applied for 15 minutes |
+| `SHOWN_CHARACTERS` | `app/services/admin/exercise_csv.py` | code | response bound: a preview row echoes at most 120 characters of a cell's id and name (a cell can hold 128 KB) |
+| `LOCK_TIMEOUT` | `app/services/admin/exercise_csv.py` | code | protocol: an import waits at most 5 s for exercises someone else is saving (preview 503, apply 409 `import_outdated`) instead of hanging |
+| `HITS_PER_TYPE` | `app/services/admin/top_bar.py` | code | UI shape: the top bar's search shows 5 hits per type |
+| `NOTIFICATION_DAYS` | `app/services/admin/top_bar.py` | code | the bell covers 30 days (bounds the query; older items are dealt with on the lists) |
 | `REPORTS_PER_DAY` | `app/services/admin/people.py` | code | rate limit bounding spam the support team reads: 20 saved reports in any 24 h per person (replays and refused reports don't count; fix round 2026-12-11) |
-| `SERIES_DAYS` | `app/services/admin/overview.py` | code | the dashboard charts' 14 days, the length the admin's chart draws (protocol with the admin) |
+| `RECENT_EVENTS` | `app/services/admin/people.py` | code | UI shape: a user page's Recent activity shows the 10 latest account events (protocol with the admin) |
+| `ActivityDays` | `app/schemas/admin.py` | code | a user page's chart: 7, 14 (default) or 30 days; a person's daily counts beyond a month aren't needed (review 2026-12-25; another value is 422) |
+| `DashboardDays` | `app/schemas/admin.py` | code | the dashboard's ranges, 7, 14 (default), 30 or 90 days: the admin's range picker (protocol with the admin; another value is 422) |
 | `RECENT_AUDIT_ROWS` | `app/services/admin/overview.py` | code | the dashboard's 6 latest audit entries, the admin's card size (protocol with the admin) |
 | `EXERCISE_NAME_MAX` | `app/services/admin/content.py` | code | protocol with the admin: its exercise-name rule (60 characters, content.ts) |
 | `KEY_MAX` | `app/services/admin/content.py` | code | protocol: new catalogue ids stay inside the key pattern's 64 characters |
@@ -217,6 +227,9 @@ distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks)
 | `MAX_DEVICE_NAME`, `MAX_HEART_RATE_REF` | `app/schemas/imports.py` | protocol bounds (D-16: Bluetooth's 248) |
 | `KEY_MAX_LENGTH`; `Field`/`StringConstraints` limits in `app/schemas/*` (names, heights, weights, tape, text lengths) | `app/schemas/` | parsing bounds and DB CHECKs |
 | `DEFAULT_LIMIT`, `CATALOGUE_MAX_LIMIT`, `PERSONAL_MAX_LIMIT`, `FULL_WORKOUTS_MAX_LIMIT`, `CURSOR_MAX_LENGTH` | `app/core/pagination.py` | page sizes (protocol and load) |
+| `ADMIN_PAGE_SIZE` (25), `ADMIN_CURSOR_MAX_LENGTH` (1,000), `ADMIN_MAX_PAGE` (10,000) | `app/core/pagination.py` | the admin table's page (user 2026-12-25), its cursor bound (protocol) and the furthest page number (offset bound) |
+| `BULK_MAX_IDS` (100) | `app/schemas/admin_content.py` | one bulk request's work (2026-12-25) |
+| `REPORT_STATUS_RANK`, `LEVEL_RANK`, `NEVER` | `app/repositories/admin.py`, `admin_content.py`, `admin_lists.py` | sort orders the admin shows, not settings |
 | `EARLIEST`, `LATEST`, `MAX_OFFSET` | `app/core/instants.py` | timezone and date bounds |
 | `OUTAGE_RETRY_AFTER_S` | `app/core/errors.py` | protocol (`Retry-After`) |
 | `MIN_SECRET_BYTES` | `app/core/config.py` | security |
@@ -233,7 +246,6 @@ distinct proof), `webhooks_refused` 60 refused calls/min per IP (store webhooks)
 | `STOP_GRACE_S`, `RESTART_DELAY_S` | `app/worker/inline.py` | infrastructure (`JOBS_MODE=inline`): running jobs get 20 s to finish when the API stops (arq queues the rest again); a worker loop ended by a Redis error starts again after 5 s |
 | `JOBS_MODE`, `CRON_SECRET` | env (`app/core/config.py`) | deployment: where jobs run (ARCHITECTURE §10.2) and the outside scheduler's key; not product settings |
 | JWT lifetimes (`ACCESS_TOKEN_TTL_S` 60–900, `REFRESH_TOKEN_TTL_DAYS` 1–90, `ADMIN_REFRESH_TOKEN_TTL_HOURS` 1–12) | env (`app/core/config.py`) | security, per deploy; staff sign-ins end 12 h after login (admin security review S1, user 2026-12-23): a staff session holds the admin's powers, so a left-open or stolen browser session must not last weeks. Bounds checked at settings load, so a typo can't start the server (sign-in review R5) |
-| Staff idle limit (`ADMIN_IDLE_MINUTES`, 45, 45–60) | env (`app/core/config.py`) | security (sign-in review R1, user 2026-12-23): an admin sign-in not refreshed for more than this ends on its next refresh or password change. 45 = the admin's own 30-minute idle sign-out + one access-token life of up to 15 minutes, so it never ends a session the admin still treats as live; hence the lower bound of 45 (staff session review S2, 2026-12-23) |
 | `ALLOWED_HOSTS` (JSON list; dev/test default `localhost`, `127.0.0.1`, `testserver`) | env (`app/core/config.py`) | security, per deploy: the API domain (infra/ sets it); staging and prod refuse `*` and local names |
 | `HEALTH_PATHS` | `app/middleware/trusted_host.py` | protocol: `/healthz`, `/readyz` skip the Host check (the ALB's health check sends the task's IP) |
 

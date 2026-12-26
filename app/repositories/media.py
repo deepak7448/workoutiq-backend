@@ -4,14 +4,15 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import Select, select
+from sqlalchemy import Row, Select, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.core.pagination import CataloguePage, CatalogueParams
+from app.core.pagination import AdminPage
 from app.models.catalogue import Exercise, ExerciseMedia, MediaFile
-from app.repositories.catalogue import page
+from app.repositories.admin_lists import offset_page, ordered
+from app.schemas.admin_assets import MediaList
 
 
 def media_query() -> Select[Exercise]:
@@ -25,8 +26,33 @@ def media_query() -> Select[Exercise]:
     )
 
 
-async def media_rows(session: AsyncSession, params: CatalogueParams) -> CataloguePage[Exercise]:
-    return await page(session, media_query().order_by(Exercise.name, Exercise.key), params)
+def slot_status(kind: str) -> Any:
+    """A slot's status as the admin shows it (an exercise made in the admin has no slot until an upload)."""
+    status = select(ExerciseMedia.status).where(
+        ExerciseMedia.exercise_id == Exercise.id, ExerciseMedia.kind == kind
+    )
+    return func.coalesce(status.scalar_subquery(), "pending")
+
+
+async def media_rows(session: AsyncSession, params: MediaList) -> AdminPage[Exercise]:
+    query = media_query()
+    if params.q:
+        query = query.where(Exercise.name.icontains(params.q, autoescape=True))
+    if params.status:
+        query = query.where(or_(slot_status("image") == params.status, slot_status("video") == params.status))
+    sorts = {"name": Exercise.name, "image": slot_status("image"), "video": slot_status("video")}
+    order = ordered(sorts[params.sort], Exercise.id, params.order == "desc")
+    return await offset_page(session, query, order, params)
+
+
+async def media_summary(session: AsyncSession) -> Row[int, int, int]:
+    """(total, images ready, videos ready) over the rows `media_rows` lists, in one query."""
+    query = select(
+        func.count(),
+        func.count().filter(slot_status("image") == "ready"),
+        func.count().filter(slot_status("video") == "ready"),
+    ).where(Exercise.archived_at.is_(None))
+    return (await session.execute(query)).one()
 
 
 async def media_row(session: AsyncSession, key: str) -> Exercise | None:

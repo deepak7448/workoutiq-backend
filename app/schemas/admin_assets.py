@@ -7,11 +7,28 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.pagination import AdminOffsetParams
+from app.schemas.admin import Order
 from app.schemas.admin_content import ContentStatus
-from app.schemas.catalogue import MediaStatus
+from app.schemas.catalogue import MediaStatus, SearchText
 from app.schemas.uploads import MB, VIDEO_MAX_MB, VideoType
 
 MediaKind = Literal["image", "video"]
+
+
+class MediaList(AdminOffsetParams):
+    q: SearchText | None = None  # part of the exercise name
+    status: MediaStatus | None = None  # either slot has it
+    sort: Literal["name", "image", "video"] = "name"
+    order: Order = "asc"
+
+
+class MediaSummary(BaseModel):
+    """The Exercise media page's tiles, over the exercises `GET /v1/admin/media` lists."""
+
+    total: int
+    images_ready: int
+    videos_ready: int
 
 
 class VideoUploadRequest(BaseModel):

@@ -12,6 +12,7 @@ from app.api.v1 import (
     admin_programs,
     admin_reports,
     admin_subscriptions,
+    admin_top_bar,
     admin_users,
     ai_coach,
     auth,
@@ -38,6 +39,7 @@ from app.api.v1 import (
 )
 from app.schemas.errors import ErrorResponse
 from app.schemas.uploads import ADMIN_IMAGE_MAX_MB, MAX_PHOTO_BYTES, MB
+from app.services.admin.exercise_csv import MAX_FILE_BYTES as CSV_MAX_BYTES
 
 # Each router carries its full "/api/v1/..." prefix, so scope["route"].path is the whole route template for
 # the access log (FastAPI 0.166 keeps an include prefix out of the route's own path).
@@ -50,6 +52,7 @@ ROUTE_BODY_LIMITS = {
     r"PUT /api/v1/progress-photos/[^/]+": MAX_PHOTO_BYTES,
     r"PUT /api/v1/me/avatar": MAX_PHOTO_BYTES,
     r"PUT /api/v1/admin/media/[^/]+/image": ADMIN_IMAGE_MAX_MB * MB,
+    r"POST /api/v1/admin/exercises/import": CSV_MAX_BYTES,
 }
 
 api_router = APIRouter(responses={"default": {"model": ErrorResponse}}, max_body_size=MAX_JSON_BODY_BYTES)
@@ -58,6 +61,7 @@ api_router.include_router(users.router)
 api_router.include_router(meta.router)
 api_router.include_router(admin_config.router)
 api_router.include_router(admin_dashboard.router)
+api_router.include_router(admin_top_bar.router)
 api_router.include_router(admin_users.router)
 api_router.include_router(admin_reports.router)
 api_router.include_router(admin_subscriptions.router)

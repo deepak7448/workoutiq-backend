@@ -3,19 +3,35 @@ and featured slots. The admin sees drafts too; archived rows are gone from its l
 
 import uuid
 from collections.abc import Sequence
-from datetime import date
-from typing import Any
+from datetime import date, timedelta
+from typing import Any, get_args
 
-from sqlalchemy import Integer, Row, Select, cast, delete, func, or_, select, text, update
+from sqlalchemy import (
+    ColumnElement,
+    Integer,
+    Row,
+    Select,
+    case,
+    cast,
+    delete,
+    exists,
+    func,
+    or_,
+    select,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.core.pagination import CataloguePage, CatalogueParams
+from app.core.pagination import AdminPage
 from app.models.catalogue import (
     AnatomicalMuscle,
     Equipment,
     Exercise,
+    ExerciseMedia,
     ExerciseMuscle,
     FeaturedItem,
     MuscleGroup,
@@ -26,7 +42,22 @@ from app.models.catalogue import (
 from app.models.configuration import ConfigKey, Configuration
 from app.models.nutrition import FoodPortion, MealPlanItem, NutritionFood, UserMeal
 from app.models.programs import WorkoutPlan, WorkoutPlanExercise, WorkoutPlanRoutine, WorkoutPlanSchedule
-from app.repositories.catalogue import EXERCISE_CARD, foods_query, muscles_query, page, with_muscle
+from app.repositories.admin_lists import NEVER, count, offset_page, ordered
+from app.repositories.catalogue import (
+    EXERCISE_CARD,
+    foods_query,
+    muscles_query,
+    with_muscle,
+)
+from app.schemas.admin_content import (
+    ExerciseFilters,
+    ExerciseList,
+    FeaturedList,
+    FoodList,
+    MuscleList,
+    ProgramList,
+)
+from app.schemas.catalogue import Difficulty
 
 # Audit target types whose ids are catalogue keys, with the column that names them.
 NAMED_KEYS: dict[str, tuple[Any, Any]] = {
@@ -107,6 +138,18 @@ async def lock(session: AsyncSession, name: str) -> None:
     await session.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"), {"key": name})
 
 
+async def lock_timeout(session: AsyncSession, wait: timedelta) -> None:
+    """For this transaction: a lock not had within `wait` fails the statement (`lock_failed`) instead of
+    waiting on."""
+    milliseconds = f"{wait // timedelta(milliseconds=1)}ms"
+    await session.execute(text("SELECT set_config('lock_timeout', :wait, true)"), {"wait": milliseconds})
+
+
+def lock_failed(error: DBAPIError) -> bool:
+    """Postgres gave up on a lock: lock_timeout (55P03), or two writers waited for each other (40P01)."""
+    return getattr(error.orig, "sqlstate", None) in ("55P03", "40P01")
+
+
 async def bump_catalog_version(session: AsyncSession) -> None:
     """Phones and caches see the change: the catalogue's ETags follow this number (one statement, like the
     seed's, so two writers never write the same number)."""
@@ -149,15 +192,62 @@ def admin_exercises() -> Select[Exercise]:
     )
 
 
-async def exercises(
-    session: AsyncSession, status: str | None, muscle: str | None, params: CatalogueParams
-) -> CataloguePage[Exercise]:
-    query = admin_exercises().order_by(Exercise.name, Exercise.key)
-    if status:
-        query = query.where(Exercise.status == status)
-    if muscle:
-        query = query.where(with_muscle(muscle))
-    return await page(session, query, params)
+EXERCISE_SORTS: dict[str, Any] = {
+    "name": Exercise.name,
+    "category": Exercise.category,
+    "difficulty": Exercise.difficulty,
+    "status": Exercise.status,
+    "updated": func.coalesce(Exercise.admin_edited_at, NEVER),
+}
+
+
+def exercise_matches(q: str) -> ColumnElement[bool]:
+    """The Exercises list's `q` (and the top bar's search): part of the name, any case."""
+    return Exercise.name.icontains(q, autoescape=True)
+
+
+def filtered_exercises(params: ExerciseFilters) -> Select[Exercise]:
+    """The Exercises screen's query, in its order (its list and its CSV export)."""
+    query = admin_exercises()
+    if params.q:
+        query = query.where(exercise_matches(params.q))
+    if params.category:
+        query = query.where(Exercise.category == params.category)
+    if params.equipment:
+        uses = (
+            select(exercise_equipment.c.exercise_id)
+            .join(Equipment, Equipment.id == exercise_equipment.c.equipment_id)
+            .where(Equipment.key == params.equipment)
+        )
+        query = query.where(Exercise.id.in_(uses))
+    if params.difficulty:
+        query = query.where(Exercise.difficulty == params.difficulty)
+    if params.type:
+        query = query.where(Exercise.exercise_type == params.type)
+    if params.status:
+        query = query.where(Exercise.status == params.status)
+    if params.muscle:
+        query = query.where(with_muscle(params.muscle))
+    return query
+
+
+def exercise_order(params: ExerciseFilters) -> list[Any]:
+    return ordered(EXERCISE_SORTS[params.sort], Exercise.id, params.order == "desc")
+
+
+async def exercises(session: AsyncSession, params: ExerciseList) -> AdminPage[Exercise]:
+    return await offset_page(session, filtered_exercises(params), exercise_order(params), params)
+
+
+async def exercises_for_export(
+    session: AsyncSession, params: ExerciseFilters, limit: int
+) -> tuple[int, Sequence[Exercise]]:
+    """How many match, and every one of them while there are at most `limit` (else none)."""
+    query = filtered_exercises(params)
+    total = await count(session, query)
+    if total > limit:
+        return total, []
+    return total, (await session.scalars(query.order_by(*exercise_order(params)))).all()
 
 
 async def exercise(session: AsyncSession, key: str, lock: bool = False) -> Exercise | None:
@@ -165,6 +255,16 @@ async def exercise(session: AsyncSession, key: str, lock: bool = False) -> Exerc
     if lock:
         query = query.with_for_update(of=Exercise)
     return await session.scalar(query)
+
+
+async def exercises_by_key(session: AsyncSession, keys: set[str], lock: bool) -> dict[str, Exercise]:
+    """The live exercises with these keys; `lock`: locked in id order (so two callers never lock in turn)."""
+    if not keys:
+        return {}
+    query = admin_exercises().where(Exercise.key.in_(keys)).order_by(Exercise.id)
+    if lock:
+        query = query.with_for_update(of=Exercise)
+    return {row.key: row for row in await session.scalars(query)}
 
 
 async def taken(session: AsyncSession, column: Any, value: str, except_id: uuid.UUID | None) -> bool:
@@ -176,8 +276,8 @@ async def taken(session: AsyncSession, column: Any, value: str, except_id: uuid.
     return await session.scalar(query) is not None
 
 
-async def equipment_ids(session: AsyncSession, keys: list[str]) -> dict[str, uuid.UUID]:
-    rows = await session.execute(select(Equipment.key, Equipment.id).where(Equipment.key.in_(keys)))
+async def equipment_ids(session: AsyncSession) -> dict[str, uuid.UUID]:
+    rows = await session.execute(select(Equipment.key, Equipment.id))
     return {key: row_id for key, row_id in rows}
 
 
@@ -267,8 +367,22 @@ async def exercises_mapping(session: AsyncSession, muscle_id: uuid.UUID) -> Sequ
 # --- muscles and groups ---
 
 
-async def muscles(session: AsyncSession, params: CatalogueParams) -> CataloguePage[AnatomicalMuscle]:
-    return await page(session, muscles_query().order_by(AnatomicalMuscle.key), params)
+def muscle_matches(q: str) -> ColumnElement[bool]:
+    return or_(
+        AnatomicalMuscle.display_name.icontains(q, autoescape=True),
+        AnatomicalMuscle.common_name.icontains(q, autoescape=True),
+    )
+
+
+async def muscles(session: AsyncSession, params: MuscleList) -> AdminPage[AnatomicalMuscle]:
+    query = muscles_query()
+    if params.q:
+        query = query.where(muscle_matches(params.q))
+    if params.group:
+        query = query.where(
+            AnatomicalMuscle.group_id.in_(select(MuscleGroup.id).where(MuscleGroup.key == params.group))
+        )
+    return await offset_page(session, query, [AnatomicalMuscle.key], params)
 
 
 async def muscle(session: AsyncSession, key: str, lock: bool = False) -> AnatomicalMuscle | None:
@@ -303,6 +417,12 @@ async def group_has_muscles(session: AsyncSession, group_id: uuid.UUID) -> bool:
     return await session.scalar(query) is not None
 
 
+async def group_muscle_counts(session: AsyncSession) -> dict[uuid.UUID, int]:
+    """Per group id: its muscles, in one grouped query (groups with none are absent)."""
+    query = select(AnatomicalMuscle.group_id, func.count()).group_by(AnatomicalMuscle.group_id)
+    return {group_id: count for group_id, count in await session.execute(query)}
+
+
 async def mapped_exercise_counts(session: AsyncSession) -> dict[str, int]:
     """Per muscle key: the exercises (not archived) that map it, in one grouped query."""
     query = (
@@ -331,8 +451,43 @@ def admin_programs() -> Select[WorkoutPlan]:
     )
 
 
-async def programs(session: AsyncSession, params: CatalogueParams) -> CataloguePage[WorkoutPlan]:
-    return await page(session, admin_programs().order_by(WorkoutPlan.name, WorkoutPlan.key), params)
+# The admin's order of levels (easiest first), for sorting programs by level.
+LEVEL_RANK = {level: rank for rank, level in enumerate(get_args(Difficulty))}
+
+
+def program_sorts() -> dict[str, Any]:
+    live_routines = (
+        select(func.count())
+        .where(WorkoutPlanRoutine.plan_id == WorkoutPlan.id, WorkoutPlanRoutine.archived_at.is_(None))
+        .scalar_subquery()
+    )
+    return {
+        "name": WorkoutPlan.name,
+        "days": WorkoutPlan.days_per_week,
+        # The admin's order of levels; a draft without one goes last.
+        "level": case(LEVEL_RANK, value=WorkoutPlan.level, else_=len(LEVEL_RANK)),
+        "access": WorkoutPlan.access,
+        "routines": live_routines,
+        "status": WorkoutPlan.status,
+    }
+
+
+def program_matches(q: str) -> ColumnElement[bool]:
+    return WorkoutPlan.name.icontains(q, autoescape=True)
+
+
+async def programs(session: AsyncSession, params: ProgramList) -> AdminPage[WorkoutPlan]:
+    query = admin_programs()
+    if params.q:
+        query = query.where(program_matches(params.q))
+    if params.level:
+        query = query.where(WorkoutPlan.level == params.level)
+    if params.access:
+        query = query.where(WorkoutPlan.access == params.access)
+    if params.status:
+        query = query.where(WorkoutPlan.status == params.status)
+    order = ordered(program_sorts()[params.sort], WorkoutPlan.id, params.order == "desc")
+    return await offset_page(session, query, order, params)
 
 
 async def program(session: AsyncSession, key: str, lock: bool = False) -> WorkoutPlan | None:
@@ -404,9 +559,30 @@ async def clear_routine_exercises(session: AsyncSession, routine_ids: list[uuid.
 # --- foods ---
 
 
-async def foods(session: AsyncSession, params: CatalogueParams) -> CataloguePage[NutritionFood]:
-    query = foods_query().order_by(NutritionFood.display_name, NutritionFood.key)
-    return await page(session, query, params)
+FOOD_SORTS: dict[str, Any] = {
+    "name": NutritionFood.display_name,
+    "category": NutritionFood.category,
+    "kcal": NutritionFood.kcal_100g,
+    "protein": NutritionFood.protein_g_100g,
+    "carbs": NutritionFood.carbs_g_100g,
+    "fat": NutritionFood.fat_g_100g,
+}
+
+
+def food_matches(q: str) -> ColumnElement[bool]:
+    return NutritionFood.display_name.icontains(q, autoescape=True)
+
+
+async def foods(session: AsyncSession, params: FoodList) -> AdminPage[NutritionFood]:
+    query = foods_query()
+    if params.q:
+        query = query.where(food_matches(params.q))
+    if params.category:
+        query = query.where(NutritionFood.category == params.category)
+    if params.diet:
+        query = query.where(NutritionFood.diet_tags.contains([params.diet]))
+    order = ordered(FOOD_SORTS[params.sort], NutritionFood.id, params.order == "desc")
+    return await offset_page(session, query, order, params)
 
 
 async def food(session: AsyncSession, key: str, lock: bool = False) -> NutritionFood | None:
@@ -427,9 +603,14 @@ async def portions_in_use(session: AsyncSession, food_id: uuid.UUID) -> set[str]
 # --- featured ---
 
 
-async def featured(session: AsyncSession, params: CatalogueParams) -> CataloguePage[FeaturedItem]:
-    query = select(FeaturedItem).order_by(FeaturedItem.slot, FeaturedItem.start_on.desc(), FeaturedItem.id)
-    return await page(session, query, params)
+async def featured(session: AsyncSession, params: FeaturedList) -> AdminPage[FeaturedItem]:
+    query = select(FeaturedItem)
+    if params.slot:
+        query = query.where(FeaturedItem.slot == params.slot)
+    if params.item_id:
+        query = query.where(FeaturedItem.item_key == params.item_id)
+    order = [FeaturedItem.slot, FeaturedItem.start_on.desc(), FeaturedItem.id]
+    return await offset_page(session, query, order, params)
 
 
 async def featured_item(session: AsyncSession, item_id: uuid.UUID) -> FeaturedItem | None:
@@ -464,3 +645,82 @@ async def published_item(session: AsyncSession, slot: str, key: str) -> bool:
             WorkoutPlan.archived_at.is_(None),
         )
     return await session.scalar(query) is not None
+
+
+# --- list summaries (one pass over each table) ---
+
+
+async def exercises_summary(session: AsyncSession) -> Row[int, int, int, int]:
+    """(total, published, draft, media_pending) of the live exercises; media pending = no slot has a file."""
+    has_file = exists().where(ExerciseMedia.exercise_id == Exercise.id, ExerciseMedia.status == "ready")
+    query = select(
+        func.count(),
+        func.count().filter(Exercise.status == "published"),
+        func.count().filter(Exercise.status == "draft"),
+        func.count().filter(~has_file),
+    ).where(Exercise.archived_at.is_(None))
+    return (await session.execute(query)).one()
+
+
+async def programs_summary(session: AsyncSession) -> Row[int, int, int, int]:
+    """(total, published, draft, premium) of the live catalogue programs."""
+    query = select(
+        func.count(),
+        func.count().filter(WorkoutPlan.status == "published"),
+        func.count().filter(WorkoutPlan.status == "draft"),
+        func.count().filter(WorkoutPlan.access == "premium"),
+    ).where(WorkoutPlan.kind == "program", WorkoutPlan.archived_at.is_(None))
+    return (await session.execute(query)).one()
+
+
+async def foods_summary(session: AsyncSession, diets: Sequence[str]) -> tuple[int, ...]:
+    """(total, then one count per diet tag in `diets`) of the live foods."""
+    per_diet = (func.count().filter(NutritionFood.diet_tags.contains([diet])) for diet in diets)
+    query = select(func.count(), *per_diet).where(NutritionFood.archived_at.is_(None))
+    return tuple((await session.execute(query)).one())
+
+
+# --- the top bar's search: each list's own `q`, a few rows, names only ---
+
+
+async def search_exercises(session: AsyncSession, q: str, limit: int) -> Sequence[Row[str, str, str]]:
+    query = (
+        select(Exercise.key, Exercise.name, Exercise.category)
+        .where(Exercise.archived_at.is_(None), exercise_matches(q))
+        .order_by(Exercise.name, Exercise.id)
+        .limit(limit)
+    )
+    return (await session.execute(query)).all()
+
+
+async def search_programs(
+    session: AsyncSession, q: str, limit: int
+) -> Sequence[Row[str | None, str, str | None]]:
+    query = (
+        select(WorkoutPlan.key, WorkoutPlan.name, WorkoutCategory.name)
+        .outerjoin(WorkoutCategory, WorkoutCategory.id == WorkoutPlan.category_id)
+        .where(WorkoutPlan.kind == "program", WorkoutPlan.archived_at.is_(None), program_matches(q))
+        .order_by(WorkoutPlan.name, WorkoutPlan.id)
+        .limit(limit)
+    )
+    return (await session.execute(query)).all()
+
+
+async def search_foods(session: AsyncSession, q: str, limit: int) -> Sequence[Row[str, str, str]]:
+    query = (
+        select(NutritionFood.key, NutritionFood.display_name, NutritionFood.category)
+        .where(NutritionFood.archived_at.is_(None), food_matches(q))
+        .order_by(NutritionFood.display_name, NutritionFood.id)
+        .limit(limit)
+    )
+    return (await session.execute(query)).all()
+
+
+async def search_muscles(session: AsyncSession, q: str, limit: int) -> Sequence[Row[str, str, str]]:
+    query = (
+        select(AnatomicalMuscle.key, AnatomicalMuscle.display_name, AnatomicalMuscle.common_name)
+        .where(muscle_matches(q))
+        .order_by(AnatomicalMuscle.display_name, AnatomicalMuscle.id)
+        .limit(limit)
+    )
+    return (await session.execute(query)).all()

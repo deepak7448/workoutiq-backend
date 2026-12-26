@@ -35,6 +35,19 @@ async def test_the_check_lists_exactly_the_config_keys(api: Api) -> None:
     assert in_database == {f"'{key}'" for key in ConfigKey}
 
 
+async def test_a_removed_keys_row_is_ignored_until_its_migration_runs(api: Api) -> None:
+    """New code on the schema before the migration that drops the key (e.g. `admin_sign_in`, 0007)."""
+    async with api.db() as session:
+        await session.execute(text("ALTER TABLE configuration DROP CONSTRAINT ck_configuration_key"))
+        session.add(Configuration(key="admin_sign_in", value={"remember_days": 30}))
+        await session.flush()
+
+        saved = await configuration.saved_values(session)
+        await session.rollback()
+
+    assert "admin_sign_in" not in saved
+
+
 async def test_a_saved_change_shows_once_the_cache_expires(api: Api) -> None:
     now = [0.0]
     cache = ConfigCache(ttl_s=60, clock=lambda: now[0])

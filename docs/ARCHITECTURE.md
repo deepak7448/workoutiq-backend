@@ -290,7 +290,7 @@ exception handlers turn AppError / HTTPException / ValidationError / anything el
 | Token | Form | Life | Where kept |
 |---|---|---|---|
 | Access | JWT (HS256, `kid` header so keys can rotate), claims: `iss` (`workoutiq-<env>`), `aud` (`workoutiq-api`), `typ`, `sub` (user UUID), `fam` (family id), `role`, `iat`, `exp`, `jti`; all required on decode. No `plan` claim (removed in phase 8: a token would keep Premium for 15 min after a refund; every Premium check reads `subscriptions`) | 15 min | Phone: memory + secure storage. Admin: httpOnly cookie `__Host-wiq_at` |
-| Refresh | JWT with `jti` + `fam` (family id). The SHA-256 of its `jti` is stored in the user's one `refresh_tokens` row. | 30 days from a phone sign-in, 12 hours from an admin sign-in (admin security review S1, user 2026-12-23); not extended by refresh. An admin sign-in not refreshed for more than 45 minutes (`ADMIN_IDLE_MINUTES`, 45–60, sign-in review R1) ends on its next refresh: 401 `token_expired`, row revoked. A password change checks the sign-in is still live under the sign-in lock, after the password hash (staff session review S1). All lifetimes are bounded at settings load (R5) | Phone: secure storage (Keychain / Keystore). Admin: httpOnly cookie `wiq_rt`, path `/api/v1/auth` |
+| Refresh | JWT with `jti` + `fam` (family id). The SHA-256 of its `jti` is stored in the user's one `refresh_tokens` row. | 30 days from a phone sign-in, 12 hours from an admin sign-in (admin security review S1, user 2026-12-23); not extended by refresh. No idle limit: an admin sign-in unused for hours still refreshes until its 12 h end (user removed the staff idle sign-out 2026-12-25). A password change checks the sign-in is still live under the sign-in lock, after the password hash (staff session review S1). All lifetimes are bounded at settings load (R5) | Phone: secure storage (Keychain / Keystore). Admin: httpOnly cookie `wiq_rt`, path `/api/v1/auth` |
 
 **One device at a time (user decision 2026-12-10; replaces the earlier one-row-per-refresh-token design).**
 Each user has exactly one `refresh_tokens` row, `UNIQUE (user_id)`, **across clients**: signing in on the admin
@@ -344,7 +344,7 @@ Only our API verifies tokens, so an asymmetric key adds setup with no gain today
 browser hold a backend token and never calls the API from the browser:
 
 - Staff sign in with NextAuth on the admin's own server. Its `authorize()` calls `POST /v1/auth/admin/login`
-  (staff only: role in `user_roles`), which answers the staff member's `Session` `{user_id, email, name, role}`
+  (staff only: role in `user_roles`), which answers the staff member's `Session` `{user_id, email, name, role, expires_at}`
   and sets `__Host-wiq_at` + `wiq_rt`. The admin server reads the two tokens from those `Set-Cookie` lines and
   keeps them inside NextAuth's encrypted, httpOnly session cookie. The sign-in carries `cli: admin` in the token
   itself.
@@ -356,12 +356,12 @@ browser hold a backend token and never calls the API from the browser:
 - CSRF is handled by the forwarder: it refuses any call whose `Sec-Fetch-Site` is present and not `same-origin`,
   and any write whose `Origin` isn't the admin's own. It forwards only `/v1/admin/*` and `GET /v1/me`, one safe
   path segment at a time.
-- Staff session limits are the admin's own: 30 minutes without an admin call, and 12 hours from sign-in at most
-  (`workoutiq-admin/src/server/auth.ts`). Either one ends the backend sign-in too. The API enforces both as well:
-  the 12 h end, and a 45-minute idle limit on refresh (an active admin refreshes at least every 15 min, so
-  30 + 15 never ends a session the admin still holds). An access token never outlives the 12 h end. A sign-in
-  ended by idle, theft (`token_reused`) or replacement logs `sign_in_ended` with the reason and a hashed user id
-  (no audit row, user decision 2026-12-23).
+- A staff sign-in ends 12 hours after login at most, in the API and in the admin's own session
+  (`workoutiq-admin/src/server/auth.ts`). There is no idle sign-out (user decision 2026-12-25). An access token
+  never outlives the 12 h end. The admin's NextAuth session ends at the `Session.expires_at` it got (the same as
+  the `wiq_rt` cookie's `Max-Age`). "Remember me" was added and then removed by the user (2026-12-26; migration
+  `0007` drops its `admin_sign_in` setting). A sign-in ended by theft (`token_reused`) or replacement logs `sign_in_ended` with
+  the reason and a hashed user id (no audit row, user decision 2026-12-23).
 - **No CORS is needed for the admin**: the browser only talks to the admin's origin. `ADMIN_ORIGIN` (CORS with
   credentials, `app/main.py`) is now unused by the admin; removing it, or keeping it for a future browser client,
   is a backend decision (not made here).
@@ -522,7 +522,7 @@ needs different numbers. Starting values:
 | Store webhooks | only refused (401) calls count: 60 / min per IP (`webhooks_refused`). Google's hook checks the OIDC token first and answers 429 only to refused calls past the limit, so a genuine push (from Google's shared addresses, which anyone's Pub/Sub subscription can use) is never refused. Apple's hook answers 429 to every call from the address for the rest of the minute, before the signature check. Forged calls are refused before any store call or write. Best effort: the window is per IP and a forger with many addresses gets more tries, which only cost a signature check each |
 | Whole workouts (`GET /workouts?include=sets` and `GET /workouts/{client_uuid}` together) | 60 / min per user (`full_workouts`); heavy to build, so one large account can't slow the server for everyone |
 | Other reads | 300 / min per user |
-| Admin | 120 / min per staff member (`admin`); uploads 20 / hour |
+| Admin | 120 / min per staff member (`admin`); uploads 20 / hour; exercise CSV import previews 20 / hour (`admin_imports`) |
 
 Response: `429` with `Retry-After` and error code `rate_limited`. The phone treats 429 as "retry later" (contract).
 Keys are `rlw:{bucket}:{who}`; the old limiter's `rl:*` sorted sets are simply ignored (they expire on their own).
@@ -769,6 +769,13 @@ its own uploads (the uploader's, of that purpose).
 10. **Staff who lost access** (user decision 2026-12-11, security M4): before an admin image or video is
    kept, the worker checks, under the row lock, that the uploader's account is still `active` and their role
    still has the matrix permission (`media.create`; the same `admin_demo.json` matrix the API reads). Otherwise the upload is `rejected` with `forbidden` and nothing is kept.
+11. **Exercise CSV imports** (2026-12-25, `app/services/admin/exercise_csv.py`): text, not a file kept. ≤ 4 MB
+   (read capped and timed like an image); only the bytes decide: puremagic must find **no** known type (an .xlsx
+   is a zip, a PDF, JSON, XML … → `file_type_not_allowed`), strict UTF-8 (a BOM is fine) and no control
+   characters but tab and line breaks (else `file_type_not_allowed`), none of step 3's markers in the whole file
+   (`file_has_hidden_content`), then a strict CSV parse (`file_unreadable`). Each row is then only a form body:
+   the single create / update's checks; nothing of the file is stored (the preview's parsed rows wait in Redis
+   for 15 minutes). Refusals log `upload_refused` as in step 6.
 
 ---
 
@@ -853,8 +860,12 @@ Status codes: 400 malformed JSON · 401 · 403 · 404 · 405 · 409 · 413 · 41
 - **Pagination:** cursor-based for growing personal lists (history, meals, measurements, coach messages, audit):
   `?limit=50&cursor=<opaque>` → `{ "items": [...], "next_cursor": "…" | null }`. Keyset on
   `(started_at DESC, id DESC)` etc., so pages stay stable while new workouts arrive (fastapi-pagination with
-  sqlakeyset; the cursor is a checked sqlakeyset bookmark, no COUNT). Admin tables and catalogue use the same
-  envelope with `limit` up to 500 (the admin loads its small tables in one call) and add `total`. The catalogue's
+  sqlakeyset; the cursor is a checked sqlakeyset bookmark, no COUNT). The catalogue uses the same envelope with
+  `limit` up to 500 and adds `total`. Admin lists (2026-12-25) search, filter, sort and page on the server, 25 rows
+  by default, with `total` (API.md §19 "Lists"): `AdminListParams` + `app/repositories/admin_lists.py`, keyset on
+  (sort value, id) for people, audit, reports, subscriptions and notifications, offset for the catalogue's (which
+  also jump to a `page` number; keyset lists go page by page, 2026-12-25); the cursor carries a hash of the query
+  it belongs to. The catalogue's
   opaque cursor is an offset (fastapi-pagination limit/offset behind our `CataloguePage`): the catalogue only
   changes with a new catalogue version, and a version change also changes every ETag. Both page types live in
   `app/core/pagination.py`; a cursor the server didn't issue is 422 `field_invalid`.

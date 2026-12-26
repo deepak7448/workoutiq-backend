@@ -116,9 +116,8 @@ def rate_limited(retry_after_s: int) -> AppError:
     )
 
 
-def error_response(request: Request, error: AppError, status: int | None = None) -> JSONResponse:
-    request_id = getattr(request.state, "request_id", None)
-    body = {
+def error_body(error: AppError, request_id: str | None) -> dict[str, Any]:
+    return {
         "code": error.code,
         "message_key": f"errors.{error.code}",
         "params": error.params,
@@ -126,6 +125,11 @@ def error_response(request: Request, error: AppError, status: int | None = None)
         "details": error.details,
         "request_id": request_id,
     }
+
+
+def error_response(request: Request, error: AppError, status: int | None = None) -> JSONResponse:
+    request_id = getattr(request.state, "request_id", None)
+    body = error_body(error, request_id)
     headers = {**error.headers, **({"X-Request-ID": request_id} if request_id else {})}
     return JSONResponse({"error": body}, status_code=status or error.status, headers=headers)
 

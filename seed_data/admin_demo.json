@@ -445,7 +445,7 @@
     ],
     "action_meaning": {
       "audit.view": "See the audit log: the dashboard's Recent changes list and the All changes page. Admin and support only (user decision 2026-12-11).",
-      "users.edit": "Suspend or restore. Plan and email are read-only in the admin.",
+      "users.edit": "Suspend or restore, and send a password reset. Admins can also change roles. Plan and email are read-only in the admin.",
       "users.delete": "Admin only. Needs the user's email typed to confirm.",
       "anatomy.view": "Open the read-only 3D viewer of the body model that ships with the admin (DECISIONS D-22). The server has no 3D model, so there is nothing to upload, map or publish.",
       "media.create": "Upload an image or video to a slot.",
@@ -931,14 +931,12 @@
   },
   "subscribers": {
     "sample": true,
-    "note": "Sample subscribers, one per premium user. amount_inr is copied from subscription.json and is an example price, not a real one. No charges or refunds happen in the prototype (copy_admin.json subscriptions.mock_note).",
+    "note": "Sample subscribers, one per premium user. price_id is the product key the server reports for a subscription (a subscription.json price id: monthly or yearly), shown in the Product column. No prices: the stores own them, and the admin shows none. No charges or refunds happen in the prototype (copy_admin.json subscriptions.mock_note).",
     "renewal_rule": "renews_on is the next date after as_of that is started_on plus whole periods (subscription.json renewal_rule). Cancelled rows keep access until that date and don't renew.",
     "rows": [
       {
         "user_id": "u_001",
         "price_id": "yearly",
-        "amount_inr": 2499,
-        "example_price": true,
         "store": "google_play",
         "started_on": "2026-11-03",
         "status": "active",
@@ -948,8 +946,6 @@
       {
         "user_id": "u_003",
         "price_id": "monthly",
-        "amount_inr": 299,
-        "example_price": true,
         "store": "google_play",
         "started_on": "2026-10-07",
         "status": "active",
@@ -959,8 +955,6 @@
       {
         "user_id": "u_005",
         "price_id": "yearly",
-        "amount_inr": 2499,
-        "example_price": true,
         "store": "app_store",
         "started_on": "2026-09-20",
         "status": "active",
@@ -970,8 +964,6 @@
       {
         "user_id": "u_008",
         "price_id": "monthly",
-        "amount_inr": 299,
-        "example_price": true,
         "store": "google_play",
         "started_on": "2026-11-28",
         "status": "cancelled",
@@ -981,8 +973,6 @@
       {
         "user_id": "u_011",
         "price_id": "monthly",
-        "amount_inr": 299,
-        "example_price": true,
         "store": "app_store",
         "started_on": "2026-10-14",
         "status": "active",
@@ -992,8 +982,6 @@
       {
         "user_id": "u_014",
         "price_id": "yearly",
-        "amount_inr": 2499,
-        "example_price": true,
         "store": "google_play",
         "started_on": "2026-11-05",
         "status": "active",
@@ -1003,8 +991,6 @@
       {
         "user_id": "u_017",
         "price_id": "monthly",
-        "amount_inr": 299,
-        "example_price": true,
         "store": "google_play",
         "started_on": "2026-11-15",
         "status": "active",
@@ -1014,8 +1000,6 @@
       {
         "user_id": "u_019",
         "price_id": "monthly",
-        "amount_inr": 299,
-        "example_price": true,
         "store": "app_store",
         "started_on": "2026-11-24",
         "status": "active",

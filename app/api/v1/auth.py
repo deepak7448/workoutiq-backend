@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Request, Response
@@ -94,6 +95,7 @@ async def google_sign_in(body: GoogleSignInRequest, google: GoogleSignInServiceD
 async def admin_login(
     body: LoginRequest, auth: AuthServiceDep, ip: ClientIp, response: Response
 ) -> AdminSession:
+    """The sign-in lasts 12 h; `expires_at` is its end (the cookies last until then)."""
     session, tokens = await auth.admin_login(body.email, body.password, ip)
     set_session_cookies(response, tokens)
     return session
@@ -180,7 +182,7 @@ async def confirm_email_change(
 def set_session_cookies(response: Response, tokens: Tokens) -> None:
     """httpOnly session cookies plus a readable CSRF cookie the admin echoes in `X-CSRF-Token`. They last
     as long as the sign-in, whichever client it is (a phone token may come by cookie too)."""
-    refresh_max_age = tokens.refresh_expires_in
+    refresh_max_age = max(0, int((tokens.ends_at - datetime.now(UTC)).total_seconds()))
     response.set_cookie(
         ACCESS_COOKIE,
         tokens.access_token,

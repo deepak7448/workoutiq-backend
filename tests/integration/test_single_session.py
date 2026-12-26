@@ -137,6 +137,7 @@ async def test_an_admin_sign_in_lasts_12_hours(api: Api) -> None:
 
     expires_at = (await rows(api))[0].expires_at
     assert abs(expires_at - (datetime.now(UTC) + timedelta(hours=12))) < timedelta(minutes=1)
+    assert datetime.fromisoformat(signed_in.json()["expires_at"]) == expires_at
     max_age = int(cookies_of(signed_in)[REFRESH_COOKIE][REFRESH_COOKIE]["max-age"])
     assert 12 * 3600 - 5 <= max_age <= 12 * 3600
 
@@ -148,7 +149,7 @@ async def test_an_admin_refreshing_by_body_keeps_its_client_and_12_hours(api: Ap
     row = (await rows(api))[0]
     signed_in_at, expires_at = row.created_at, row.expires_at
 
-    # Busy all day: a refresh every 40 minutes, inside the idle limit, up to the 12 h end.
+    # Busy all day: a refresh every 40 minutes, up to the 12 h end.
     for minutes in range(40, 12 * 60, 40):
         with time_machine.travel(signed_in_at + timedelta(minutes=minutes)):
             response = await refresh(api, tokens)
@@ -162,52 +163,37 @@ async def test_an_admin_refreshing_by_body_keeps_its_client_and_12_hours(api: Ap
     assert (late.status_code, error_code(late)) == (401, "token_expired")
 
 
-async def test_an_admin_sign_in_ends_after_45_idle_minutes(api: Api) -> None:
-    await make_staff(api, "admin", EMAIL)
-    tokens = admin_tokens(await admin_login(api, EMAIL))
+@pytest.mark.parametrize("action", ["refresh", "password change"])
+async def test_an_admin_sign_in_unused_for_2_hours_still_works(api: Api, action: str) -> None:
+    """No staff idle sign-out (user 2026-12-25): only the 12 h end stops an admin sign-in."""
+    tokens = await signed_in_on(api, "admin")
+    now = datetime.now(UTC) + timedelta(minutes=1)  # the access token is still valid
+    await update_row(api, last_used_at=now - timedelta(hours=2))
 
-    used = (await rows(api))[0].last_used_at
-    with time_machine.travel(used + timedelta(minutes=45, seconds=-1)):
-        in_time = await refresh(api, tokens)
-    assert in_time.status_code == 200
-    tokens = in_time.json()
-    used = (await rows(api))[0].last_used_at  # each refresh counts as use
-    with time_machine.travel(used + timedelta(minutes=45, seconds=1)), capture_logs() as logs:
-        idle = await refresh(api, tokens)
-        retry = await refresh(api, tokens)
-
-    assert (idle.status_code, error_code(idle)) == (401, "token_expired")
-    assert (retry.status_code, error_code(retry)) == (401, "unauthenticated")  # ended, not just refused
-    row = (await rows(api))[0]
-    assert row.revoked_at is not None
-    assert await api.app.state.redis.exists(revoked_key(row.family_id))  # its access tokens stop now
-    assert [line["reason"] for line in logs if line["event"] == "sign_in_ended"] == ["idle"]
-
-
-async def test_an_idle_admin_refreshing_by_cookie_gets_no_new_cookies(api: Api) -> None:
-    """Security review T5: the cookie route ends an idle sign-in the same way."""
-    await make_staff(api, "admin", EMAIL)
-    signed_in = await admin_login(api, EMAIL)
-    used = (await rows(api))[0].last_used_at
-
-    with time_machine.travel(used + timedelta(minutes=45, seconds=1)):
-        idle = await api.client.post(
-            "/api/v1/auth/refresh", headers=cookie_header(signed_in) | {"X-CSRF-Token": csrf_of(signed_in)}
-        )
-
-    assert (idle.status_code, error_code(idle)) == (401, "token_expired")
-    assert "set-cookie" not in idle.headers
-    assert (await rows(api))[0].revoked_at is not None
-
-
-async def test_the_idle_limit_is_for_staff_only(api: Api) -> None:
-    tokens = (await sign_up(api, EMAIL))["tokens"]
-
-    with time_machine.travel(datetime.now(UTC) + timedelta(days=3)):
-        response = await refresh(api, tokens)
+    with time_machine.travel(now, tick=False), capture_logs() as logs:
+        if action == "refresh":
+            response = await refresh(api, tokens)
+        else:
+            response = await change_password(api, bearer(tokens))
 
     assert response.status_code == 200
-    assert client_of(response.json()) == "mobile"
+    assert client_of(response.json()) == "admin"
+    assert (await rows(api))[0].revoked_at is None
+    assert not [line for line in logs if line["event"] == "sign_in_ended"]
+
+
+async def test_an_admin_sign_in_unused_until_its_12_h_end_is_over(api: Api) -> None:
+    await make_staff(api, "admin", EMAIL)
+    tokens = admin_tokens(await admin_login(api, EMAIL))
+    expires_at = (await rows(api))[0].expires_at
+
+    with time_machine.travel(expires_at - timedelta(minutes=1)):
+        in_time = await refresh(api, tokens)
+    with time_machine.travel(expires_at + timedelta(seconds=1)):
+        late = await refresh(api, in_time.json())
+
+    assert in_time.status_code == 200
+    assert (late.status_code, error_code(late)) == (401, "token_expired")
 
 
 async def test_an_admin_password_change_by_bearer_stays_admin_with_its_end(api: Api) -> None:
@@ -258,48 +244,28 @@ async def signed_in_on(api: Api, client: str) -> dict[str, str]:
     return dict((await login(api.client, EMAIL)).json()["tokens"])
 
 
-def ended(minutes_idle: int) -> dict[str, Any]:
+def ended() -> dict[str, Any]:
     now = datetime.now(UTC)
     return {
         "signed out": {"revoked_at": now},
         "past its end": {"expires_at": now - timedelta(seconds=1)},
-        "idle": {"last_used_at": now - timedelta(minutes=minutes_idle)},
     }
 
 
 @pytest.mark.parametrize("client", ["admin", "mobile"])
-@pytest.mark.parametrize("how", ["signed out", "past its end", "idle"])
+@pytest.mark.parametrize("how", ["signed out", "past its end"])
 async def test_a_password_change_cannot_restart_an_ended_sign_in(api: Api, client: str, how: str) -> None:
     """An access token outlives its sign-in (Redis block failed, or up to 15 min): it can't revive it."""
     tokens = await signed_in_on(api, client)
     before = await password_hash(api)
-    await update_row(api, **ended(minutes_idle=46)[how])
+    await update_row(api, **ended()[how])
 
     changed = await change_password(api, bearer(tokens))
 
-    if client == "mobile" and how == "idle":  # the idle limit is for staff only
-        assert changed.status_code == 200
-        return
     assert (changed.status_code, error_code(changed)) == (401, "unauthenticated")
     assert await password_hash(api) == before
     row = (await rows(api))[0]
     assert (row.revoked_at is not None) == (how == "signed out")
-
-
-@pytest.mark.parametrize("action", ["refresh", "password change"])
-async def test_an_admin_used_exactly_45_minutes_ago_is_still_signed_in(api: Api, action: str) -> None:
-    """The limit is "more than 45 minutes" (review N3), for refresh and password change alike."""
-    tokens = await signed_in_on(api, "admin")
-    now = datetime.now(UTC) + timedelta(minutes=1)  # the access token is still valid
-    await update_row(api, last_used_at=now - timedelta(minutes=45))
-
-    with time_machine.travel(now, tick=False):
-        if action == "refresh":
-            response = await refresh(api, tokens)
-        else:
-            response = await change_password(api, bearer(tokens))
-
-    assert response.status_code == 200
 
 
 async def test_a_password_change_cannot_replace_a_newer_sign_in(api: Api) -> None:
@@ -350,7 +316,6 @@ async def test_the_last_tokens_before_the_12_h_end_end_with_it(api: Api) -> None
     await make_staff(api, "admin", EMAIL)
     signed_in = await admin_login(api, EMAIL)
     expires_at = (await rows(api))[0].expires_at
-    await update_row(api, last_used_at=expires_at - timedelta(minutes=1))  # busy, not idle
 
     with time_machine.travel(expires_at - timedelta(seconds=30), tick=False):
         refreshed = await api.client.post(
@@ -556,6 +521,7 @@ async def test_a_sign_in_waits_for_one_in_progress_and_replaces_it(api: Api) -> 
             token_hash=family_id.bytes,
             expires_at=now + timedelta(days=30),
             now=now,
+            signed_in_at=now,
         )
         return old.family_id if old else None
 

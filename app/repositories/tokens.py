@@ -29,8 +29,10 @@ async def start(
     token_hash: bytes,
     expires_at: datetime,
     now: datetime,
+    signed_in_at: datetime,
 ) -> None:
-    """A new sign-in replaces the user's row, whatever the client. Call `lock` first."""
+    """A new sign-in replaces the user's row, whatever the client. Call `lock` first. `signed_in_at` is
+    `now`, or the old sign-in's start when a password change continues it."""
     values = {
         "family_id": family_id,
         "client": client,
@@ -38,7 +40,7 @@ async def start(
         "rotated_at": None,
         "expires_at": expires_at,
         "revoked_at": None,
-        "created_at": now,
+        "created_at": signed_in_at,
         "last_used_at": now,
     }
     await session.execute(
@@ -57,13 +59,11 @@ async def rotate(
     next_hash: bytes,
     now: datetime,
     grace: timedelta,
-    admin_used_since: datetime,
 ) -> RefreshToken | None:
     """One atomic UPDATE. Accepts the live token (and rotates it to `next_hash`), or, within `grace` of the
     last rotation, the token that rotation replaced: its successor is `next_hash`, which the row already holds
     (two refreshes sent at once). `rotated_at` only moves on a real rotation, so retries can't stretch the
-    window. An admin sign-in must also have been used (signed in or refreshed) at or after `admin_used_since`.
-    None when the token isn't accepted."""
+    window. None when the token isn't accepted."""
     rotating = RefreshToken.token_hash == presented
     just_replaced = (RefreshToken.token_hash == next_hash) & (RefreshToken.rotated_at > now - grace)
     statement = (
@@ -73,7 +73,6 @@ async def rotate(
             RefreshToken.family_id == family_id,
             RefreshToken.revoked_at.is_(None),
             RefreshToken.expires_at > now,
-            or_(RefreshToken.client != "admin", RefreshToken.last_used_at >= admin_used_since),
             or_(rotating, just_replaced),
         )
         .values(

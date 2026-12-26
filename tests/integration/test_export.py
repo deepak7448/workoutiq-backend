@@ -18,7 +18,7 @@ from sqlalchemy import select, update
 from structlog.testing import capture_logs
 
 from app.api.idempotency import claim_key
-from app.models.auth import AuthIdentity
+from app.models.auth import AuthIdentity, User, UserRole
 from app.models.privacy import DataExport
 from app.repositories import privacy as privacy_repo
 from app.services.export import FORMAT, LOST_EXPORT_HOURS, ExportService
@@ -45,6 +45,7 @@ from tests.helpers import (
     sync_activity,
     workout_body,
 )
+from tests.integration.test_auth_admin import make_staff
 from tests.integration.test_nutrition_log import MEALS, MEASUREMENTS, entry
 from tests.integration.test_own_items import OWN_EXERCISE_ID, OWN_FOOD_ID, put_own_exercise, put_own_food
 from tests.integration.test_routines import put_routine
@@ -160,6 +161,7 @@ SERVER_ONLY_FIELDS = {
     *(f"sign_in_links[].{name}" for name in ("provider", "linked_at")),
     *(f"reports[].{name}" for name in REPORT),
     *(f"coach_usage[].{name}" for name in ("day", "messages", "fixed_replies", "tokens")),
+    *(f"staff_roles[].{name}" for name in ("role", "granted_at", "notifications_seen_at")),
     # Own exercises and foods, until sync_privacy.json lists them (2026-12-24).
     *(f"own_exercises[].{name}" for name in OWN_EXERCISE),
     "own_exercises[].secondary_muscle_ids[]",
@@ -248,6 +250,7 @@ async def test_the_export_holds_exactly_the_whitelisted_fields_and_nothing_of_an
         "sync.activity_to_account",  # the phone's place for it; the server's is in `settings`
         "own_exercises",  # log_everything adds none of the person's own
         "own_foods",
+        "staff_roles",  # an app user; test_a_staff_members_export_holds_their_role
     }
     assert document["format"] == FORMAT == "workoutiq-server-export"
     raw = archive.read("workoutiq-data.json").decode()
@@ -312,6 +315,27 @@ async def test_the_link_is_short_lived_and_the_file_expires(api: Api) -> None:
     assert (late["status"], late["download_url"]) == ("expired", None)
     [sent] = api.outbox.sent[-1:]
     assert (sent.template, sent.params) == ("export_ready", {"hours": "24"})
+
+
+async def test_a_staff_members_export_holds_their_role(api: Api) -> None:
+    await make_staff(api, "support", "riya@example.com")
+    async with api.db() as session:
+        user_id = await session.scalar(select(User.id).where(User.email == "riya@example.com"))
+        assert user_id is not None
+        await session.execute(
+            update(UserRole)
+            .where(UserRole.user_id == user_id)
+            .values(notifications_seen_at=datetime.now(UTC))
+        )
+        await session.commit()
+        document, _ = await ExportService(
+            session, api.storage, api.app.state.redis, MetaService(session, api.app.state.configuration)
+        ).document(user_id)
+
+    [role] = document["staff_roles"]
+    assert set(role) == {"role", "granted_at", "notifications_seen_at"}
+    assert role["role"] == "support"
+    assert role["notifications_seen_at"] is not None
 
 
 async def test_another_persons_export_is_404(api: Api) -> None:

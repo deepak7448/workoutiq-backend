@@ -5,6 +5,7 @@ Images reach it checked and clean, written by the API; admin videos and photos o
 through a presigned link first. Phones read through presigned links.
 """
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from itertools import batched
@@ -19,6 +20,9 @@ from app.core.config import Settings
 
 # S3's limit on keys per DeleteObjects call.
 DELETE_BATCH = 1000
+SINGLE_DELETE_BATCH = 20  # parallel single deletes off AWS (see S3Storage.bulk_delete)
+# The error codes of an object that isn't there.
+MISSING = frozenset({"404", "NoSuchKey", "NotFound"})
 
 
 class DeleteFailed(Exception):
@@ -37,15 +41,23 @@ class Storage(Protocol):
     async def delete_prefix(self, prefix: str) -> None: ...
 
 
+def error_code(exc: Exception) -> str | None:
+    """The storage's own error code (e.g. AccessDenied, NoSuchBucket): safe to log, says what to fix."""
+    return exc.response.get("Error", {}).get("Code") if isinstance(exc, ClientError) else None
+
+
 def safe_disposition(content_type: str) -> str:
     """A generic file name; never one the person sent (`image/webp` → `inline; filename="file.webp"`)."""
     return f'inline; filename="file.{content_type.rsplit("/", 1)[-1]}"'
 
 
 class S3Storage:
-    def __init__(self, client: Any, bucket: str) -> None:
+    def __init__(self, client: Any, bucket: str, bulk_delete: bool = True) -> None:
         self.client = client  # aioboto3 has no type hints
         self.bucket = bucket
+        # Off AWS, DeleteObjects is refused (InvalidRequest: botocore now signs it with a CRC32 checksum where
+        # Supabase Storage wants Content-MD5), so each object is deleted on its own there.
+        self.bulk_delete = bulk_delete
 
     async def presign_put(self, key: str, content_type: str, size: int, expires_s: int) -> str:
         # Content-Type and Content-Length are signed, so the PUT must send exactly the declared type and size.
@@ -69,7 +81,7 @@ class S3Storage:
         try:
             head = await self.client.head_object(Bucket=self.bucket, Key=key)
         except ClientError as exc:
-            if exc.response.get("Error", {}).get("Code") in ("404", "NoSuchKey", "NotFound"):
+            if error_code(exc) in MISSING:
                 return None
             raise
         return int(head["ContentLength"])
@@ -97,6 +109,9 @@ class S3Storage:
     async def delete(self, *keys: str) -> None:
         """Missing objects are fine: deleting twice is the same as once. Raises DeleteFailed when S3 refused
         any of them."""
+        if not self.bulk_delete:
+            await self.delete_each(keys)
+            return
         for batch in batched(keys, DELETE_BATCH):
             objects = [{"Key": key} for key in batch]
             response = await self.client.delete_objects(
@@ -104,6 +119,23 @@ class S3Storage:
             )
             if response.get("Errors"):
                 raise DeleteFailed(len(response["Errors"]))
+
+    async def delete_each(self, keys: tuple[str, ...]) -> None:
+        """One request per key, all tried even when some are refused (so the rest still go), then
+        DeleteFailed with the count of refused ones, like DeleteObjects' `Errors`."""
+        refused = 0
+        for batch in batched(keys, SINGLE_DELETE_BATCH):
+            results = await asyncio.gather(*(self.delete_one(key) for key in batch), return_exceptions=True)
+            refused += sum(isinstance(result, BaseException) for result in results)
+        if refused:
+            raise DeleteFailed(refused)
+
+    async def delete_one(self, key: str) -> None:
+        try:
+            await self.client.delete_object(Bucket=self.bucket, Key=key)
+        except ClientError as exc:
+            if error_code(exc) not in MISSING:  # already gone is deleted
+                raise
 
     async def delete_prefix(self, prefix: str) -> None:
         """Every object under `prefix` (a person's folder), a page (up to 1000, S3's limit) at a time."""
@@ -122,8 +154,15 @@ async def s3_storage(settings: Settings, endpoint_url: str | None = None) -> Asy
     """One client for the process's lifetime (its connection pool is reused)."""
     endpoint = endpoint_url or settings.s3_endpoint_url
     secret = settings.s3_secret_access_key
-    # MinIO serves buckets by path; AWS by host name.
-    config = Config(signature_version="s3v4", s3={"addressing_style": "path" if endpoint else "virtual"})
+    # MinIO and Supabase Storage serve buckets by path; AWS by host name. botocore's default checksums (since
+    # 1.36) are refused by some S3-compatible stores, so off AWS they are sent only where S3 requires them.
+    checksums = "when_required" if endpoint else "when_supported"
+    config = Config(
+        signature_version="s3v4",
+        s3={"addressing_style": "path" if endpoint else "virtual"},
+        request_checksum_calculation=checksums,
+        response_checksum_validation=checksums,
+    )
     async with SESSION.client(
         "s3",
         endpoint_url=endpoint,
@@ -132,4 +171,4 @@ async def s3_storage(settings: Settings, endpoint_url: str | None = None) -> Asy
         aws_secret_access_key=secret.get_secret_value() if secret else None,
         config=config,
     ) as client:
-        yield S3Storage(client, settings.s3_private_bucket)
+        yield S3Storage(client, settings.s3_private_bucket, bulk_delete=not endpoint)

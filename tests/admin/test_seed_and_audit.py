@@ -273,9 +273,6 @@ async def test_the_dashboard_counts_workouts_by_india_day(api: Api) -> None:
     assert series["workouts_per_day"][str(yesterday)] == 1
     assert series["daily_active_users"][str(today)] == 2
     assert series["daily_active_users"][str(yesterday)] == 1
-    week_start = today - timedelta(days=today.weekday())
-    kpis = {kpi["id"]: kpi["value"] for kpi in data["kpis"]}
-    assert kpis["workouts_this_week"] == 2 + (yesterday >= week_start)
 
 
 async def test_audit_rows_cant_be_changed_or_deleted(api: Api) -> None:
@@ -300,6 +297,15 @@ ASSET_ROUTES = {
     ("POST", "/api/v1/admin/media/uploads/{upload_id}/complete"),
     ("DELETE", "/api/v1/admin/media/{exercise_id}/{kind}"),
 }
+# Their own audit rules (API.md §19, 2026-12-25), checked in tests/admin/test_admin_tools.py: bulk actions and
+# an applied import write one row per changed exercise; an import preview and marking notifications seen
+# change no content and write none.
+OWN_AUDIT_RULES = {
+    ("POST", "/api/v1/admin/exercises/bulk"),
+    ("POST", "/api/v1/admin/exercises/import"),
+    ("POST", "/api/v1/admin/exercises/import/{token}/apply"),
+    ("POST", "/api/v1/admin/notifications/seen"),
+}
 
 
 async def test_every_write_route_adds_exactly_one_audit_row(edited_catalog: Api) -> None:
@@ -318,6 +324,9 @@ async def test_every_write_route_adds_exactly_one_audit_row(edited_catalog: Api)
 
     steps: list[tuple[str, str, str, Any]] = [
         ("PATCH", "/config/{key}", "/config/coach_enabled", {"value": False}),
+        ("POST", "/users/{user_id}/password-reset", f"/users/{user_id}/password-reset", None),
+        ("PATCH", "/users/{user_id}/role", f"/users/{user_id}/role", {"role": "support"}),
+        ("PATCH", "/users/{user_id}/role", f"/users/{user_id}/role", {"role": "user"}),
         ("PATCH", "/users/{user_id}/status", f"/users/{user_id}/status", {"status": "suspended"}),
         (
             "PATCH",
@@ -374,4 +383,4 @@ async def test_every_write_route_adds_exactly_one_audit_row(edited_catalog: Api)
         for method in route.methods or ()
         if method != "GET"
     }
-    assert writes - ASSET_ROUTES == counted
+    assert writes - ASSET_ROUTES - OWN_AUDIT_RULES == counted

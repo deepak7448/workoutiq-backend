@@ -15,7 +15,7 @@ from tests.integration.test_auth_admin import admin_login, cookie_header, cookie
 pytestmark = pytest.mark.contract
 
 ADMIN_TYPES = Path(__file__).resolve().parents[3] / "workoutiq-admin" / "src" / "shared" / "types"
-SESSION_KEYS = {"user_id", "email", "name", "role"}  # API.md §3 `Session`
+SESSION_KEYS = {"user_id", "email", "name", "role", "expires_at"}  # API.md §3 `Session`
 TOKENS_KEYS = {"access_token", "access_expires_in", "refresh_token", "token_type"}  # API.md §3 `Tokens`
 SESSION_COOKIES = {"__Host-wiq_at", "wiq_rt", "__Host-wiq_csrf"}  # ARCHITECTURE §6.3
 

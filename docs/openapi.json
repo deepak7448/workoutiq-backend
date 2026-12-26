@@ -326,6 +326,7 @@
           "auth"
         ],
         "summary": "Admin Login",
+        "description": "The sign-in lasts 12 h; `expires_at` is its end (the cookies last until then).",
         "operationId": "admin_login_api_v1_auth_admin_login_post",
         "requestBody": {
           "content": {
@@ -1243,8 +1244,26 @@
           "admin"
         ],
         "summary": "Dashboard",
-        "description": "Real counts (India time): users, active this week, Premium, workouts; 14 days of workouts and of the\npeople who saved one; the last 6 audit entries for a caller with `audit.view` (else none).",
+        "description": "Real counts over the last `days` India days: users, exercises and programs with their growth, what\nneeds attention, workouts and the people who saved one per day, content totals, and the last 6 audit\nentries for a caller with `audit.view` (else none).",
         "operationId": "dashboard_api_v1_admin_dashboard_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                7,
+                14,
+                30,
+                90
+              ],
+              "type": "integer",
+              "default": 14,
+              "title": "Days"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1252,69 +1271,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DashboardData"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Default Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/admin/audit": {
-      "get": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Audit Log",
-        "description": "Newest first. Entries are never changed or deleted.",
-        "operationId": "audit_log_api_v1_admin_audit_get",
-        "parameters": [
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 500,
-              "minimum": 1,
-              "default": 50,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "maxLength": 200
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Cursor"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminKeysetPage_AuditRow_"
                 }
               }
             }
@@ -1332,15 +1288,273 @@
         }
       }
     },
+    "/api/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Audit Log",
+        "description": "Newest first unless sorted. Entries are never changed or deleted.",
+        "operationId": "audit_log_api_v1_admin_audit_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "when",
+                "who",
+                "role"
+              ],
+              "type": "string",
+              "default": "when",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "desc",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPage_AuditRow_"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/search": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Search",
+        "description": "Up to 5 of each type the caller's role may list (users, exercises, programs, foods, muscles), each\nlist's own `q`, by name.",
+        "operationId": "search_api_v1_admin_search_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 80,
+              "pattern": "^[^\\x00]+$",
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SearchHit"
+                  },
+                  "title": "Response Search Api V1 Admin Search Get"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/notifications": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Notifications",
+        "description": "The last 30 days, newest first: new reports (roles that see reports) and the caller's checked videos;\n`unread` counts those since the caller last marked them seen.",
+        "operationId": "notifications_api_v1_admin_notifications_get",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationsPage"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/notifications/seen": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Mark Seen",
+        "operationId": "mark_seen_api_v1_admin_notifications_seen_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
           "admin"
         ],
         "summary": "List Users",
-        "description": "Newest first, with the total for the filters. `q` with an \"@\" is an exact email, else part of a\nname.",
+        "description": "Newest first unless sorted, with the total for the filters. `q` with an \"@\" is an exact email, else\npart of a name.",
         "operationId": "list_users_api_v1_admin_users_get",
         "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
           {
             "name": "q",
             "in": "query",
@@ -1423,32 +1637,59 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 500,
-              "minimum": 1,
-              "default": 50,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "cursor",
+            "name": "last_active",
             "in": "query",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "type": "string",
-                  "maxLength": 200
+                  "enum": [
+                    "7d",
+                    "30d",
+                    "over_30d",
+                    "never"
+                  ],
+                  "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "title": "Cursor"
+              "title": "Last Active"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "name",
+                "email",
+                "plan",
+                "status",
+                "role",
+                "joined",
+                "last_active",
+                "workouts"
+              ],
+              "type": "string",
+              "default": "joined",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "desc",
+              "title": "Order"
             }
           }
         ],
@@ -1458,7 +1699,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AdminKeysetPage_AdminUser_"
+                  "$ref": "#/components/schemas/AdminPage_AdminUser_"
                 }
               }
             }
@@ -1472,6 +1713,38 @@
               }
             },
             "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Users Summary",
+        "description": "Counts over the list's rows (staff too): all, active in the last 7 days, Premium, suspended.",
+        "operationId": "users_summary_api_v1_admin_users_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsersSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -1565,6 +1838,65 @@
         }
       }
     },
+    "/api/v1/admin/users/{user_id}/activity": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "User Activity",
+        "description": "Training totals and workouts per day over the last `days` (7, 14 or 30), and the latest events on\nthe account. Counts only: no workout, exercise, weight or health detail.",
+        "operationId": "user_activity_api_v1_admin_users__user_id__activity_get",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                7,
+                14,
+                30
+              ],
+              "type": "integer",
+              "default": 14,
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserActivity"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/admin/users/{user_id}/status": {
       "patch": {
         "tags": [
@@ -1619,14 +1951,140 @@
         }
       }
     },
+    "/api/v1/admin/users/{user_id}/role": {
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set Role",
+        "description": "Admin only (403). 409 `self`. A staff member whose role changes or goes is signed out.",
+        "operationId": "set_role_api_v1_admin_users__user_id__role_patch",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUser"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{user_id}/password-reset": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Send Password Reset",
+        "description": "Emails the person the forgot-password code. 409 `self` / `suspended` / `no_password`; a staff account\nneeds an admin (403); 429 within the forgot-password per-email send limits.",
+        "operationId": "send_password_reset_api_v1_admin_users__user_id__password_reset_post",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/admin/reports": {
       "get": {
         "tags": [
           "admin"
         ],
         "summary": "List Reports",
+        "description": "Newest first unless sorted.",
         "operationId": "list_reports_api_v1_admin_reports_get",
         "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 25,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 1000
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
           {
             "name": "status",
             "in": "query",
@@ -1649,32 +2107,55 @@
             }
           },
           {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "maximum": 500,
-              "minimum": 1,
-              "default": 50,
-              "title": "Limit"
-            }
-          },
-          {
-            "name": "cursor",
+            "name": "type",
             "in": "query",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "type": "string",
-                  "maxLength": 200
+                  "enum": [
+                    "content_error",
+                    "bug",
+                    "coach_answer"
+                  ],
+                  "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
-              "title": "Cursor"
+              "title": "Type"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "created",
+                "type",
+                "about",
+                "status",
+                "assigned"
+              ],
+              "type": "string",
+              "default": "created",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "desc",
+              "title": "Order"
             }
           }
         ],
@@ -1684,7 +2165,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CataloguePage_ReportView_"
+                  "$ref": "#/components/schemas/AdminPage_ReportView_"
                 }
               }
             }
@@ -1698,6 +2179,38 @@
               }
             },
             "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/reports/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reports Summary",
+        "description": "Open, not resolved and assigned to the caller, resolved in the last 7 days.",
+        "operationId": "reports_summary_api_v1_admin_reports_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportsSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -1869,7 +2382,7 @@
               "type": "integer",
               "maximum": 500,
               "minimum": 1,
-              "default": 50,
+              "default": 25,
               "title": "Limit"
             }
           },
@@ -1881,13 +2394,45 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 200
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "user",
+                "product",
+                "store",
+                "started",
+                "renews",
+                "status"
+              ],
+              "type": "string",
+              "default": "started",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "desc",
+              "title": "Order"
             }
           }
         ],
@@ -1975,9 +2520,107 @@
           "admin"
         ],
         "summary": "List Exercises",
-        "description": "Drafts and published, by name. `muscle`: those mapping it in either role.",
+        "description": "Drafts and published, by name unless sorted. `muscle`: those mapping it in either role.",
         "operationId": "list_exercises_api_v1_admin_exercises_get",
         "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\x00]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "equipment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Equipment"
+            }
+          },
+          {
+            "name": "difficulty",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "beginner",
+                    "intermediate",
+                    "advanced"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Difficulty"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "compound",
+                    "isolation",
+                    "stretching",
+                    "cardio"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
           {
             "name": "status",
             "in": "query",
@@ -2017,6 +2660,37 @@
             }
           },
           {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "name",
+                "category",
+                "difficulty",
+                "status",
+                "updated"
+              ],
+              "type": "string",
+              "default": "name",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "asc",
+              "title": "Order"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -2024,7 +2698,7 @@
               "type": "integer",
               "maximum": 500,
               "minimum": 1,
-              "default": 50,
+              "default": 25,
               "title": "Limit"
             }
           },
@@ -2036,13 +2710,31 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 200
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 10000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
             }
           }
         ],
@@ -2052,7 +2744,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CataloguePage_AdminExercise_"
+                  "$ref": "#/components/schemas/AdminPage_AdminExercise_"
                 }
               }
             }
@@ -2095,6 +2787,235 @@
                   "$ref": "#/components/schemas/AdminExercise"
                 }
               }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/exercises/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Exercises Summary",
+        "description": "Counts for the list's stat tiles: every live exercise, published, draft, and those with no media.",
+        "operationId": "exercises_summary_api_v1_admin_exercises_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExercisesSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/exercises/export.csv": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Export Exercises",
+        "description": "The list's rows (same filters and order) as CSV; 422 `rows` `too_large` over the row limit.",
+        "operationId": "export_exercises_api_v1_admin_exercises_export_csv_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\x00]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "equipment",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Equipment"
+            }
+          },
+          {
+            "name": "difficulty",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "beginner",
+                    "intermediate",
+                    "advanced"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Difficulty"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "compound",
+                    "isolation",
+                    "stretching",
+                    "cardio"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Type"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "published"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "muscle",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Muscle"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "name",
+                "category",
+                "difficulty",
+                "status",
+                "updated"
+              ],
+              "type": "string",
+              "default": "name",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "asc",
+              "title": "Order"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {}
             }
           },
           "default": {
@@ -2377,6 +3298,163 @@
         }
       }
     },
+    "/api/v1/admin/exercises/bulk": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Bulk Exercises",
+        "description": "The single publish / unpublish / delete for each id, with its rules; each done or blocked on its\nown. `delete` also needs `exercises.delete`.",
+        "operationId": "bulk_exercises_api_v1_admin_exercises_bulk_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/exercises/import/template.csv": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Import Template",
+        "description": "The export's header and one example new row (empty id) that imports as a create.",
+        "operationId": "import_template_api_v1_admin_exercises_import_template_csv_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {}
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/exercises/import": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Preview Import",
+        "description": "The CSV file as the body. Saves nothing: per row what applying would do. Also needs\n`exercises.edit`.",
+        "operationId": "preview_import_api_v1_admin_exercises_import_post",
+        "requestBody": {
+          "content": {
+            "text/csv": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportPreview"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/exercises/import/{token}/apply": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Apply Import",
+        "description": "The preview's changes, all or none: 409 `import_outdated` when anything changed since it.",
+        "operationId": "apply_import_api_v1_admin_exercises_import__token__apply_post",
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{32}$",
+              "title": "Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportCounts"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/admin/muscles": {
       "get": {
         "tags": [
@@ -2393,7 +3471,7 @@
               "type": "integer",
               "maximum": 500,
               "minimum": 1,
-              "default": 50,
+              "default": 25,
               "title": "Limit"
             }
           },
@@ -2405,13 +3483,68 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 200
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 10000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\x00]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Group"
             }
           }
         ],
@@ -2421,7 +3554,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CataloguePage_Muscle_"
+                  "$ref": "#/components/schemas/AdminPage_AdminMuscle_"
                 }
               }
             }
@@ -2501,7 +3634,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Muscle"
+                  "$ref": "#/components/schemas/AdminMuscle"
                 }
               }
             }
@@ -2553,7 +3686,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Muscle"
+                  "$ref": "#/components/schemas/AdminMuscle"
                 }
               }
             }
@@ -2882,7 +4015,7 @@
           "admin"
         ],
         "summary": "List Media",
-        "description": "Every live exercise's image and video slots, by exercise name.",
+        "description": "Every live exercise's image and video slots, by exercise name unless sorted.",
         "operationId": "list_media_api_v1_admin_media_get",
         "parameters": [
           {
@@ -2893,7 +4026,7 @@
               "type": "integer",
               "maximum": 500,
               "minimum": 1,
-              "default": 50,
+              "default": 25,
               "title": "Limit"
             }
           },
@@ -2905,13 +4038,100 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 200
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 10000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\x00]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "ready",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "name",
+                "image",
+                "video"
+              ],
+              "type": "string",
+              "default": "name",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "asc",
+              "title": "Order"
             }
           }
         ],
@@ -2921,7 +4141,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CataloguePage_MediaRow_"
+                  "$ref": "#/components/schemas/AdminPage_MediaRow_"
                 }
               }
             }
@@ -2935,6 +4155,38 @@
               }
             },
             "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/media/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Media Summary",
+        "description": "Counts for the page's tiles: the listed exercises, and those whose image / video is ready.",
+        "operationId": "media_summary_api_v1_admin_media_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -3258,6 +4510,7 @@
           "admin"
         ],
         "summary": "List Programs",
+        "description": "By name unless sorted.",
         "operationId": "list_programs_api_v1_admin_programs_get",
         "parameters": [
           {
@@ -3268,7 +4521,7 @@
               "type": "integer",
               "maximum": 500,
               "minimum": 1,
-              "default": 50,
+              "default": 25,
               "title": "Limit"
             }
           },
@@ -3280,13 +4533,143 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 200
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 10000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\x00]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "beginner",
+                    "intermediate",
+                    "advanced"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Level"
+            }
+          },
+          {
+            "name": "access",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "free",
+                    "premium"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Access"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "draft",
+                    "published"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "name",
+                "days",
+                "level",
+                "access",
+                "routines",
+                "status"
+              ],
+              "type": "string",
+              "default": "name",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "asc",
+              "title": "Order"
             }
           }
         ],
@@ -3296,7 +4679,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CataloguePage_AdminProgram_"
+                  "$ref": "#/components/schemas/AdminPage_AdminProgram_"
                 }
               }
             }
@@ -3350,6 +4733,37 @@
               }
             },
             "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/programs/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Programs Summary",
+        "operationId": "programs_summary_api_v1_admin_programs_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgramsSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -3582,6 +4996,7 @@
           "admin"
         ],
         "summary": "List Foods",
+        "description": "By name unless sorted.",
         "operationId": "list_foods_api_v1_admin_foods_get",
         "parameters": [
           {
@@ -3592,7 +5007,7 @@
               "type": "integer",
               "maximum": 500,
               "minimum": 1,
-              "default": 50,
+              "default": 25,
               "title": "Limit"
             }
           },
@@ -3604,13 +5019,122 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 200
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 10000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80,
+                  "pattern": "^[^\\x00]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "diet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "veg",
+                    "vegan",
+                    "egg",
+                    "non_veg"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Diet"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "name",
+                "category",
+                "kcal",
+                "protein",
+                "carbs",
+                "fat"
+              ],
+              "type": "string",
+              "default": "name",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string",
+              "default": "asc",
+              "title": "Order"
             }
           }
         ],
@@ -3620,7 +5144,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CataloguePage_Food_"
+                  "$ref": "#/components/schemas/AdminPage_Food_"
                 }
               }
             }
@@ -3674,6 +5198,37 @@
               }
             },
             "description": "Default Response"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/foods/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Foods Summary",
+        "operationId": "foods_summary_api_v1_admin_foods_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FoodsSummary"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -3817,6 +5372,7 @@
           "admin"
         ],
         "summary": "List Featured",
+        "description": "By slot, newest start first; `slot` and `item_id` narrow it (is this item featured?).",
         "operationId": "list_featured_api_v1_admin_featured_get",
         "parameters": [
           {
@@ -3827,7 +5383,7 @@
               "type": "integer",
               "maximum": 500,
               "minimum": 1,
-              "default": 50,
+              "default": 25,
               "title": "Limit"
             }
           },
@@ -3839,13 +5395,70 @@
               "anyOf": [
                 {
                   "type": "string",
-                  "maxLength": 200
+                  "maxLength": 1000
                 },
                 {
                   "type": "null"
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 10000,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
+          },
+          {
+            "name": "slot",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "home_program",
+                    "explore_exercise",
+                    "nutrition_food"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Slot"
+            }
+          },
+          {
+            "name": "item_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
             }
           }
         ],
@@ -3855,7 +5468,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CataloguePage_FeaturedEntry_"
+                  "$ref": "#/components/schemas/AdminPage_FeaturedRow_"
                 }
               }
             }
@@ -3877,7 +5490,7 @@
           "admin"
         ],
         "summary": "Create Featured",
-        "description": "A published item (422 `item_id`); dates inclusive and free in the slot (409 `overlap`).",
+        "description": "A published item (422 `item_id`); dates inclusive and free in the slot (409 `overlap`, with the\nclashing entry and its item's name in `details.featured`).",
         "operationId": "create_featured_api_v1_admin_featured_post",
         "requestBody": {
           "required": true,
@@ -9717,72 +11330,6 @@
         ],
         "title": "AdminExerciseMedia"
       },
-      "AdminKeysetPage_AdminUser_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/AdminUser"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "next_cursor",
-          "total"
-        ],
-        "title": "AdminKeysetPage[AdminUser]"
-      },
-      "AdminKeysetPage_AuditRow_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/AuditRow"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "next_cursor",
-          "total"
-        ],
-        "title": "AdminKeysetPage[AuditRow]"
-      },
       "AdminMediaSlot": {
         "properties": {
           "status": {
@@ -9819,6 +11366,87 @@
           "history"
         ],
         "title": "AdminMediaSlot"
+      },
+      "AdminMuscle": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "common_name": {
+            "type": "string",
+            "title": "Common Name"
+          },
+          "group": {
+            "type": "string",
+            "title": "Group"
+          },
+          "location": {
+            "type": "string",
+            "title": "Location"
+          },
+          "primary_function": {
+            "type": "string",
+            "title": "Primary Function"
+          },
+          "secondary_function": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secondary Function"
+          },
+          "related": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Related"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "superficial",
+              "deep"
+            ],
+            "title": "Layer"
+          },
+          "views": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Views"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "display_name",
+          "common_name",
+          "group",
+          "location",
+          "primary_function",
+          "secondary_function",
+          "related",
+          "layer",
+          "views",
+          "updated_at"
+        ],
+        "title": "AdminMuscle"
       },
       "AdminMuscleGroup": {
         "properties": {
@@ -9863,6 +11491,10 @@
           "custom": {
             "type": "boolean",
             "title": "Custom"
+          },
+          "muscles": {
+            "type": "integer",
+            "title": "Muscles"
           }
         },
         "type": "object",
@@ -9873,9 +11505,404 @@
           "order",
           "icon",
           "icon_label",
-          "custom"
+          "custom",
+          "muscles"
         ],
         "title": "AdminMuscleGroup"
+      },
+      "AdminNotification": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "report_new",
+              "video_ready",
+              "video_rejected"
+            ],
+            "title": "Kind"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "unread": {
+            "type": "boolean",
+            "title": "Unread"
+          },
+          "target_id": {
+            "type": "string",
+            "title": "Target Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "unread",
+          "target_id",
+          "name",
+          "detail"
+        ],
+        "title": "AdminNotification"
+      },
+      "AdminPage_AdminExercise_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminExercise"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "AdminPage[AdminExercise]"
+      },
+      "AdminPage_AdminMuscle_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminMuscle"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "AdminPage[AdminMuscle]"
+      },
+      "AdminPage_AdminProgram_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminProgram"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "AdminPage[AdminProgram]"
+      },
+      "AdminPage_AdminUser_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminUser"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "AdminPage[AdminUser]"
+      },
+      "AdminPage_AuditRow_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuditRow"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "AdminPage[AuditRow]"
+      },
+      "AdminPage_FeaturedRow_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FeaturedRow"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "AdminPage[FeaturedRow]"
+      },
+      "AdminPage_Food_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Food"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "AdminPage[Food]"
+      },
+      "AdminPage_MediaRow_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MediaRow"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "AdminPage[MediaRow]"
+      },
+      "AdminPage_ReportView_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReportView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "AdminPage[ReportView]"
+      },
+      "AdminPage_Subscriber_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Subscriber"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total"
+        ],
+        "title": "AdminPage[Subscriber]"
       },
       "AdminProgram": {
         "properties": {
@@ -9931,7 +11958,7 @@
           },
           "routines": {
             "items": {
-              "$ref": "#/components/schemas/Routine"
+              "$ref": "#/components/schemas/AdminRoutine"
             },
             "type": "array",
             "title": "Routines"
@@ -9961,6 +11988,97 @@
         ],
         "title": "AdminProgram"
       },
+      "AdminRoutine": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "focus": {
+            "type": "string",
+            "title": "Focus"
+          },
+          "estimated_minutes": {
+            "type": "integer",
+            "title": "Estimated Minutes"
+          },
+          "exercises": {
+            "items": {
+              "$ref": "#/components/schemas/AdminRoutineExercise"
+            },
+            "type": "array",
+            "title": "Exercises"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "focus",
+          "estimated_minutes",
+          "exercises"
+        ],
+        "title": "AdminRoutine"
+      },
+      "AdminRoutineExercise": {
+        "properties": {
+          "exercise_id": {
+            "type": "string",
+            "title": "Exercise Id"
+          },
+          "sets": {
+            "type": "integer",
+            "title": "Sets"
+          },
+          "reps": {
+            "type": "string",
+            "title": "Reps"
+          },
+          "rest_s": {
+            "type": "integer",
+            "title": "Rest S"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "exercise_id",
+          "sets",
+          "reps",
+          "rest_s",
+          "notes",
+          "name",
+          "status"
+        ],
+        "title": "AdminRoutineExercise",
+        "description": "With the exercise's name and status, so the program editor names every saved row."
+      },
       "AdminSession": {
         "properties": {
           "user_id": {
@@ -9984,6 +12102,11 @@
               "support"
             ],
             "title": "Role"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
           }
         },
         "type": "object",
@@ -9991,7 +12114,8 @@
           "user_id",
           "email",
           "name",
-          "role"
+          "role",
+          "expires_at"
         ],
         "title": "AdminSession",
         "description": "The admin's `Session` (workoutiq-admin src/shared/types/admin.ts)."
@@ -10146,6 +12270,29 @@
         ],
         "title": "AppStoreNotification",
         "description": "An App Store Server Notification V2."
+      },
+      "Attention": {
+        "properties": {
+          "missing_media": {
+            "type": "integer",
+            "title": "Missing Media"
+          },
+          "drafts": {
+            "type": "integer",
+            "title": "Drafts"
+          },
+          "open_reports": {
+            "type": "integer",
+            "title": "Open Reports"
+          }
+        },
+        "type": "object",
+        "required": [
+          "missing_media",
+          "drafts",
+          "open_reports"
+        ],
+        "title": "Attention"
       },
       "AuditReport": {
         "properties": {
@@ -10385,6 +12532,86 @@
           "updated_at"
         ],
         "title": "BodyMeasurement"
+      },
+      "BulkOutcome": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "done",
+              "blocked"
+            ],
+            "title": "Result"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "result",
+          "error"
+        ],
+        "title": "BulkOutcome"
+      },
+      "BulkRequest": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "publish",
+              "unpublish",
+              "delete"
+            ],
+            "title": "Action"
+          },
+          "ids": {
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9_]+$"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "action",
+          "ids"
+        ],
+        "title": "BulkRequest"
+      },
+      "BulkResult": {
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/BulkOutcome"
+            },
+            "type": "array",
+            "title": "Results"
+          }
+        },
+        "type": "object",
+        "required": [
+          "results"
+        ],
+        "title": "BulkResult"
       },
       "CatalogExercise": {
         "properties": {
@@ -10675,72 +12902,6 @@
         "title": "CatalogSnapshot",
         "description": "The whole published catalogue; each list is the seed file of the same name."
       },
-      "CataloguePage_AdminExercise_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/AdminExercise"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "next_cursor",
-          "total"
-        ],
-        "title": "CataloguePage[AdminExercise]"
-      },
-      "CataloguePage_AdminProgram_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/AdminProgram"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "next_cursor",
-          "total"
-        ],
-        "title": "CataloguePage[AdminProgram]"
-      },
       "CataloguePage_ExerciseCard_": {
         "properties": {
           "items": {
@@ -10774,39 +12935,6 @@
         ],
         "title": "CataloguePage[ExerciseCard]"
       },
-      "CataloguePage_FeaturedEntry_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/FeaturedEntry"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "next_cursor",
-          "total"
-        ],
-        "title": "CataloguePage[FeaturedEntry]"
-      },
       "CataloguePage_Food_": {
         "properties": {
           "items": {
@@ -10839,39 +12967,6 @@
           "total"
         ],
         "title": "CataloguePage[Food]"
-      },
-      "CataloguePage_MediaRow_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/MediaRow"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "next_cursor",
-          "total"
-        ],
-        "title": "CataloguePage[MediaRow]"
       },
       "CataloguePage_MuscleExercise_": {
         "properties": {
@@ -10971,72 +13066,6 @@
           "total"
         ],
         "title": "CataloguePage[ProgramCard]"
-      },
-      "CataloguePage_ReportView_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ReportView"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "next_cursor",
-          "total"
-        ],
-        "title": "CataloguePage[ReportView]"
-      },
-      "CataloguePage_Subscriber_": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/Subscriber"
-            },
-            "type": "array",
-            "title": "Items"
-          },
-          "next_cursor": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Cursor"
-          },
-          "total": {
-            "type": "integer",
-            "title": "Total"
-          }
-        },
-        "type": "object",
-        "required": [
-          "items",
-          "next_cursor",
-          "total"
-        ],
-        "title": "CataloguePage[Subscriber]"
       },
       "ChangeEmailRequest": {
         "properties": {
@@ -11579,6 +13608,39 @@
         "title": "Consistency",
         "description": "Finished weeks in the range with at least the planned days (progress.json consistency)."
       },
+      "ContentCounts": {
+        "properties": {
+          "exercises": {
+            "type": "integer",
+            "title": "Exercises"
+          },
+          "programs": {
+            "type": "integer",
+            "title": "Programs"
+          },
+          "muscle_groups": {
+            "type": "integer",
+            "title": "Muscle Groups"
+          },
+          "foods": {
+            "type": "integer",
+            "title": "Foods"
+          },
+          "media_files": {
+            "type": "integer",
+            "title": "Media Files"
+          }
+        },
+        "type": "object",
+        "required": [
+          "exercises",
+          "programs",
+          "muscle_groups",
+          "foods",
+          "media_files"
+        ],
+        "title": "ContentCounts"
+      },
       "Conversation": {
         "properties": {
           "id": {
@@ -11915,6 +13977,9 @@
             "type": "boolean",
             "title": "Sample"
           },
+          "range": {
+            "$ref": "#/components/schemas/DateRange"
+          },
           "kpis": {
             "items": {
               "$ref": "#/components/schemas/Kpi"
@@ -11922,8 +13987,8 @@
             "type": "array",
             "title": "Kpis"
           },
-          "week": {
-            "$ref": "#/components/schemas/Week"
+          "attention": {
+            "$ref": "#/components/schemas/Attention"
           },
           "series": {
             "items": {
@@ -11931,6 +13996,12 @@
             },
             "type": "array",
             "title": "Series"
+          },
+          "content": {
+            "$ref": "#/components/schemas/ContentCounts"
+          },
+          "system": {
+            "$ref": "#/components/schemas/SystemStatus"
           },
           "recent": {
             "items": {
@@ -11943,9 +14014,12 @@
         "type": "object",
         "required": [
           "sample",
+          "range",
           "kpis",
-          "week",
+          "attention",
           "series",
+          "content",
+          "system",
           "recent"
         ],
         "title": "DashboardData"
@@ -12006,6 +14080,31 @@
           "created_at"
         ],
         "title": "DataExport"
+      },
+      "DateRange": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "start",
+          "end"
+        ],
+        "title": "DateRange"
       },
       "DayTotal": {
         "properties": {
@@ -12745,6 +14844,34 @@
         ],
         "title": "ExerciseUsage"
       },
+      "ExercisesSummary": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "published": {
+            "type": "integer",
+            "title": "Published"
+          },
+          "draft": {
+            "type": "integer",
+            "title": "Draft"
+          },
+          "media_pending": {
+            "type": "integer",
+            "title": "Media Pending"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "published",
+          "draft",
+          "media_pending"
+        ],
+        "title": "ExercisesSummary"
+      },
       "FeaturedEntry": {
         "properties": {
           "id": {
@@ -12874,6 +15001,53 @@
         ],
         "title": "FeaturedRestore",
         "description": "The removed entry as `featured.delete` answered it; the body's `id` is ignored (the path has it)."
+      },
+      "FeaturedRow": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "slot": {
+            "type": "string",
+            "enum": [
+              "home_program",
+              "explore_exercise",
+              "nutrition_food"
+            ],
+            "title": "Slot"
+          },
+          "item_id": {
+            "type": "string",
+            "title": "Item Id"
+          },
+          "start": {
+            "type": "string",
+            "format": "date",
+            "title": "Start"
+          },
+          "end": {
+            "type": "string",
+            "format": "date",
+            "title": "End"
+          },
+          "item_name": {
+            "type": "string",
+            "title": "Item Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "slot",
+          "item_id",
+          "start",
+          "end",
+          "item_name"
+        ],
+        "title": "FeaturedRow",
+        "description": "A featured entry as the admin's list shows it."
       },
       "FeaturedSlotRef": {
         "properties": {
@@ -13180,6 +15354,39 @@
           "source"
         ],
         "title": "FoodInput"
+      },
+      "FoodsSummary": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "veg": {
+            "type": "integer",
+            "title": "Veg"
+          },
+          "vegan": {
+            "type": "integer",
+            "title": "Vegan"
+          },
+          "egg": {
+            "type": "integer",
+            "title": "Egg"
+          },
+          "non_veg": {
+            "type": "integer",
+            "title": "Non Veg"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "veg",
+          "vegan",
+          "egg",
+          "non_veg"
+        ],
+        "title": "FoodsSummary"
       },
       "GoalCreate": {
         "properties": {
@@ -13649,6 +15856,128 @@
         ],
         "title": "ImageSizes",
         "description": "`image_sizes` (server-only), in px: the longest side the worker stores. A change applies to new uploads\nonly; stored images keep their size."
+      },
+      "ImportCounts": {
+        "properties": {
+          "create": {
+            "type": "integer",
+            "title": "Create"
+          },
+          "update": {
+            "type": "integer",
+            "title": "Update"
+          },
+          "unchanged": {
+            "type": "integer",
+            "title": "Unchanged"
+          },
+          "error": {
+            "type": "integer",
+            "title": "Error"
+          }
+        },
+        "type": "object",
+        "required": [
+          "create",
+          "update",
+          "unchanged",
+          "error"
+        ],
+        "title": "ImportCounts"
+      },
+      "ImportPreview": {
+        "properties": {
+          "token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ImportCounts"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRow"
+            },
+            "type": "array",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "expires_at",
+          "counts",
+          "rows"
+        ],
+        "title": "ImportPreview"
+      },
+      "ImportRow": {
+        "properties": {
+          "row": {
+            "type": "integer",
+            "title": "Row"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "unchanged",
+              "error"
+            ],
+            "title": "Action"
+          },
+          "fields": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldError"
+            },
+            "type": "object",
+            "title": "Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "row",
+          "id",
+          "name",
+          "action",
+          "fields"
+        ],
+        "title": "ImportRow"
       },
       "ImportedUpload": {
         "properties": {
@@ -14163,9 +16492,8 @@
             "type": "string",
             "enum": [
               "users",
-              "active_this_week",
-              "premium",
-              "workouts_this_week"
+              "exercises",
+              "programs"
             ],
             "title": "Id"
           },
@@ -14173,16 +16501,23 @@
             "type": "integer",
             "title": "Value"
           },
-          "week": {
-            "type": "boolean",
-            "title": "Week"
+          "change_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Pct"
           }
         },
         "type": "object",
         "required": [
           "id",
           "value",
-          "week"
+          "change_pct"
         ],
         "title": "Kpi"
       },
@@ -14941,6 +17276,30 @@
         ],
         "title": "MediaSlot"
       },
+      "MediaSummary": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "images_ready": {
+            "type": "integer",
+            "title": "Images Ready"
+          },
+          "videos_ready": {
+            "type": "integer",
+            "title": "Videos Ready"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "images_ready",
+          "videos_ready"
+        ],
+        "title": "MediaSummary",
+        "description": "The Exercise media page's tiles, over the exercises `GET /v1/admin/media` lists."
+      },
       "Muscle": {
         "properties": {
           "id": {
@@ -15505,6 +17864,44 @@
         ],
         "title": "NotificationPrefs",
         "description": "The whole document, as the phone stores it (SettingsService.notifications): the master switch, the\nreminder time and one switch per notifications.json type. PUT replaces all of it."
+      },
+      "NotificationsPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AdminNotification"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "unread": {
+            "type": "integer",
+            "title": "Unread"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "next_cursor",
+          "total",
+          "unread"
+        ],
+        "title": "NotificationsPage"
       },
       "NutritionSummary": {
         "properties": {
@@ -16675,6 +19072,34 @@
         ],
         "title": "ProgramUse"
       },
+      "ProgramsSummary": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "published": {
+            "type": "integer",
+            "title": "Published"
+          },
+          "draft": {
+            "type": "integer",
+            "title": "Draft"
+          },
+          "premium": {
+            "type": "integer",
+            "title": "Premium"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "published",
+          "draft",
+          "premium"
+        ],
+        "title": "ProgramsSummary"
+      },
       "Progress": {
         "properties": {
           "range": {
@@ -17334,6 +19759,29 @@
         ],
         "title": "ReportView"
       },
+      "ReportsSummary": {
+        "properties": {
+          "open": {
+            "type": "integer",
+            "title": "Open"
+          },
+          "assigned_to_me": {
+            "type": "integer",
+            "title": "Assigned To Me"
+          },
+          "resolved_7d": {
+            "type": "integer",
+            "title": "Resolved 7D"
+          }
+        },
+        "type": "object",
+        "required": [
+          "open",
+          "assigned_to_me",
+          "resolved_7d"
+        ],
+        "title": "ReportsSummary"
+      },
       "ResetPasswordRequest": {
         "properties": {
           "email": {
@@ -17459,6 +19907,26 @@
         "title": "Retention",
         "description": "`retention` (server-only; DECISIONS D-9, decided 2026-12-12): how long the nightly `purge_expired`\nkeeps what it removes. Backups and app logs are the host's (phase 11), not here."
       },
+      "RoleChange": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "user",
+              "admin",
+              "content_editor",
+              "support"
+            ],
+            "title": "Role"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role"
+        ],
+        "title": "RoleChange"
+      },
       "Routine": {
         "properties": {
           "id": {
@@ -17569,6 +20037,34 @@
               }
             ],
             "title": "Notes"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 120,
+                "pattern": "^[^\\x00]*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "published"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
           }
         },
         "additionalProperties": false,
@@ -17911,6 +20407,48 @@
         ],
         "title": "ScheduleInput"
       },
+      "SearchHit": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "user",
+              "exercise",
+              "program",
+              "food",
+              "muscle"
+            ],
+            "title": "Type"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "subtitle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Subtitle"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "title",
+          "subtitle"
+        ],
+        "title": "SearchHit"
+      },
       "Series": {
         "properties": {
           "id": {
@@ -17920,6 +20458,21 @@
               "workouts_per_day"
             ],
             "title": "Id"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "change_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Pct"
           },
           "points": {
             "items": {
@@ -17932,6 +20485,8 @@
         "type": "object",
         "required": [
           "id",
+          "total",
+          "change_pct",
           "points"
         ],
         "title": "Series"
@@ -18840,7 +21395,7 @@
             "title": "Premiumprograms"
           },
           "subscribers": {
-            "$ref": "#/components/schemas/CataloguePage_Subscriber_"
+            "$ref": "#/components/schemas/AdminPage_Subscriber_"
           }
         },
         "type": "object",
@@ -18917,6 +21472,20 @@
         ],
         "title": "SyncedSets"
       },
+      "SystemStatus": {
+        "properties": {
+          "database": {
+            "type": "string",
+            "const": "ok",
+            "title": "Database"
+          }
+        },
+        "type": "object",
+        "required": [
+          "database"
+        ],
+        "title": "SystemStatus"
+      },
       "Tokens": {
         "properties": {
           "access_token": {
@@ -18945,6 +21514,35 @@
           "refresh_token"
         ],
         "title": "Tokens"
+      },
+      "TrainingTotals": {
+        "properties": {
+          "workouts": {
+            "type": "integer",
+            "title": "Workouts"
+          },
+          "plans_followed": {
+            "type": "integer",
+            "title": "Plans Followed"
+          },
+          "active_days": {
+            "type": "integer",
+            "title": "Active Days"
+          },
+          "minutes": {
+            "type": "integer",
+            "title": "Minutes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workouts",
+          "plans_followed",
+          "active_days",
+          "minutes"
+        ],
+        "title": "TrainingTotals",
+        "description": "Counts only: never a workout, exercise, weight or health value (user 2026-12-25)."
       },
       "Upload": {
         "properties": {
@@ -19115,6 +21713,38 @@
         "title": "Uploads",
         "description": "`uploads`: checked when an image is received, or a staged upload starts and again by the\nworker. The D-14 ceilings in app/schemas/uploads.py stay the hard bounds (the ranges end there)."
       },
+      "UserActivity": {
+        "properties": {
+          "range": {
+            "$ref": "#/components/schemas/DateRange"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/TrainingTotals"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          },
+          "recent": {
+            "items": {
+              "$ref": "#/components/schemas/UserEvent"
+            },
+            "type": "array",
+            "title": "Recent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "range",
+          "totals",
+          "points",
+          "recent"
+        ],
+        "title": "UserActivity"
+      },
       "UserDelete": {
         "properties": {
           "typed_email": {
@@ -19129,6 +21759,75 @@
           "typed_email"
         ],
         "title": "UserDelete"
+      },
+      "UserEvent": {
+        "properties": {
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "when": {
+            "type": "string",
+            "format": "date-time",
+            "title": "When"
+          },
+          "by": {
+            "type": "string",
+            "enum": [
+              "staff",
+              "self",
+              "system"
+            ],
+            "title": "By"
+          },
+          "who_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Who Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "action",
+          "when",
+          "by",
+          "who_name"
+        ],
+        "title": "UserEvent"
+      },
+      "UsersSummary": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "active_7d": {
+            "type": "integer",
+            "title": "Active 7D"
+          },
+          "premium": {
+            "type": "integer",
+            "title": "Premium"
+          },
+          "suspended": {
+            "type": "integer",
+            "title": "Suspended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "active_7d",
+          "premium",
+          "suspended"
+        ],
+        "title": "UsersSummary"
       },
       "VerificationSent": {
         "properties": {
@@ -19317,26 +22016,6 @@
           "glasses"
         ],
         "title": "WaterUpdate"
-      },
-      "Week": {
-        "properties": {
-          "start": {
-            "type": "string",
-            "format": "date",
-            "title": "Start"
-          },
-          "end": {
-            "type": "string",
-            "format": "date",
-            "title": "End"
-          }
-        },
-        "type": "object",
-        "required": [
-          "start",
-          "end"
-        ],
-        "title": "Week"
       },
       "WeekStats": {
         "properties": {

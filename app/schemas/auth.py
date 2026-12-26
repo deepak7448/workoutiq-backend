@@ -1,5 +1,6 @@
 import gzip
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -133,8 +134,8 @@ class Tokens(BaseModel):
     access_expires_in: int
     refresh_token: str
     token_type: Literal["Bearer"] = "Bearer"  # noqa: S105 (a scheme name, not a secret)
-    # Seconds to the sign-in's end, for the cookies' max-age only: not sent (API.md §3 `Tokens`).
-    refresh_expires_in: int = Field(exclude=True)
+    # The sign-in's end, for the cookies' max-age and the admin's `Session`: not sent (API.md §3 `Tokens`).
+    ends_at: datetime = Field(exclude=True)
 
 
 class SignedIn(BaseModel):
@@ -153,3 +154,4 @@ class AdminSession(BaseModel):
     email: str
     name: str
     role: StaffRole
+    expires_at: datetime  # the sign-in's end: 12 h after login

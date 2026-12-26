@@ -10,8 +10,11 @@ from app.models.configuration import ConfigKey, Configuration
 
 async def saved_values(session: AsyncSession) -> dict[ConfigKey, Any]:
     """Every saved row (a handful of small ones) in one query, as stored. The service checks each value
-    against its type, because a bad one falls back to the default instead of failing."""
-    rows = await session.execute(select(Configuration.key, Configuration.value))
+    against its type, because a bad one falls back to the default instead of failing. Only known keys: a
+    removed key's row stays until its migration runs, after the deploy (DEPLOY.md: expand, then contract)."""
+    rows = await session.execute(
+        select(Configuration.key, Configuration.value).where(Configuration.key.in_(list(ConfigKey)))
+    )
     return {ConfigKey(key): value for key, value in rows}
 
 

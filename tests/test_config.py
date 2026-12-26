@@ -234,8 +234,6 @@ TOKEN_LIFETIME_BOUNDS = {
     "ACCESS_TOKEN_TTL_S": (60, 900),
     "REFRESH_TOKEN_TTL_DAYS": (1, 90),
     "ADMIN_REFRESH_TOKEN_TTL_HOURS": (1, 12),
-    # Not under the admin's 30-minute idle sign-out + one 15-minute access token (review S2).
-    "ADMIN_IDLE_MINUTES": (45, 60),
 }
 JUST_OUTSIDE = [(name, low - 1) for name, (low, _) in TOKEN_LIFETIME_BOUNDS.items()] + [
     (name, high + 1) for name, (_, high) in TOKEN_LIFETIME_BOUNDS.items()
@@ -262,7 +260,7 @@ def test_default_token_lifetimes_load(env: pytest.MonkeyPatch) -> None:
     settings = load()
 
     assert (settings.access_token_ttl_s, settings.refresh_token_ttl_days) == (900, 30)
-    assert (settings.admin_refresh_token_ttl_hours, settings.admin_idle_minutes) == (12, 45)
+    assert settings.admin_refresh_token_ttl_hours == 12
 
 
 # --- the AI coach (DECISIONS D-2) ---

@@ -277,6 +277,35 @@ async def test_the_list_pages_every_live_exercise(edited_catalog: Api) -> None:
     assert page["items"][0]["media"]["video"] == {"status": "pending", "current": None, "history": []}
 
 
+@pytest.mark.usefixtures("any_video_passes")
+async def test_the_summary_counts_the_listed_exercises_and_their_ready_slots(edited_catalog: Api) -> None:
+    api = edited_catalog
+    editor = await staff(api, "content_editor")
+    listed = (await api.client.get(MEDIA, headers=editor, params={"limit": 1})).json()["total"]
+
+    async def summary() -> tuple[int, int, int]:
+        response = await api.client.get(f"{MEDIA}/summary", headers=editor)
+        assert response.status_code == 200, response.text
+        body = response.json()
+        return body["total"], body["images_ready"], body["videos_ready"]
+
+    before = await summary()
+    assert (await put_image(api, editor, png())).status_code == 200
+    with_image = await summary()
+    assert (await upload(api, editor, b"video"))["status"] == "ready"
+
+    assert (before, with_image, await summary()) == ((listed, 0, 0), (listed, 1, 0), (listed, 1, 1))
+
+
+async def test_the_summary_needs_media_view(edited_catalog: Api) -> None:
+    """Every role in the matrix may view media: take it away here."""
+    api = edited_catalog
+    support = await staff(api, "support")
+    api.app.state.rbac["support"]["media"] = set()
+
+    assert (await api.client.get(f"{MEDIA}/summary", headers=support)).status_code == 403
+
+
 async def test_an_upload_is_its_uploaders_and_its_screens_only(edited_catalog: Api) -> None:
     api = edited_catalog
     first = await staff(api, "content_editor", "first@example.com")

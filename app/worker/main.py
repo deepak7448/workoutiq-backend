@@ -11,6 +11,7 @@ With JOBS_MODE=inline the API runs these same workers in its own process instead
 
 import logging
 from contextlib import AsyncExitStack
+from dataclasses import replace
 from typing import Any, ClassVar
 
 import httpx
@@ -31,11 +32,11 @@ from app.clients.email import (
 )
 from app.clients.play_billing import play_billing_client
 from app.clients.storage import s3_storage
-from app.core.config import Settings, get_settings
+from app.core.config import REDIS_TIMEOUT_S, Settings, get_settings
 from app.core.logging import configure_logging
 from app.core.permissions import parse_matrix
 from app.core.seed_files import read_seed_json
-from app.db.session import create_engine
+from app.db.session import JOB_STATEMENT_TIMEOUT_S, create_engine
 from app.services.meta import ConfigCache
 from app.services.progress import ProgressRules
 from app.services.uploads import VIDEO_QUEUE
@@ -100,7 +101,7 @@ async def email_startup(ctx: dict[str, Any]) -> None:
 async def startup(ctx: dict[str, Any]) -> None:
     settings = settings_of(ctx)
     start_logging(settings)
-    ctx["engine"] = create_engine(settings.database_url)
+    ctx["engine"] = create_engine(settings, statement_timeout_s=JOB_STATEMENT_TIMEOUT_S)
     ctx["sessionmaker"] = async_sessionmaker(ctx["engine"], expire_on_commit=False)
     # The record rules come from seed_data/progress.json, like the seed.
     rules = ProgressRules.from_json(read_seed_json(settings.seed_data_dir, "progress.json"))
@@ -152,7 +153,15 @@ CHECK_MARGIN_S = 20
 # (a deploy) arq lets a running encode finish for up to 110 s before it cancels it; a cancelled check is run
 # again after the restart (the upload is still pending).
 VIDEO_STOP_GRACE_S = 120
-REDIS_SETTINGS = RedisSettings.from_dsn(get_settings().redis_url)
+
+
+def redis_settings(settings: Settings) -> RedisSettings:
+    """The API's connect timeout. arq 0.28 has no read timeout or health check setting (the inline workers,
+    used live, get them through REDIS_OPTIONS)."""
+    return replace(RedisSettings.from_dsn(settings.redis_url), conn_timeout=REDIS_TIMEOUT_S)
+
+
+REDIS_SETTINGS = redis_settings(get_settings())
 
 
 class WorkerSettings:

@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -11,10 +13,11 @@ PLACEHOLDER_KEYS = '[{"kid":"k1","secret":"change-me-32-bytes-minimum"}]'
 
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    """A complete, valid environment; each test removes or changes one thing."""
-    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db")
+    """A complete, valid environment (database TLS and a separate cache Redis, as staging and prod need);
+    each test removes or changes one thing."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db?ssl=require")
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/2")
-    monkeypatch.setenv("CACHE_REDIS_URL", "redis://localhost:6379/4")
+    monkeypatch.setenv("CACHE_REDIS_URL", "redis://localhost:6380/4")
     monkeypatch.setenv("JWT_KEYS", REAL_LOOKING_KEYS)
     monkeypatch.setenv("OTP_PEPPER", REAL_LOOKING_SECRET)
     monkeypatch.setenv("LOG_HASH_SALT", REAL_LOOKING_SECRET)
@@ -233,7 +236,7 @@ def test_smtp_port_and_timeout_are_bounded(env: pytest.MonkeyPatch, name: str, v
 TOKEN_LIFETIME_BOUNDS = {
     "ACCESS_TOKEN_TTL_S": (60, 900),
     "REFRESH_TOKEN_TTL_DAYS": (1, 90),
-    "ADMIN_REFRESH_TOKEN_TTL_HOURS": (1, 12),
+    "ADMIN_REFRESH_TOKEN_TTL_HOURS": (1, 168),
 }
 JUST_OUTSIDE = [(name, low - 1) for name, (low, _) in TOKEN_LIFETIME_BOUNDS.items()] + [
     (name, high + 1) for name, (_, high) in TOKEN_LIFETIME_BOUNDS.items()
@@ -260,7 +263,7 @@ def test_default_token_lifetimes_load(env: pytest.MonkeyPatch) -> None:
     settings = load()
 
     assert (settings.access_token_ttl_s, settings.refresh_token_ttl_days) == (900, 30)
-    assert settings.admin_refresh_token_ttl_hours == 12
+    assert settings.admin_refresh_token_ttl_hours == 168
 
 
 # --- the AI coach (DECISIONS D-2) ---
@@ -574,3 +577,73 @@ def test_the_api_domain_is_fine_online(env: pytest.MonkeyPatch) -> None:
 
 def test_the_env_file_is_found_from_any_folder() -> None:
     assert Settings.model_config["env_file"] == BACKEND_DIR / ".env"
+
+
+# --- database TLS and the separate cache Redis online (security review M1, M4) ---
+
+
+def test_prod_accepts_plain_redis(env: pytest.MonkeyPatch) -> None:
+    """Redis without TLS is an accepted risk (user decision 2026-12-27)."""
+    smtp(env).setenv("ENV", "prod")
+
+    assert load().redis_url.startswith("redis://")
+
+
+@pytest.mark.parametrize("stage", ["staging", "prod"])
+@pytest.mark.parametrize("query", ["", "?ssl=prefer", "?ssl=disable", "?sslmode=require"])
+def test_a_database_without_tls_is_refused_online(env: pytest.MonkeyPatch, stage: str, query: str) -> None:
+    smtp(env).setenv("ENV", stage)
+    env.setenv("DATABASE_URL", f"postgresql+asyncpg://u:p@db.example.com:5432/db{query}")
+
+    with pytest.raises(ValidationError, match=r"DATABASE_URL needs \?ssl=require"):
+        load()
+
+
+@pytest.mark.parametrize("mode", ["require", "verify-ca", "verify-full"])
+def test_an_encrypted_database_starts_in_prod(env: pytest.MonkeyPatch, mode: str) -> None:
+    smtp(env).setenv("ENV", "prod")
+    env.setenv("DATABASE_URL", f"postgresql+asyncpg://u:p@db.example.com:5432/db?ssl={mode}")
+
+    assert load().database_tls_on
+
+
+def test_a_root_certificate_is_enough_for_tls(env: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """verify-full comes from the CA file, so the URL needs no `ssl=`; the file must exist."""
+    smtp(env).setenv("ENV", "prod")
+    env.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@db.example.com:5432/db")
+    env.setenv("DATABASE_SSL_ROOT_CERT", str(tmp_path / "missing.crt"))
+    with pytest.raises(ValidationError, match="database_ssl_root_cert"):
+        load()
+
+    (tmp_path / "missing.crt").write_text("a CA certificate")
+    assert load().database_ssl_root_cert == tmp_path / "missing.crt"
+
+
+def test_a_relative_ca_path_is_the_backend_folders(env: pytest.MonkeyPatch) -> None:
+    env.setenv("DATABASE_SSL_ROOT_CERT", "pyproject.toml")  # any file that is there
+
+    assert load().database_ssl_root_cert == BACKEND_DIR / "pyproject.toml"
+
+
+@pytest.mark.parametrize("stage", ["staging", "prod"])
+@pytest.mark.parametrize(
+    "cache_url",
+    ["redis://localhost:6379/2", "redis://localhost:6379/9", "redis://other:secret@localhost/1"],
+    ids=["same URL", "same server, other DB", "default port"],
+)
+def test_the_cache_needs_its_own_redis_online(env: pytest.MonkeyPatch, stage: str, cache_url: str) -> None:
+    smtp(env).setenv("ENV", stage)
+    env.setenv("CACHE_REDIS_URL", cache_url)
+
+    with pytest.raises(ValidationError, match="same Redis server") as error:
+        load()
+
+    assert "secret" not in str(error.value)
+
+
+def test_dev_may_share_one_plain_text_redis(env: pytest.MonkeyPatch) -> None:
+    env.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db")
+    env.setenv("REDIS_URL", "redis://localhost:6379/1")
+    env.setenv("CACHE_REDIS_URL", "redis://localhost:6379/9")
+
+    assert load().database_tls_on is False

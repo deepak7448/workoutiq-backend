@@ -130,27 +130,27 @@ async def test_a_phone_sign_in_lasts_30_days(api: Api) -> None:
     assert abs(expires_at - (datetime.now(UTC) + timedelta(days=30))) < timedelta(minutes=1)
 
 
-async def test_an_admin_sign_in_lasts_12_hours(api: Api) -> None:
+async def test_an_admin_sign_in_lasts_7_days(api: Api) -> None:
     await make_staff(api, "admin", EMAIL)
 
     signed_in = await admin_login(api, EMAIL)
 
     expires_at = (await rows(api))[0].expires_at
-    assert abs(expires_at - (datetime.now(UTC) + timedelta(hours=12))) < timedelta(minutes=1)
+    assert abs(expires_at - (datetime.now(UTC) + timedelta(days=7))) < timedelta(minutes=1)
     assert datetime.fromisoformat(signed_in.json()["expires_at"]) == expires_at
     max_age = int(cookies_of(signed_in)[REFRESH_COOKIE][REFRESH_COOKIE]["max-age"])
-    assert 12 * 3600 - 5 <= max_age <= 12 * 3600
+    assert 7 * 86400 - 5 <= max_age <= 7 * 86400
 
 
-async def test_an_admin_refreshing_by_body_keeps_its_client_and_12_hours(api: Api) -> None:
+async def test_an_admin_refreshing_by_body_keeps_its_client_and_7_days(api: Api) -> None:
     """The admin server sends the refresh token in the body, like the phone (sign-in review T1)."""
     await make_staff(api, "admin", EMAIL)
     tokens = admin_tokens(await admin_login(api, EMAIL))
     row = (await rows(api))[0]
     signed_in_at, expires_at = row.created_at, row.expires_at
 
-    # Busy all day: a refresh every 40 minutes, up to the 12 h end.
-    for minutes in range(40, 12 * 60, 40):
+    # Busy all week: a refresh every 6 hours, up to the 7-day end.
+    for minutes in range(360, 7 * 24 * 60, 360):
         with time_machine.travel(signed_in_at + timedelta(minutes=minutes)):
             response = await refresh(api, tokens)
         assert response.status_code == 200
@@ -165,7 +165,7 @@ async def test_an_admin_refreshing_by_body_keeps_its_client_and_12_hours(api: Ap
 
 @pytest.mark.parametrize("action", ["refresh", "password change"])
 async def test_an_admin_sign_in_unused_for_2_hours_still_works(api: Api, action: str) -> None:
-    """No staff idle sign-out (user 2026-12-25): only the 12 h end stops an admin sign-in."""
+    """No staff idle sign-out (user 2026-12-25): only the 7-day end stops an admin sign-in."""
     tokens = await signed_in_on(api, "admin")
     now = datetime.now(UTC) + timedelta(minutes=1)  # the access token is still valid
     await update_row(api, last_used_at=now - timedelta(hours=2))
@@ -182,7 +182,7 @@ async def test_an_admin_sign_in_unused_for_2_hours_still_works(api: Api, action:
     assert not [line for line in logs if line["event"] == "sign_in_ended"]
 
 
-async def test_an_admin_sign_in_unused_until_its_12_h_end_is_over(api: Api) -> None:
+async def test_an_admin_sign_in_unused_until_its_7_day_end_is_over(api: Api) -> None:
     await make_staff(api, "admin", EMAIL)
     tokens = admin_tokens(await admin_login(api, EMAIL))
     expires_at = (await rows(api))[0].expires_at

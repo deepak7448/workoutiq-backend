@@ -40,6 +40,7 @@ marked with their source. Table and column names here are the ones used in [API.
 | Catalogue ids | Catalogue rows have a UUID `id` **and** a `key text UNIQUE NOT NULL CHECK (key ~ '^[a-z0-9_]+$')` holding the id from `fitzone-design/data` (`flat_bench_press`, `pectoralis_major_clavicular`). The API shows `key` as the public `id`, because the phone, the admin and the apps' 3D mesh names all use these ids today (AGENTS.md "Muscle IDs … One ID per structure, everywhere"). Foreign keys use the UUID. **D-17: default taken in phase 2.** |
 | Language | English only (user, 2026-12-23): `0008` dropped the Hindi `i18n` columns and `nutrition_foods.hindi_name`. |
 | Owner | Private rows have `user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE` and an index starting with `user_id`. |
+| Row-level security | On for **every** table in `public`, `alembic_version` too, with **no policies** (`0008`, security review H1, 2026-12-27). It shuts out Supabase's Data API roles (`anon`, `authenticated`), which `0008` also strips of every right, now and by default for later tables. The owner (migrations) isn't subject to it and the server's logins have BYPASSRLS (`scripts/db_roles.py`): owner-only access is still the repositories' `user_id` filter. Views run as the caller (`security_invoker`). A new table's migration runs `ALTER TABLE … ENABLE ROW LEVEL SECURITY` (`tests/integration/test_rls.py` fails otherwise). |
 | Extensions | `pgcrypto` (gen_random_uuid), `citext` (emails), `pg_trgm` (search), `btree_gist` (no-overlap featured dates). |
 | Naming | SQLAlchemy naming convention so constraint names are stable in migrations: `pk_%(table)s`, `fk_%(table)s_%(col)s_%(referred)s`, `uq_%(table)s_%(cols)s` (every column of the constraint, `column_0_N_name`), `ix_…`, `ck_…`. |
 | Times | Stored in UTC (`timestamptz`). Where the phone sent a local offset that the export must give back (`started_at` "+05:30"), the offset is kept in `tz_offset_min smallint`. |
@@ -90,7 +91,7 @@ UNIQUE (provider, subject); index (user_id).
 | client | text | CHECK in (`mobile`, `admin`); the client of the current sign-in |
 | token_hash | bytea NOT NULL | SHA-256 of the live refresh token's id; tokens are never stored. The token it replaced is recognised through its derived successor (15 s after `rotated_at`), so one hash is enough (user decision 2026-12-10) |
 | rotated_at | ts NULL | last real rotation |
-| expires_at | ts NOT NULL | the sign-in's end: 30 days after a phone sign-in, 12 hours after an admin sign-in; not extended by refresh |
+| expires_at | ts NOT NULL | the sign-in's end: 30 days after a phone sign-in, 7 days after an admin sign-in; not extended by refresh |
 | revoked_at | ts NULL | logout, reset, theft, suspension |
 | created_at | ts | the sign-in |
 | last_used_at | ts | last refresh |
@@ -424,7 +425,7 @@ removed by the nightly purge (security review L2; phase 11, migration `0020`: pa
 `CREATE VIEW workout_history AS` the user's `user_workouts` UNION ALL the `imported_workouts` that are shown in
 History (choice `keep_both`, or no choice and no overlap — a merged or undecided overlapping one stays out, as on the
 phone), with a `source` column (`app` / `imported`); an import's `name` is its `type` key and its counts are 0. One copy of each workout, one
-place to page through history. Built in phase 3 over `user_workouts` only (`source = 'app'`,
+place to page through history. `security_invoker = true` (`0008`): it reads with the caller's rights. Built in phase 3 over `user_workouts` only (`source = 'app'`,
 `exercise_count`, `set_count` = done sets, by correlated counts that use the per-workout unique indexes); phase 4a
 adds the import branch.
 

@@ -7,6 +7,7 @@ from arq import worker
 from structlog.testing import capture_logs
 
 from app.clients.email import EMAIL_QUEUE
+from app.core.config import Settings
 from app.services.export import LOST_EXPORT_HOURS
 from app.worker import main as worker_main
 from app.worker.jobs.export import EXPORT_MAX_TRIES, RETRY_STEP_S
@@ -34,6 +35,15 @@ def test_each_worker_has_our_redis_startup_and_no_kept_results(settings: type, s
     assert kwargs["redis_settings"] is worker_main.REDIS_SETTINGS
     assert kwargs["on_startup"] is startup
     assert kwargs["keep_result"] == 0
+
+
+def test_the_workers_redis_has_the_connect_timeout(settings: Settings) -> None:
+    other = settings.model_copy(update={"redis_url": "redis://user:secret@redis.example.com:6380/3"})
+
+    redis = worker_main.redis_settings(other)
+
+    assert (redis.host, redis.port, redis.database, redis.ssl) == ("redis.example.com", 6380, 3, False)
+    assert redis.conn_timeout == 2
 
 
 def test_emails_have_their_own_queue_and_worker() -> None:

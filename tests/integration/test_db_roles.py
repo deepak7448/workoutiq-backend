@@ -14,7 +14,7 @@ from sqlalchemy import func, make_url, select, text
 from app.core.config import Settings
 from app.models.auth import AuditLog
 from app.worker.jobs.purge import purge_expired
-from scripts.db_roles import ensure_backup_role, ensure_login_role, grant_app_role
+from scripts.db_roles import ensure_app_login, ensure_backup_role, ensure_login_role, grant_app_role
 from tests.conftest import Api, running_app
 from tests.fakes import FakeAppStore, FakeEmailClient, FakeGoogle, FakePlayBilling, MemoryStorage, RecordingAI
 from tests.helpers import bearer, sign_up
@@ -46,7 +46,7 @@ async def app_role_api(catalog_api: Api, settings: Settings) -> AsyncIterator[Ap
         await owner.close()
         pytest.skip("this test database login can't create roles (CI's can)")
     try:
-        await ensure_login_role(owner, APP_ROLE, APP_PASSWORD)
+        await ensure_app_login(owner, APP_PASSWORD, APP_ROLE)
         await grant_app_role(owner, APP_ROLE)
         app_url = login_url(settings.database_url, username=APP_ROLE, password=APP_PASSWORD)
         async with running_app(settings.model_copy(update={"database_url": app_url})) as (app, client):
@@ -164,3 +164,29 @@ async def test_the_backup_role_reads_everything_and_changes_nothing(
         await admin.execute(f"DROP OWNED BY {BACKUP_ROLE}")
         await admin.execute(f"DROP ROLE {BACKUP_ROLE}")
         await admin.close()
+
+
+API_ROLE = "workoutiq_api_role_test"
+
+
+async def test_row_security_shuts_out_a_role_with_rights_but_no_bypass(
+    app_role_api: Api, settings: Settings
+) -> None:
+    """Supabase's `anon` with its default grants back (migration 0008): it still sees and adds no rows."""
+    await sign_up(app_role_api, "asha@example.com")
+    owner = await asyncpg.connect(login_url(settings.database_url, driver="postgresql"))
+    await ensure_login_role(owner, API_ROLE, APP_PASSWORD)
+    await owner.execute(f"GRANT ALL ON ALL TABLES IN SCHEMA public TO {API_ROLE}")
+    await owner.execute(f"GRANT USAGE ON SCHEMA public TO {API_ROLE}")
+    url = login_url(settings.database_url, driver="postgresql", username=API_ROLE, password=APP_PASSWORD)
+    api_role = await asyncpg.connect(url)
+    try:
+        assert await api_role.fetchval("SELECT count(*) FROM users") == 0
+        assert await api_role.fetchval("SELECT count(*) FROM workout_history") == 0
+        with pytest.raises(asyncpg.InsufficientPrivilegeError, match="row-level security"):
+            await api_role.execute("INSERT INTO configuration (key, value) VALUES ('limits', '{}')")
+    finally:
+        await api_role.close()
+        await owner.execute(f"DROP OWNED BY {API_ROLE}")
+        await owner.execute(f"DROP ROLE {API_ROLE}")
+        await owner.close()

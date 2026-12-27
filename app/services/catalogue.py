@@ -11,9 +11,11 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
+import structlog
 from pydantic import BaseModel
 from pydantic_core import to_json
 from redis.asyncio import Redis
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -27,6 +29,8 @@ from app.schemas import catalogue as out
 from app.services.auth import Caller
 from app.services.meta import MetaService
 from app.services.users import require_premium
+
+log = structlog.get_logger()
 
 # Versions change the key, so old entries are never read again; the TTL only frees the memory.
 CACHE_TTL_S = 3600
@@ -75,10 +79,20 @@ class CatalogueService:
         if not store:
             return gzip_json(await build())
         key = f"catalog:gz:{etag}"
-        body: bytes | None = await self.redis.get(key)
-        if body is None:
-            body = gzip_json(await build())
+        # The cache only saves work: when its Redis is down the database answers (auth's Redis checks, by
+        # contrast, fail closed). Only the error type is logged, never a key or a body.
+        try:
+            cached: bytes | None = await self.redis.get(key)
+        except RedisError as exc:
+            log.warning("catalogue_cache_unavailable", error_type=type(exc).__name__)
+            return gzip_json(await build())
+        if cached is not None:
+            return cached
+        body = gzip_json(await build())
+        try:
             await self.redis.set(key, body, ex=CACHE_TTL_S)
+        except RedisError as exc:
+            log.warning("catalogue_cache_unavailable", error_type=type(exc).__name__)
         return body
 
     async def meta(self) -> out.CatalogMeta:

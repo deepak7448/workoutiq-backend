@@ -20,7 +20,7 @@ from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.clients.email import QueuedEmailClient
-from app.core.config import get_settings
+from app.core.config import REDIS_OPTIONS, get_settings
 from app.core.security import hash_password
 from app.db.session import create_engine
 from app.models.auth import Profile, User, UserSettings
@@ -51,8 +51,9 @@ async def main(count: int) -> list[str]:
     settings = get_settings()
     if settings.env not in ("dev", "staging"):
         sys.exit(f"load-test accounts are for dev and staging only, not ENV={settings.env}")
-    engine = create_engine(settings.database_url)
-    redis = ArqRedis.from_url(settings.redis_url)  # the queue for the new-sign-in emails
+    engine = create_engine(settings)
+    # The queue for the new-sign-in emails.
+    redis = ArqRedis.from_url(settings.redis_url, **REDIS_OPTIONS)
     password_hash = await hash_password(secrets.token_urlsafe(24))  # one hash: nobody signs in with it
     tokens = []
     async with async_sessionmaker(engine, expire_on_commit=False)() as session:

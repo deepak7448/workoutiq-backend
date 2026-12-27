@@ -24,7 +24,7 @@ from app.services.users import UsersService
 
 async def create_staff(email: str, password: str, role: StaffRole, name: str | None) -> None:
     settings = get_settings()
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings)
     try:
         async with AsyncSession(engine, expire_on_commit=False) as session, s3_storage(settings) as storage:
             meta = MetaService(session, ConfigCache())

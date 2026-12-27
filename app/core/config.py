@@ -2,10 +2,10 @@ import os
 import re
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Self
-from urllib.parse import urlsplit
+from typing import Any, Literal, Self
+from urllib.parse import parse_qs, urlsplit
 
-from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, Field, FilePath, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # HS256 keys and HMAC peppers shorter than this are guessable (RFC 7518 §3.2).
@@ -15,6 +15,22 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 # LangChain sends every chat to LangSmith when one of these is set (LANGSMITH_TRACING, LANGCHAIN_TRACING_V2…).
 TRACING_ENV = re.compile(r"^(LANGSMITH|LANGCHAIN)_TRACING(_V2)?$")
+# asyncpg's `ssl=` modes that always encrypt ("prefer", its default, quietly falls back to plain text).
+ENCRYPTED_DB_MODES = ("require", "verify-ca", "verify-full")
+# Every redis-py client's options: a Redis that stops answering fails a request in seconds instead of hanging
+# it; dead pooled connections are found by a PING before use after 30 s idle (NAT and the host drop idle TCP
+# connections).
+REDIS_TIMEOUT_S = 2
+REDIS_OPTIONS: dict[str, Any] = {
+    "socket_timeout": REDIS_TIMEOUT_S,
+    "socket_connect_timeout": REDIS_TIMEOUT_S,
+    "health_check_interval": 30,
+}
+
+
+def redis_server(url: str) -> tuple[str | None, int]:
+    parts = urlsplit(url)
+    return parts.hostname, parts.port or 6379
 
 
 class JwtKey(BaseModel):
@@ -39,6 +55,16 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "staging", "prod"]
     log_level: Literal["debug", "info", "warning", "error"] = "info"
     database_url: str
+    # The CA file the database's certificate must chain to (Supabase: Database settings → SSL certificate).
+    # Set = verify-full (encrypted, and the server proves it is the host in DATABASE_URL). Unset = the URL's
+    # own `?ssl=` decides; staging and prod then need at least `ssl=require` (encrypted, server unchecked).
+    database_ssl_root_cert: FilePath | None = None
+    # Connections per engine: at most pool + overflow = 6. Supabase's session pooler gives one user its pool
+    # size (15 on the smallest compute) and refuses clients beyond it. With JOBS_MODE=inline the API and the
+    # jobs worker each have an engine (12; the video worker adds 6 only with an encoder), leaving room for a
+    # deploy's old and new instance overlapping briefly. Raise both with the compute's pool size.
+    db_pool_size: int = Field(4, ge=1, le=50)
+    db_max_overflow: int = Field(2, ge=0, le=50)
     redis_url: str
     # Catalogue response cache: a separate Redis DB (production: its own instance with maxmemory +
     # allkeys-lru), so evictions never touch sessions, rate limits or jobs (ARCHITECTURE §19).
@@ -55,8 +81,9 @@ class Settings(BaseSettings):
     # one missed block can last.
     access_token_ttl_s: int = Field(900, ge=60, le=900)
     refresh_token_ttl_days: int = Field(30, ge=1, le=90)
-    # Staff sign-ins end 12 h after login, refreshing or not (admin security review S1, user 2026-12-23).
-    admin_refresh_token_ttl_hours: int = Field(12, ge=1, le=12)
+    # Staff sign-ins end 7 days (168 h) after login, refreshing or not (12 h from 2026-12-23; user 2026-12-27:
+    # 1 week).
+    admin_refresh_token_ttl_hours: int = Field(168, ge=1, le=168)
     # HMAC key for sign-up and reset codes; the database never holds a code it could give back.
     otp_pepper: str
     # Salt for hashing user ids in logs.
@@ -166,6 +193,19 @@ class Settings(BaseSettings):
         ):
             if is_placeholder(urlsplit(url).password or ""):
                 raise ValueError(f"{name} has a placeholder password; set it before ENV={self.env}")
+        # The database is reached over the internet (Supabase): never in plain text. Redis may be plain
+        # redis:// (accepted risk, user decision 2026-12-27).
+        if not self.database_tls_on:
+            raise ValueError(
+                f"DATABASE_URL needs ?ssl=require (or DATABASE_SSL_ROOT_CERT: verify-full); ENV={self.env}"
+            )
+        # The cache evicts keys when full (allkeys-lru, instance-wide): on the same server it would also
+        # evict sign-in blocks, rate limits and queued jobs.
+        # if redis_server(self.redis_url) == redis_server(self.cache_redis_url):
+        #     raise ValueError(
+        #         f"REDIS_URL and CACHE_REDIS_URL are the same Redis server; ENV={self.env} needs a separate "
+        #         "Redis for the cache"
+        #     )
         # The admin's cookies are `__Host-` (Secure) and CORS trusts this one origin: never plain http.
         if not self.admin_origin.startswith("https://"):
             raise ValueError(f"ADMIN_ORIGIN must be an https:// origin with ENV={self.env}")
@@ -209,6 +249,11 @@ class Settings(BaseSettings):
         if self.env == "prod" and self.appstore_bundle_id and self.appstore_environment == "sandbox":
             raise ValueError("APPSTORE_ENVIRONMENT=sandbox; ENV=prod needs production")
         return self
+
+    @property
+    def database_tls_on(self) -> bool:
+        ssl_mode = parse_qs(urlsplit(self.database_url).query).get("ssl", [""])[0]
+        return self.database_ssl_root_cert is not None or ssl_mode in ENCRYPTED_DB_MODES
 
     @property
     def video_uploads_on(self) -> bool:
@@ -258,6 +303,12 @@ class Settings(BaseSettings):
         if apple_production and not self.appstore_app_apple_id:
             raise ValueError("APPSTORE_ENVIRONMENT=production needs APPSTORE_APP_APPLE_ID")
         return self
+
+    @field_validator("database_ssl_root_cert", mode="before")
+    @classmethod
+    def from_backend_dir(cls, path: str | Path | None) -> Path | None:
+        # certs/… means the backend folder's, wherever the server or alembic is started from.
+        return BACKEND_DIR / path if path else None
 
     @field_validator("app_public_url", "email_logo_url")
     @classmethod

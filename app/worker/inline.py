@@ -13,7 +13,7 @@ import structlog
 from arq.connections import ArqRedis
 from arq.worker import Function, Worker, create_worker, func
 
-from app.core.config import Settings
+from app.core.config import REDIS_OPTIONS, Settings
 from app.services.cron import CRON_JOBS
 from app.worker.main import EmailWorkerSettings, VideoWorkerSettings, WorkerSettings
 
@@ -38,7 +38,8 @@ def timed_jobs() -> list[Function]:
 def build_worker(settings_cls: type, settings: Settings, **overrides: object) -> Worker:
     return create_worker(
         settings_cls,
-        redis_pool=ArqRedis.from_url(settings.redis_url),  # its own: close() closes it
+        # Its own pool: close() closes it.
+        redis_pool=ArqRedis.from_url(settings.redis_url, **REDIS_OPTIONS),
         ctx={"settings": settings},
         handle_signals=False,  # uvicorn owns the signals; the lifespan stops the workers
         on_startup=None,  # run once by `jobs_in_process`; main() would run it again at each restart

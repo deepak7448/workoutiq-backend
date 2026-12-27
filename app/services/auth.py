@@ -242,7 +242,7 @@ class AuthService:
 
         `continuing` is the caller's own sign-in on a password change. It is checked here, under the lock and
         after the slow password hash, so a sign-out, the sign-in's end or a sign-in elsewhere that came first
-        wins: 401 and nothing is saved, the new password included. A staff sign-in keeps its end (12 h from
+        wins: 401 and nothing is saved, the new password included. A staff sign-in keeps its end (7 days from
         login); a phone one gets a fresh 30 days, as at sign-in."""
         now = datetime.now(UTC)
         old = await tokens.lock(self.session, user.id)
@@ -280,7 +280,7 @@ class AuthService:
         """Rotation in place on the user's one row. A token the row doesn't accept is either from a sign-in a
         newer one replaced (`session_replaced`, not theft), from an ended sign-in (`unauthenticated`), or a
         used copy of the live sign-in's token (theft: the sign-in ends, `token_reused`). A token past the
-        sign-in's end (12 h for staff) already fails its own `exp` check (`token_expired`)."""
+        sign-in's end (7 days for staff) already fails its own `exp` check (`token_expired`)."""
         claims = self.decode(refresh_token, "refresh")
         user_id, family_id = uuid.UUID(claims["sub"]), uuid.UUID(claims["fam"])
         next_jti = next_refresh_jti(self.settings.signing_key, claims["jti"])

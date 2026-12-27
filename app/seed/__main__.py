@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.core.security import hash_password
-from app.db.session import create_engine
+from app.db.session import JOB_STATEMENT_TIMEOUT_S, create_engine
 from app.models.configuration import ConfigKey
 from app.schemas.auth import check_new_password
 from app.seed.load import DEMO_EMAIL, load_catalogue, load_demo_account, load_store_product_ids
@@ -44,7 +44,7 @@ async def seed(settings: Settings, *, with_demo: bool = False) -> tuple[Report, 
     password = demo_password(settings) if with_demo else None
     data = read_seed(settings.seed_data_dir)
     password_hash = await hash_password(password) if password else None
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings, statement_timeout_s=JOB_STATEMENT_TIMEOUT_S)
     try:
         async with engine.begin() as conn:
             await ensure_config_defaults(conn)
@@ -58,7 +58,7 @@ async def seed(settings: Settings, *, with_demo: bool = False) -> tuple[Report, 
 
 async def set_config(settings: Settings, key: str, value: str) -> None:
     """Saved and audited as `system`; refused like the admin's edit (unknown key, wrong value)."""
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings, statement_timeout_s=JOB_STATEMENT_TIMEOUT_S)
     try:
         async with async_sessionmaker(engine)() as session:
             await MetaService(session, ConfigCache()).set_config(

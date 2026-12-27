@@ -43,8 +43,8 @@
       "kind": "plan",
       "spec_example": true,
       "rule": {
-        "first_choice": "A program with days_per_week 5 whose level is allowed for the user and whose every exercise fits the user's equipment. Today: bro_split_5day (premium; the coach is premium too).",
-        "fallback": "The program onboarding would match for 5 days (onboarding.json program_matching), with its routines repeated in order on fallback_days.",
+        "first_choice": "A program with days_per_week 5 whose level is allowed for the user and whose every exercise fits the user's equipment. Today: bro_split_5day (free since 2026-12-21; the coach itself is premium).",
+        "fallback": "The program onboarding would match for 5 days (onboarding.json program_matching) from the user's experience, equipment preset and workout length, without the goal (the goal step ignores days, so it would not answer a days question), with its routines repeated in order on fallback_days.",
         "never": "Never invents exercises or routines."
       },
       "intro_program": "{program}: {description}",
@@ -142,7 +142,7 @@
           5
         ]
       },
-      "rule": "Run onboarding.json program_matching for (days, experience, equipment_preset). Show that program, with its fit notes. If it's the current program, say so.",
+      "rule": "Run onboarding.json program_matching for (days, experience, equipment_preset, workout_minutes), without the goal: the goal step ignores days, so with a goal every day count would give the same program. A profile with no workout length uses length_rule.default_minutes. Show that program, with its fit notes. If it's the current program, say so.",
       "same_program": "Your current program is still the closest fit for {days} days a week.",
       "intro": "For {days} days a week: {program}."
     }

@@ -21,7 +21,7 @@ from app.clients.email import QueuedEmailClient
 from app.clients.google_id import google_sign_in_client
 from app.clients.play_billing import play_billing_client
 from app.clients.storage import s3_storage
-from app.core.config import Settings, get_settings
+from app.core.config import REDIS_OPTIONS, Settings, get_settings
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
 from app.core.permissions import parse_matrix
@@ -52,13 +52,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.engine = create_engine(settings.database_url)
+        app.state.engine = create_engine(settings)
         app.state.sessionmaker = async_sessionmaker(app.state.engine, expire_on_commit=False)
         # One Redis client for rate limits and the job queue (ArqRedis is a redis.asyncio.Redis).
-        app.state.redis = ArqRedis.from_url(settings.redis_url)
+        app.state.redis = ArqRedis.from_url(settings.redis_url, **REDIS_OPTIONS)
         app.state.email = QueuedEmailClient(app.state.redis, expires=CODE_TTL)
         # Catalogue responses live in their own Redis DB (an LRU cache in production), away from auth keys.
-        app.state.cache = Redis.from_url(settings.cache_redis_url)
+        app.state.cache = Redis.from_url(settings.cache_redis_url, **REDIS_OPTIONS)
         try:
             async with app.state.engine.begin() as conn:
                 await ensure_config_defaults(conn)

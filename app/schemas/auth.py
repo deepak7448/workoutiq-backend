@@ -154,4 +154,4 @@ class AdminSession(BaseModel):
     email: str
     name: str
     role: StaffRole
-    expires_at: datetime  # the sign-in's end: 12 h after login
+    expires_at: datetime  # the sign-in's end: 7 days after login

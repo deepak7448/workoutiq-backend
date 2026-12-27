@@ -5,8 +5,39 @@ the admin API, and data export / deletion.
 
 **Status (2026-12-27):** phases 0–11 are built and reviewed. The live server runs on **FastAPI Cloud** with
 **Supabase** (PostgreSQL + S3 storage) and **Redis Cloud** at `https://workoutiq-backend.fastapicloud.dev`
-(hosting decision 2026-12-18, DECISIONS D-1). The newest migration is `0007`. The AWS path in
+(hosting decision 2026-12-18, DECISIONS D-1). The newest migration is `0008`. The AWS path in
 [docs/DEPLOY.md](docs/DEPLOY.md) is kept for later.
+
+## IMPORTANT: live steps before the next deploy (security review, 2026-12-27)
+
+**The next release REFUSES TO START in prod** while the live settings have any of these: the same Redis
+server in `REDIS_URL` and `CACHE_REDIS_URL`, or a `DATABASE_URL` without `?ssl=require` (and no
+`DATABASE_SSL_ROOT_CERT`). `alembic` checks the same rules when your `.env` says `ENV=prod`. Redis stays plain
+`redis://` (no TLS: your decision, 2026-12-27). Do these in order:
+
+1. **Redis Cloud:** two databases, plain `redis://` (TLS off): the main one (eviction **off**: sign-in
+   blocks, rate limits, queued jobs) and a second one for the catalogue cache (eviction `allkeys-lru`).
+2. **Supabase CA:** Project Settings → Database → SSL configuration → Download certificate. Save it as
+   `certs/supabase-ca.crt` (a public certificate, not a secret; `fastapi deploy` uploads `certs/`).
+3. **Make the app's own login** (see "Least-privilege database login" below).
+4. **Update your local `.env`** (the live one, kept outside git): `DATABASE_URL` stays the `postgres` owner
+   URL and gets `?ssl=require`; add `DATABASE_SSL_ROOT_CERT=certs/supabase-ca.crt`; set `REDIS_URL` and
+   `CACHE_REDIS_URL` to the two Redis databases' `redis://` URLs. Then run the new migration on live: `uv run alembic upgrade head` (to `0008`). The running server
+   keeps working: it connects as the table owner, which row-level security doesn't apply to.
+5. **FastAPI Cloud dashboard → environment variables:**
+   - `DATABASE_URL` = the **app login**, not `postgres`:
+     `postgresql+asyncpg://workoutiq_app.<project-ref>:<app password>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?ssl=require`
+   - `DATABASE_SSL_ROOT_CERT=certs/supabase-ca.crt`
+   - `REDIS_URL` and `CACHE_REDIS_URL` = the two Redis databases' `redis://` URLs (different servers).
+   - Optional: `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` (default 4 and 2: at most 6 connections per engine, 12 for
+     the API plus the inline jobs worker). Only raise them if Supabase's pooler pool size (Database settings
+     → Connection pooling) is well above 15.
+6. **Deploy** (`uv run fastapi deploy`) and check `curl -s https://workoutiq-backend.fastapicloud.dev/readyz`
+   shows `"db":"ok","redis":"ok","migrations":"ok"`, then sign in to the admin and sync one workout. If the
+   database fails with a certificate error, remove `DATABASE_SSL_ROOT_CERT` (`ssl=require` still encrypts,
+   without checking the server) and tell the developer.
+7. **Last:** reset the `postgres` password in Supabase (it used to be in the FastAPI Cloud settings) and put
+   the new one only in your local `.env`, for migrations.
 
 ## Set up on a new machine (step by step)
 
@@ -49,7 +80,7 @@ codes are printed by the worker.
 ### 4. Make the tables and load the catalogue
 
 ```bash
-make migrate-local      # alembic upgrade head on the LOCAL database (to 0007), even if .env points at live
+make migrate-local      # alembic upgrade head on the LOCAL database (to 0008), even if .env points at live
                         # another local database: make migrate-local LOCAL_DATABASE_URL=postgresql+asyncpg://…/workoutiq_local
                         # (make migrate uses whatever DATABASE_URL .env has)
 make seed               # loads seed_data/ (muscles, exercises, foods, programs…); safe to re-run
@@ -146,8 +177,47 @@ Do these in this order. The server goes first, so that the apps never call an en
 
 **Live settings** are set in the FastAPI Cloud dashboard as environment variables, never in a file in git. They
 include `ENV=prod`, `DATABASE_URL`, `REDIS_URL`, `CACHE_REDIS_URL`, `JWT_KEYS`, `OTP_PEPPER`, `LOG_HASH_SALT`,
-`ADMIN_ORIGIN`, the SMTP and `S3_*` settings, `JOBS_MODE=inline` and `CRON_SECRET`. Prod refuses to start
-with placeholder values.
+`ADMIN_ORIGIN`, the SMTP and `S3_*` settings, `JOBS_MODE=inline`, `CRON_SECRET` and
+`DATABASE_SSL_ROOT_CERT`. Prod refuses to start with placeholder values, with a database URL without
+`?ssl=require` (unless `DATABASE_SSL_ROOT_CERT` is set), or with the cache on the same Redis server as
+`REDIS_URL`. `DATABASE_URL` there is the app login (`workoutiq_app`); the
+`postgres` owner URL is only for `alembic upgrade`, from your machine.
+
+### Least-privilege database login
+
+The live server connects as `workoutiq_app`: it may read, add, change and delete rows (on `audit_logs` only
+read, add, and delete rows over 2 years old for the nightly purge; a trigger refuses younger ones), and can't
+create, alter or drop anything, TRUNCATE, or change `alembic_version`. Tables made by later migrations give it
+the same rights automatically. It has `BYPASSRLS`: row-level security (migration `0008`) is there to shut out
+Supabase's public `anon` and `authenticated` roles, not our server.
+
+1. **Create the role, once** (safe to run again; it also resets the password). From this folder, with the
+   `postgres` owner URL from Supabase (Connect → Session pooler) given on the command line, never from `.env`:
+   ```bash
+   DATABASE_URL='postgresql+asyncpg://postgres.<project-ref>:<postgres password>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?ssl=require' \
+   DATABASE_SSL_ROOT_CERT=certs/supabase-ca.crt \
+   DB_APP_PASSWORD='<a new random password, 32+ characters>' \
+   uv run python -m scripts.db_roles supabase
+   ```
+   It prints `db_roles supabase: done`. The password is sent as a SCRAM verifier, so Supabase never logs it.
+   (Start the line with a space so your shell history skips it, if your shell is set up that way.)
+   If it fails with a permission error about BYPASSRLS, stop and tell the developer; the live server keeps
+   running as before.
+   - Or in the Supabase SQL editor (the password then appears in the statement, which Supabase may log):
+     ```sql
+     CREATE ROLE workoutiq_app LOGIN PASSWORD '<app password>' BYPASSRLS;
+     GRANT USAGE ON SCHEMA public TO workoutiq_app;
+     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO workoutiq_app;
+     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO workoutiq_app;
+     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO workoutiq_app;
+     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO workoutiq_app;
+     REVOKE UPDATE, TRUNCATE, REFERENCES, TRIGGER ON audit_logs FROM workoutiq_app;
+     REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON alembic_version FROM workoutiq_app;
+     ```
+2. **Set `DATABASE_URL` on FastAPI Cloud to the app login**, through the same pooler (its user name is
+   `workoutiq_app.<project-ref>`): see step 5 of the live steps above.
+3. **Use the `postgres` owner URL only for `alembic upgrade head`**, from your machine's `.env`. Run the
+   migration before deploying code that needs it.
 
 **Timed jobs:** FastAPI Cloud runs no worker process, so with `JOBS_MODE=inline` an outside scheduler
 (cron-job.org) calls `POST /api/v1/internal/cron/{job}` with the `X-Cron-Secret` header:
@@ -170,7 +240,8 @@ LIVE_DATABASE_URL=… RESTORED_DATABASE_URL=… scripts/restore_drill.sh build/d
 ```
 
 The role-split test (`tests/integration/test_db_roles.py`) needs a test database login that may create roles
-(CI's can); it is skipped otherwise.
+(CI's can); it is skipped otherwise. `tests/integration/test_rls.py` (every table has row-level security)
+always runs.
 
 ## Deploy on AWS (later option)
 

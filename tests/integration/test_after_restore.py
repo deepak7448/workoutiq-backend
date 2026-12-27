@@ -218,7 +218,7 @@ async def test_the_live_database_is_read_and_matched(api: Api, settings: Setting
     async with api.db() as session:
         session.add(DeletionLog(user_id=uuid.uuid4(), requested_at=closed_at))
         await session.commit()
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings)
 
     async with engine.connect() as live, api.db() as session:
         deletions, roles = await read_live(live)
@@ -313,7 +313,7 @@ async def log_in(api: Api, email: str = "asha@example.com") -> tuple[dict[str, s
 async def live_as_of_now(settings: Settings) -> AsyncIterator[AsyncConnection]:
     """A live database in the state of this moment: one transaction that keeps seeing it. What the test
     changes afterwards is the restored copy."""
-    engine = create_engine(settings.database_url)
+    engine = create_engine(settings)
     async with engine.connect() as live:
         await live.execution_options(isolation_level="REPEATABLE READ")
         await live.execute(select(func.count()).select_from(User))

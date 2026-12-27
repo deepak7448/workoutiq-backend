@@ -290,7 +290,7 @@ exception handlers turn AppError / HTTPException / ValidationError / anything el
 | Token | Form | Life | Where kept |
 |---|---|---|---|
 | Access | JWT (HS256, `kid` header so keys can rotate), claims: `iss` (`workoutiq-<env>`), `aud` (`workoutiq-api`), `typ`, `sub` (user UUID), `fam` (family id), `role`, `iat`, `exp`, `jti`; all required on decode. No `plan` claim (removed in phase 8: a token would keep Premium for 15 min after a refund; every Premium check reads `subscriptions`) | 15 min | Phone: memory + secure storage. Admin: httpOnly cookie `__Host-wiq_at` |
-| Refresh | JWT with `jti` + `fam` (family id). The SHA-256 of its `jti` is stored in the user's one `refresh_tokens` row. | 30 days from a phone sign-in, 12 hours from an admin sign-in (admin security review S1, user 2026-12-23); not extended by refresh. No idle limit: an admin sign-in unused for hours still refreshes until its 12 h end (user removed the staff idle sign-out 2026-12-25). A password change checks the sign-in is still live under the sign-in lock, after the password hash (staff session review S1). All lifetimes are bounded at settings load (R5) | Phone: secure storage (Keychain / Keystore). Admin: httpOnly cookie `wiq_rt`, path `/api/v1/auth` |
+| Refresh | JWT with `jti` + `fam` (family id). The SHA-256 of its `jti` is stored in the user's one `refresh_tokens` row. | 30 days from a phone sign-in, 7 days from an admin sign-in (admin security review S1, user 2026-12-23); not extended by refresh. No idle limit: an admin sign-in unused for hours still refreshes until its 12 h end (user removed the staff idle sign-out 2026-12-25). A password change checks the sign-in is still live under the sign-in lock, after the password hash (staff session review S1). All lifetimes are bounded at settings load (R5) | Phone: secure storage (Keychain / Keystore). Admin: httpOnly cookie `wiq_rt`, path `/api/v1/auth` |
 
 **One device at a time (user decision 2026-12-10; replaces the earlier one-row-per-refresh-token design).**
 Each user has exactly one `refresh_tokens` row, `UNIQUE (user_id)`, **across clients**: signing in on the admin
@@ -321,7 +321,7 @@ instead, make the key `(user_id, client)`: one line in the model and migration, 
   refresh token; a replaced device signing out leaves the new one alone). Password reset and account deletion
   revoke the row. **Password change** gives this device a new family and pair (Bearer: 200 `Tokens`; cookies: 204
   with new cookies) and blocks the old family, so a stolen copy of the old tokens stops too. The new family keeps
-  the sign-in's client (`cli`), not the transport's; an admin one keeps its original 12 h end (sign-in review R2). Suspension revokes
+  the sign-in's client (`cli`), not the transport's; an admin one keeps its original 7-day end (sign-in review R2). Suspension revokes
   the row and makes every later call return 403 `account_suspended`.
 - **Redis down while blocking:** the block (and the sign-in email) runs after the database commit; a Redis error
   there is logged (`family_block_failed`, `email_not_queued`) and the request still succeeds. The ended family's
@@ -356,9 +356,9 @@ browser hold a backend token and never calls the API from the browser:
 - CSRF is handled by the forwarder: it refuses any call whose `Sec-Fetch-Site` is present and not `same-origin`,
   and any write whose `Origin` isn't the admin's own. It forwards only `/v1/admin/*` and `GET /v1/me`, one safe
   path segment at a time.
-- A staff sign-in ends 12 hours after login at most, in the API and in the admin's own session
+- A staff sign-in ends 7 days after login at most, in the API and in the admin's own session
   (`workoutiq-admin/src/server/auth.ts`). There is no idle sign-out (user decision 2026-12-25). An access token
-  never outlives the 12 h end. The admin's NextAuth session ends at the `Session.expires_at` it got (the same as
+  never outlives the 7-day end. The admin's NextAuth session ends at the `Session.expires_at` it got (the same as
   the `wiq_rt` cookie's `Max-Age`). "Remember me" was added and then removed by the user (2026-12-26; migration
   `0007` drops its `admin_sign_in` setting). A sign-in ended by theft (`token_reused`) or replacement logs `sign_in_ended` with
   the reason and a hashed user id (no audit row, user decision 2026-12-23).
@@ -1029,9 +1029,12 @@ phone ──POST /v1/ai-coach/chat (SSE, Idempotency-Key)──▶ api
 | Secrets | Env vars only; `.env.example` in git with placeholders; real `.env` blocked by the repo's guard hook; staging and prod read theirs from AWS Secrets Manager at task start (D-1); staging and prod refuse every placeholder secret (a test lists them all) |
 | Audit logging | `audit_logs` for every staff write and for sensitive user actions (login from a new device is **not** tracked — not asked for) |
 | Secure account deletion | §18 below |
-| Transport | HTTPS only, HSTS; TLS at the load balancer; DB and Redis on a private network with TLS where the host offers it |
+| Transport | HTTPS only, HSTS; TLS at the load balancer. The database always over TLS online (security review M1, 2026-12-27): staging and prod refuse to start unless `DATABASE_URL` has `?ssl=require` (or stronger) or `DATABASE_SSL_ROOT_CERT` is set (then verify-full: the certificate must chain to that CA and name the host; recommended, with Supabase's CA). Every database connection follows the same rule: API, workers, scripts and `alembic/env.py`. **Accepted risk: Redis without TLS (user decision 2026-12-27):** `redis://` to Redis Cloud crosses the internet in plain text (sign-in block keys, rate-limit keys, queued emails with sign-up codes, the Redis password), so someone on the network path could read or change it |
+| Timeouts | Database: connect 5 s; `statement_timeout` 5 s for the API, 60 s for jobs, the seed and the restore script, plus asyncpg's `command_timeout` 5 s later; pool 4 + overflow 2 per engine (`DB_POOL_SIZE`, `DB_MAX_OVERFLOW`). Redis: connect and read 2 s, health check after 30 s idle. A slow or dead dependency fails a request quickly instead of piling requests up |
+| Cache isolation | The catalogue cache is a separate Redis server: staging and prod refuse the same host and port for `REDIS_URL` and `CACHE_REDIS_URL` (review M4), because the cache's `allkeys-lru` eviction would drop sign-in blocks, rate limits and queued jobs |
+| Supabase Data API | Closed (review H1, migration `0008`): every `public` table has row-level security with no policies, views are `security_invoker`, and `anon` / `authenticated` have no rights on tables, sequences or functions, now or by default later. Our server never uses that API |
 | At rest | Managed DB/storage encryption at rest; private buckets; field-level encryption **Open → D-15** |
-| Database rights | The API and workers connect as `workoutiq_app` (rows only; on `audit_logs` SELECT, INSERT, DELETE); migrations as `workoutiq_owner` (`scripts/db_roles.py`, phase 11) |
+| Database rights | The API and workers connect as `workoutiq_app` (rows only, BYPASSRLS; on `audit_logs` SELECT, INSERT, DELETE: the nightly purge deletes rows over 2 years old, and a trigger refuses younger ones; no UPDATE or TRUNCATE; no CREATE). Migrations run as the owner: `workoutiq_owner` on AWS, `postgres` on Supabase (`scripts/db_roles.py create|grant` on AWS, `supabase` on Supabase; README "Least-privilege database login") |
 
 ---
 
@@ -1091,7 +1094,7 @@ deletes it. Heart rate is never part of it (D-16 governs heart rate).
 
 | Target (p95, server time) | How |
 |---|---|
-| Catalogue reads < 50 ms | Redis cache per (path, validated parameters, catalogue version, answer format), 1 h TTL; the ETag is a hash of the same, so a 304 needs one primary-key read. The key is built only from the validated filters and page in their fixed field order: unknown query parameters are ignored and can't create entries. Free-text searches (`q=`) aren't cached (they still get an ETag). No `If-None-Match: *`. The cache is its **own Redis** (`CACHE_REDIS_URL`; dev DB 3, tests DB 4): in production a separate instance with `maxmemory` + `allkeys-lru`, so evictions never touch sessions, rate limits or jobs; `Cache-Control: public, max-age=300` (`private` for a premium program body); 304s. Version bumps on every seed change and admin publish. Bodies are stored **gzipped** (compressed once per build, not per request) and sent gzipped to callers with `Accept-Encoding: gzip` (`Vary: Accept-Language, Accept-Encoding`, one ETag for both); only these public reads are compressed, since their bodies hold no secret and echo no input (BREACH) (`app/api/caching.py`, `app/services/catalogue.py`) |
+| Catalogue reads < 50 ms | Redis cache per (path, validated parameters, catalogue version, answer format), 1 h TTL; the ETag is a hash of the same, so a 304 needs one primary-key read. The key is built only from the validated filters and page in their fixed field order: unknown query parameters are ignored and can't create entries. Free-text searches (`q=`) aren't cached (they still get an ETag). No `If-None-Match: *`. The cache is its **own Redis** (`CACHE_REDIS_URL`; dev DB 3, tests DB 4): in production a separate instance with `maxmemory` + `allkeys-lru`, so evictions never touch sessions, rate limits or jobs. The cache fails open: if its Redis errors, the body is built from the database and `catalogue_cache_unavailable` is logged (error type only); `Cache-Control: public, max-age=300` (`private` for a premium program body); 304s. Version bumps on every seed change and admin publish. Bodies are stored **gzipped** (compressed once per build, not per request) and sent gzipped to callers with `Accept-Encoding: gzip` (`Vary: Accept-Language, Accept-Encoding`, one ETag for both); only these public reads are compressed, since their bodies hold no secret and echo no input (BREACH) (`app/api/caching.py`, `app/services/catalogue.py`) |
 | Sync PUT < 150 ms for 40 sets | One transaction, bulk upsert of sets (`INSERT … ON CONFLICT`), PR/recovery refresh moved to the worker |
 | History page < 80 ms | Keyset pagination, index `(user_id, started_at DESC)` |
 | Admin lists < 200 ms | Indexed filters; dashboard KPIs precomputed by cron |

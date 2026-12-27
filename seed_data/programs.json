@@ -2,7 +2,7 @@
   "version": "0.3",
   "source_note": "workoutIQ content team draft (v0.3). Sets, reps and rest start from the recommended_* fields in exercises.json; deviations are noted per exercise.",
   "estimated_minutes_note": "Rough: sets × (about 40 s of work, or the middle of a timed target, twice for per-side sets, + rest), rounded up to 5 min. Warm-up not included.",
-  "access_note": "Proposed free/premium split per spec §26 (Free: 'Limited workout plans'; Premium: 'Advanced workout plans', 'Additional training programs'). Not a final product decision.",
+  "access_note": "Proposed free/premium split per spec §26 (Free: 'Limited workout plans'; Premium: 'Advanced workout plans', 'Additional training programs'). Not a final product decision. upper_lower_advanced_4day is free so onboarding can suggest an advanced plan without a paywall (user request 2026-12-27); ppl_6day stays premium.",
   "programs": [
     {
       "id": "full_body_3day",
@@ -1657,6 +1657,262 @@
               "sets": 3,
               "reps": "8–12",
               "rest_s": 60,
+              "notes": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "upper_lower_advanced_4day",
+      "name": "Upper/lower advanced, 4 days",
+      "category_id": "hypertrophy",
+      "level": "advanced",
+      "weeks": null,
+      "days_per_week": 4,
+      "access": "free",
+      "description": "Two upper and two lower sessions a week. Compared with Upper/lower, 4 days: more sets each week, heavier bench press, squat and deadlift, and front squats.",
+      "schedule": [
+        {
+          "day": "mon",
+          "routine_id": "ula_upper_a"
+        },
+        {
+          "day": "tue",
+          "routine_id": "ula_lower_a"
+        },
+        {
+          "day": "wed",
+          "routine_id": null
+        },
+        {
+          "day": "thu",
+          "routine_id": "ula_upper_b"
+        },
+        {
+          "day": "fri",
+          "routine_id": "ula_lower_b"
+        },
+        {
+          "day": "sat",
+          "routine_id": null
+        },
+        {
+          "day": "sun",
+          "routine_id": null
+        }
+      ],
+      "routines": [
+        {
+          "id": "ula_upper_a",
+          "name": "Upper A",
+          "focus": "Upper",
+          "estimated_minutes": 65,
+          "exercises": [
+            {
+              "exercise_id": "flat_bench_press",
+              "sets": 5,
+              "reps": "4–6",
+              "rest_s": 180,
+              "notes": "More sets and lower reps than the library default. Leave 1–2 reps in reserve."
+            },
+            {
+              "exercise_id": "barbell_row",
+              "sets": 4,
+              "reps": "6–8",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "overhead_press",
+              "sets": 3,
+              "reps": "6–8",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "pull_up",
+              "sets": 4,
+              "reps": "5–10",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "lateral_raise",
+              "sets": 4,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "skull_crusher",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ula_lower_a",
+          "name": "Lower A",
+          "focus": "Lower",
+          "estimated_minutes": 55,
+          "exercises": [
+            {
+              "exercise_id": "barbell_squat",
+              "sets": 5,
+              "reps": "4–6",
+              "rest_s": 210,
+              "notes": "More sets and lower reps than the library default. Leave 1–2 reps in reserve."
+            },
+            {
+              "exercise_id": "romanian_deadlift",
+              "sets": 3,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 120,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_curl",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "calf_raise",
+              "sets": 4,
+              "reps": "12–20",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "hanging_leg_raise",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ula_upper_b",
+          "name": "Upper B",
+          "focus": "Upper",
+          "estimated_minutes": 55,
+          "exercises": [
+            {
+              "exercise_id": "incline_bench_press",
+              "sets": 4,
+              "reps": "6–10",
+              "rest_s": 150,
+              "notes": null
+            },
+            {
+              "exercise_id": "seated_cable_row",
+              "sets": 4,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "dumbbell_shoulder_press",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "lat_pulldown",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "cable_fly",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "face_pull",
+              "sets": 3,
+              "reps": "12–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "incline_dumbbell_curl",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "rope_pushdown",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            }
+          ]
+        },
+        {
+          "id": "ula_lower_b",
+          "name": "Lower B",
+          "focus": "Lower",
+          "estimated_minutes": 55,
+          "exercises": [
+            {
+              "exercise_id": "deadlift",
+              "sets": 4,
+              "reps": "3–5",
+              "rest_s": 210,
+              "notes": "One more set and lower reps than the library default. Leave 1–2 reps in reserve."
+            },
+            {
+              "exercise_id": "front_squat",
+              "sets": 3,
+              "reps": "6–8",
+              "rest_s": 180,
+              "notes": null
+            },
+            {
+              "exercise_id": "bulgarian_split_squat",
+              "sets": 3,
+              "reps": "8–12 per leg",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "hip_thrust",
+              "sets": 3,
+              "reps": "8–12",
+              "rest_s": 90,
+              "notes": null
+            },
+            {
+              "exercise_id": "leg_extension",
+              "sets": 3,
+              "reps": "10–15",
+              "rest_s": 60,
+              "notes": null
+            },
+            {
+              "exercise_id": "seated_calf_raise",
+              "sets": 4,
+              "reps": "12–20",
+              "rest_s": 45,
               "notes": null
             }
           ]

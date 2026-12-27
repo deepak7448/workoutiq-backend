@@ -25,7 +25,11 @@ endpoints.
   `docs/openapi.json` with `--url https://<staging host>`, with a staging test account only.
 - **Dependencies:** `pip-audit` on the locked dependencies and a gitleaks secret scan run in CI on every push.
 - **Database rights:** the API and workers connect as `workoutiq_app`, which owns nothing: it can't disable the
-  audit log's triggers, TRUNCATE, change rows of `audit_logs` or `alembic_version`, or create objects. The weekly
+  audit log's triggers, TRUNCATE, change rows of `audit_logs` or `alembic_version`, or create objects. On
+  Supabase, `python -m scripts.db_roles supabase` makes it (README "Least-privilege database login"). Every
+  table has row-level security with no policies (migration `0008`), which shuts out Supabase's `anon` and
+  `authenticated` roles; `workoutiq_app` and `workoutiq_backup` have BYPASSRLS (`tests/integration/test_rls.py`,
+  `test_db_roles.py`). The weekly
   dump connects as `workoutiq_backup` (`pg_read_all_data`), which can change nothing and can't create
   temporary tables (TEMPORARY is revoked from PUBLIC; none of our roles uses them); its password comes from
   the environment, never a command line (`scripts/db_roles.py`, `tests/integration/test_db_roles.py`). Each dump

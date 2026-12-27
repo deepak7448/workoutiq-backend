@@ -95,7 +95,7 @@ async def google_sign_in(body: GoogleSignInRequest, google: GoogleSignInServiceD
 async def admin_login(
     body: LoginRequest, auth: AuthServiceDep, ip: ClientIp, response: Response
 ) -> AdminSession:
-    """The sign-in lasts 12 h; `expires_at` is its end (the cookies last until then)."""
+    """The sign-in lasts 7 days; `expires_at` is its end (the cookies last until then)."""
     session, tokens = await auth.admin_login(body.email, body.password, ip)
     set_session_cookies(response, tokens)
     return session

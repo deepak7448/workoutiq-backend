@@ -44,9 +44,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
 
 from app.clients.storage import s3_storage
-from app.core.config import get_settings
+from app.core.config import REDIS_OPTIONS, get_settings
 from app.core.redis_keys import delete_matching
-from app.db.session import create_engine
+from app.db.session import JOB_STATEMENT_TIMEOUT_S, create_engine
 from app.models.auth import RefreshToken, User, UserRole
 from app.models.configuration import ConfigKey, Configuration
 from app.models.privacy import DeletionLog
@@ -223,9 +223,9 @@ async def forget_answers(redis: Redis) -> None:
 async def main() -> None:
     settings = get_settings()
     url = live_url(settings.database_url)
-    copy_engine = create_engine(settings.database_url)
-    live_engine = create_engine(url) if url else None
-    redis = Redis.from_url(settings.redis_url)
+    copy_engine = create_engine(settings, statement_timeout_s=JOB_STATEMENT_TIMEOUT_S)
+    live_engine = create_engine(settings, url, statement_timeout_s=JOB_STATEMENT_TIMEOUT_S) if url else None
+    redis = Redis.from_url(settings.redis_url, **REDIS_OPTIONS)
     total = failed = 0
     async with (
         s3_storage(settings) as storage,

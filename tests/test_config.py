@@ -13,7 +13,7 @@ PLACEHOLDER_KEYS = '[{"kid":"k1","secret":"change-me-32-bytes-minimum"}]'
 
 @pytest.fixture
 def env(monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    """A complete, valid environment (database TLS and a separate cache Redis, as staging and prod need);
+    """A complete, valid environment (database TLS, as staging and prod need);
     each test removes or changes one thing."""
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost:5432/db?ssl=require")
     monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/2")
@@ -579,7 +579,7 @@ def test_the_env_file_is_found_from_any_folder() -> None:
     assert Settings.model_config["env_file"] == BACKEND_DIR / ".env"
 
 
-# --- database TLS and the separate cache Redis online (security review M1, M4) ---
+# --- database TLS online (security review M1) ---
 
 
 def test_prod_accepts_plain_redis(env: pytest.MonkeyPatch) -> None:
@@ -623,22 +623,6 @@ def test_a_relative_ca_path_is_the_backend_folders(env: pytest.MonkeyPatch) -> N
     env.setenv("DATABASE_SSL_ROOT_CERT", "pyproject.toml")  # any file that is there
 
     assert load().database_ssl_root_cert == BACKEND_DIR / "pyproject.toml"
-
-
-@pytest.mark.parametrize("stage", ["staging", "prod"])
-@pytest.mark.parametrize(
-    "cache_url",
-    ["redis://localhost:6379/2", "redis://localhost:6379/9", "redis://other:secret@localhost/1"],
-    ids=["same URL", "same server, other DB", "default port"],
-)
-def test_the_cache_needs_its_own_redis_online(env: pytest.MonkeyPatch, stage: str, cache_url: str) -> None:
-    smtp(env).setenv("ENV", stage)
-    env.setenv("CACHE_REDIS_URL", cache_url)
-
-    with pytest.raises(ValidationError, match="same Redis server") as error:
-        load()
-
-    assert "secret" not in str(error.value)
 
 
 def test_dev_may_share_one_plain_text_redis(env: pytest.MonkeyPatch) -> None:

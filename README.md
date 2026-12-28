@@ -10,25 +10,26 @@ the admin API, and data export / deletion.
 
 ## IMPORTANT: live steps before the next deploy (security review, 2026-12-27)
 
-**The next release REFUSES TO START in prod** while the live settings have any of these: the same Redis
-server in `REDIS_URL` and `CACHE_REDIS_URL`, or a `DATABASE_URL` without `?ssl=require` (and no
-`DATABASE_SSL_ROOT_CERT`). `alembic` checks the same rules when your `.env` says `ENV=prod`. Redis stays plain
-`redis://` (no TLS: your decision, 2026-12-27). Do these in order:
+**The next release REFUSES TO START in prod** while `DATABASE_URL` has no `?ssl=require` (and no
+`DATABASE_SSL_ROOT_CERT`). `alembic` checks the same rule when your `.env` says `ENV=prod`. Redis stays plain
+`redis://` (no TLS: your decision, 2026-12-27), and one Redis may hold both the cache and the rest (your
+decision, 2026-12-28). Do these in order:
 
-1. **Redis Cloud:** two databases, plain `redis://` (TLS off): the main one (eviction **off**: sign-in
-   blocks, rate limits, queued jobs) and a second one for the catalogue cache (eviction `allkeys-lru`).
+1. **Redis Cloud:** plain `redis://` (TLS off). With one database for everything, set its eviction policy
+   to **`noeviction`** (or `volatile-lru`), never `allkeys-lru`: otherwise sign-out blocks, rate limits and
+   queued jobs can be dropped when memory is full.
 2. **Supabase CA:** Project Settings → Database → SSL configuration → Download certificate. Save it as
    `certs/supabase-ca.crt` (a public certificate, not a secret; `fastapi deploy` uploads `certs/`).
 3. **Make the app's own login** (see "Least-privilege database login" below).
 4. **Update your local `.env`** (the live one, kept outside git): `DATABASE_URL` stays the `postgres` owner
-   URL and gets `?ssl=require`; add `DATABASE_SSL_ROOT_CERT=certs/supabase-ca.crt`; set `REDIS_URL` and
-   `CACHE_REDIS_URL` to the two Redis databases' `redis://` URLs. Then run the new migration on live: `uv run alembic upgrade head` (to `0008`). The running server
+   URL and gets `?ssl=require`; add `DATABASE_SSL_ROOT_CERT=certs/supabase-ca.crt`; `REDIS_URL` and
+   `CACHE_REDIS_URL` stay your `redis://` URL (the same one is fine). Then run the new migration on live: `uv run alembic upgrade head` (to `0008`). The running server
    keeps working: it connects as the table owner, which row-level security doesn't apply to.
 5. **FastAPI Cloud dashboard → environment variables:**
    - `DATABASE_URL` = the **app login**, not `postgres`:
      `postgresql+asyncpg://workoutiq_app.<project-ref>:<app password>@aws-0-eu-central-1.pooler.supabase.com:5432/postgres?ssl=require`
    - `DATABASE_SSL_ROOT_CERT=certs/supabase-ca.crt`
-   - `REDIS_URL` and `CACHE_REDIS_URL` = the two Redis databases' `redis://` URLs (different servers).
+   - `REDIS_URL` and `CACHE_REDIS_URL` = your `redis://` URL (the same one is fine).
    - Optional: `DB_POOL_SIZE` / `DB_MAX_OVERFLOW` (default 4 and 2: at most 6 connections per engine, 12 for
      the API plus the inline jobs worker). Only raise them if Supabase's pooler pool size (Database settings
      → Connection pooling) is well above 15.
@@ -179,8 +180,8 @@ Do these in this order. The server goes first, so that the apps never call an en
 include `ENV=prod`, `DATABASE_URL`, `REDIS_URL`, `CACHE_REDIS_URL`, `JWT_KEYS`, `OTP_PEPPER`, `LOG_HASH_SALT`,
 `ADMIN_ORIGIN`, the SMTP and `S3_*` settings, `JOBS_MODE=inline`, `CRON_SECRET` and
 `DATABASE_SSL_ROOT_CERT`. Prod refuses to start with placeholder values, with a database URL without
-`?ssl=require` (unless `DATABASE_SSL_ROOT_CERT` is set), or with the cache on the same Redis server as
-`REDIS_URL`. `DATABASE_URL` there is the app login (`workoutiq_app`); the
+`?ssl=require` (unless `DATABASE_SSL_ROOT_CERT` is set). The cache may share `REDIS_URL`'s Redis (accepted risk,
+2026-12-28): then set that Redis's eviction policy to `noeviction` or `volatile-lru`, never `allkeys-lru`. `DATABASE_URL` there is the app login (`workoutiq_app`); the
 `postgres` owner URL is only for `alembic upgrade`, from your machine.
 
 ### Least-privilege database login

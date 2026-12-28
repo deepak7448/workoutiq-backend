@@ -41,6 +41,7 @@ ASSET_METHODS: dict[str, tuple[str, int, set[str], str]] = {
     "media.get": ("MediaRow", 200, set(), "MediaRow"),
     "media.upload": ("MediaRow", 200, set(), "MediaRow"),
     "media.remove": ("MediaRow", 200, set(), "MediaRow"),
+    "media.summary": ("MediaSummary", 200, set(), "MediaSummary"),
 }
 
 

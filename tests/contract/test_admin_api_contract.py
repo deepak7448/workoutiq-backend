@@ -10,7 +10,7 @@ import pytest
 
 from app.core.config import Settings
 from app.main import create_app
-from tests.contract.test_admin_config_contract import DATA_TS, TYPES_TS, ts_fields
+from tests.contract.test_admin_config_contract import DATA_TS, TYPES_TS
 from tests.contract.test_docs_drift import API_MD, METHODS, section
 
 pytestmark = pytest.mark.contract
@@ -32,6 +32,8 @@ PAIRS = [
     (TYPES_TS, "Lookups", "Lookups"),
     (ADMIN_TS, "AdminExercise", "AdminExercise"),
     (ADMIN_TS, "AdminProgram", "AdminProgram"),
+    (ADMIN_TS, "AdminRoutine", "AdminRoutine"),
+    (ADMIN_TS, "AdminRoutineExercise", "AdminRoutineExercise"),
     (DATA_TS, "Routine", "Routine"),
     (DATA_TS, "FeaturedItem", "FeaturedEntry"),
     (DATA_TS, "Food", "Food"),
@@ -59,23 +61,6 @@ ADMIN_CHANGES = {
 }
 
 
-def admin_fields(file: Path, name: str) -> set[str]:
-    """The type's top-level fields, with those of the interface it extends."""
-    source = file.read_text()
-    found = re.search(rf"interface {name} extends (\w+) \{{", source)
-    if not found:
-        return ts_fields(file, name)
-    own, depth = "", 1
-    for char in source[found.end() :]:
-        depth += {"{": 1, "}": -1}.get(char, 0)
-        if depth == 0:
-            break
-        if depth == 1:
-            own += char
-    # The bases (Exercise, Program, AuditEntry, Report, Muscle) are the shared data types.
-    return ts_fields(DATA_TS, data_name(source, found.group(1))) | set(re.findall(r"(\w+)\??:", own))
-
-
 def data_name(source: str, base: str) -> str:
     """A shared data type's own name, when the file imports it under another (`Muscle as MuscleRecord`)."""
     alias = re.search(rf"(\w+) as {base}\b", source)
@@ -88,14 +73,14 @@ def test_admin_types_match_the_server(settings: Settings, file: Path, name: str,
     server = set((schemas.get(schema) or schemas[f"{schema}-Output"])["properties"])
     dropped, added = ADMIN_CHANGES.get(name, (set(), set()))
 
-    assert server == (admin_fields(file, name) - dropped) | added
+    assert server == (set(ts_types(file, name)) - dropped) | added
 
 
 # --- every AdminApi method has its route (API.md §19) ---
 
 CONTENT_TS = TYPES_TS.parent.parent / "domain" / "content.ts"
-# Client-side only: read from storage, or a listener.
-NO_ROUTE = {"auth.session", "auth.subscribe"}
+# Client-side only: read from storage or the NextAuth session cookie, or a listener.
+NO_ROUTE = {"auth.restore", "auth.session", "auth.subscribe"}
 
 
 def server_methods() -> set[str]:
@@ -180,12 +165,18 @@ def test_every_admin_api_method_has_its_route(openapi: dict[str, Any], method_na
 
 
 def ts_types(file: Path, name: str) -> dict[str, str]:
-    """`interface Name [extends Base] { … }` or `type Name = { … }` → {field: TS type}; an optional field
-    (`name?:`) gets `| undefined`. Bases are the shared data types."""
+    """`interface Name [extends Base | Omit<Base, 'a' | 'b'>] { … }` or `type Name = { … }` →
+    {field: TS type}; an optional field (`name?:`) gets `| undefined`. Bases are the shared data types."""
     source = without_comments(file.read_text())
-    found = re.search(rf"(?:interface {name}(?: extends (\w+))?|type {name} =) \{{", source)
+    extends = r"(?: extends (?:Omit<(\w+), ([^>]+)>|(\w+)))?"
+    found = re.search(rf"(?:interface {name}{extends}|type {name} =) \{{", source)
     assert found, f"{name} not found in {file.name}"
-    fields = ts_types(DATA_TS, data_name(file.read_text(), found.group(1))) if found.group(1) else {}
+    omit_base, omitted, base = found.groups()
+    fields: dict[str, str] = {}
+    if omit_base or base:
+        fields = ts_types(DATA_TS, data_name(source, omit_base or base))
+        for key in re.findall(r"'(\w+)'", omitted or ""):
+            del fields[key]
     part, depth = "", 0
     for char in body_after(source, found.end()) + ";":
         depth += {"{": 1, "}": -1, "<": 1, ">": -1, "(": 1, ")": -1}.get(char, 0)

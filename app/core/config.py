@@ -28,11 +28,6 @@ REDIS_OPTIONS: dict[str, Any] = {
 }
 
 
-def redis_server(url: str) -> tuple[str | None, int]:
-    parts = urlsplit(url)
-    return parts.hostname, parts.port or 6379
-
-
 class JwtKey(BaseModel):
     kid: str
     secret: str
@@ -199,13 +194,6 @@ class Settings(BaseSettings):
             raise ValueError(
                 f"DATABASE_URL needs ?ssl=require (or DATABASE_SSL_ROOT_CERT: verify-full); ENV={self.env}"
             )
-        # The cache evicts keys when full (allkeys-lru, instance-wide): on the same server it would also
-        # evict sign-in blocks, rate limits and queued jobs.
-        # if redis_server(self.redis_url) == redis_server(self.cache_redis_url):
-        #     raise ValueError(
-        #         f"REDIS_URL and CACHE_REDIS_URL are the same Redis server; ENV={self.env} needs a separate "
-        #         "Redis for the cache"
-        #     )
         # The admin's cookies are `__Host-` (Secure) and CORS trusts this one origin: never plain http.
         if not self.admin_origin.startswith("https://"):
             raise ValueError(f"ADMIN_ORIGIN must be an https:// origin with ENV={self.env}")

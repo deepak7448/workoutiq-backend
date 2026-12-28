@@ -35,10 +35,11 @@ class ExerciseRef:
 
 @dataclass(frozen=True)
 class Block:
-    """One exercise of a workout with its sets (each a dict of SET_FIELDS), in order."""
+    """One exercise of a workout with its sets (each a dict of SET_FIELDS), in order, and its superset."""
 
     exercise: ExerciseRef
     sets: list[dict[str, Any]]
+    superset: int | None = None
 
 
 async def exercise_refs(
@@ -93,7 +94,7 @@ async def upsert_workout(
 async def replace_content(session: AsyncSession, workout_id: uuid.UUID, blocks: Sequence[Block]) -> None:
     """Makes the workout hold exactly `blocks`: exercises by position, sets by client_uuid (updated, inserted,
     and the missing ones deleted)."""
-    block_ids = await upsert_blocks(session, workout_id, [block.exercise for block in blocks])
+    block_ids = await upsert_blocks(session, workout_id, blocks)
     rows = [
         {
             "user_workout_id": workout_id,
@@ -122,19 +123,20 @@ async def replace_content(session: AsyncSession, workout_id: uuid.UUID, blocks: 
 
 
 async def upsert_blocks(
-    session: AsyncSession, workout_id: uuid.UUID, exercises: Sequence[ExerciseRef]
+    session: AsyncSession, workout_id: uuid.UUID, blocks: Sequence[Block]
 ) -> list[uuid.UUID]:
-    """One statement; returns the block ids by position."""
-    if not exercises:
+    """The exercises (not their sets) in one statement; returns the block ids by position."""
+    if not blocks:
         return []
     rows = [
         {
             "user_workout_id": workout_id,
-            "exercise_id": exercise.exercise_id,
-            "user_exercise_id": exercise.user_exercise_id,
+            "exercise_id": block.exercise.exercise_id,
+            "user_exercise_id": block.exercise.user_exercise_id,
             "position": position,
+            "superset": block.superset,
         }
-        for position, exercise in enumerate(exercises)
+        for position, block in enumerate(blocks)
     ]
     new = insert(WorkoutExercise).values(rows)
     query = new.on_conflict_do_update(
@@ -142,11 +144,12 @@ async def upsert_blocks(
         set_={
             "exercise_id": new.excluded.exercise_id,
             "user_exercise_id": new.excluded.user_exercise_id,
+            "superset": new.excluded.superset,
             "updated_at": func.now(),
         },
     ).returning(WorkoutExercise.position, WorkoutExercise.id)
     ids = {position: block_id for position, block_id in await session.execute(query)}
-    return [ids[position] for position in range(len(exercises))]
+    return [ids[position] for position in range(len(blocks))]
 
 
 async def upsert_sets(session: AsyncSession, rows: list[dict[str, Any]]) -> None:
@@ -184,14 +187,17 @@ async def workout_for_update(
     return await session.scalar(query)
 
 
-async def blocks_of(session: AsyncSession, workout_id: uuid.UUID) -> list[ExerciseRef]:
-    """The workout's exercises by position."""
+async def blocks_of(session: AsyncSession, workout_id: uuid.UUID) -> list[Block]:
+    """The workout's exercises by position, without their sets."""
     query = (
-        select(WorkoutExercise.exercise_id, WorkoutExercise.user_exercise_id)
+        select(WorkoutExercise.exercise_id, WorkoutExercise.user_exercise_id, WorkoutExercise.superset)
         .where(WorkoutExercise.user_workout_id == workout_id)
         .order_by(WorkoutExercise.position)
     )
-    return [ExerciseRef(*row) for row in await session.execute(query)]
+    return [
+        Block(ExerciseRef(exercise_id, user_exercise_id), [], superset)
+        for exercise_id, user_exercise_id, superset in await session.execute(query)
+    ]
 
 
 async def get_workout(
@@ -209,6 +215,7 @@ async def content_of(
     query = select(
         WorkoutExercise.user_workout_id.label("workout_id"),
         WorkoutExercise.position.label("exercise_position"),
+        WorkoutExercise.superset,
         EXERCISE_REF.label("exercise_key"),
         WorkoutSet.id.label("set_id"),
         *(getattr(WorkoutSet, name) for name in SET_FIELDS),

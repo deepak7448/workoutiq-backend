@@ -10,7 +10,7 @@ from app.core.errors import invalid_field
 from app.core.instants import Instant
 from app.core.messages import FieldError
 from app.schemas.catalogue import Key, Ref
-from app.schemas.workouts import MAX_EXERCISES, NO_NUL, Kg
+from app.schemas.workouts import MAX_EXERCISES, NO_NUL, Kg, Superset
 
 # The phone's own ids ("custom_my_arm_day", "fl_1", a UUID): printable ASCII without spaces or slashes, so
 # always one path segment.
@@ -33,6 +33,7 @@ class RoutineExerciseUpload(BaseModel):
     rest_s: Annotated[int, Field(ge=0, le=900)]
     notes: Annotated[str, Field(max_length=200, pattern=NO_NUL)] | None = None
     kg: Kg | None = None
+    superset: Superset | None = None
 
 
 class RoutineUpload(BaseModel):
@@ -55,6 +56,7 @@ class CustomRoutineExercise(BaseModel):
     rest_s: int
     notes: str | None
     kg: float | None
+    superset: int | None
 
 
 class CustomRoutine(BaseModel):

@@ -53,8 +53,16 @@ def ik() -> dict[str, str]:
 
 
 def routine_exercise(exercise_id: str, **changes: Any) -> dict[str, Any]:
-    """`RoutineExercise.toJson()`."""
-    row = {"exercise_id": exercise_id, "sets": 3, "reps": REPS, "rest_s": 60, "notes": None, "kg": 25.0}
+    """`RoutineExercise.toJson()` of an exercise in superset 1 (toJson leaves out a null superset)."""
+    row = {
+        "exercise_id": exercise_id,
+        "sets": 3,
+        "reps": REPS,
+        "rest_s": 60,
+        "notes": None,
+        "kg": 25.0,
+        "superset": 1,
+    }
     return row | changes
 
 

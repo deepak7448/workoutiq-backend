@@ -86,6 +86,11 @@ def workout_body(fixture: str = "manual", **changes: Any) -> dict[str, Any]:
     return copy.deepcopy(sync_fixtures()[fixture]) | changes
 
 
+def read_back(exercises: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Exercises as the server answers them: `superset` is null where the phone sent none (API.md §4.6)."""
+    return [{"superset": None} | x for x in exercises]
+
+
 def flat_sets(body: dict[str, Any]) -> list[dict[str, Any]]:
     """What SyncService sends to C2: every set with its exercise_id added."""
     return [{**done, "exercise_id": x["exercise_id"]} for x in body["exercises"] for done in x["sets"]]

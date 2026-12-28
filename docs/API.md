@@ -209,7 +209,8 @@ WorkoutUpload {
   exercises:   [ { exercise_id: catalogue key (must exist: published, archived, or one this person logged
                                  before in any status, so old workouts sync after an unpublish; D-14),
                                  or `custom:<client_uuid>` of the person's own exercise (§7a; also a deleted one),
-                   sets: [SetUpload] ≤100 } ] ≤60
+                   sets: [SetUpload] ≤100,
+                   superset: int 1–50 | null } ] ≤60   // optional; same number = one superset (§4.6 item 14)
 }
 SetUpload {
   client_uuid: uuid | null           // required when done; the phone sends null for a skipped set
@@ -359,6 +360,13 @@ with PUT, decision 2026-12-09); `PATCH /v1/workouts/{id}`, `POST/PATCH/DELETE /v
    one of the person's own exercises (§7a); wherever a food id is accepted in the food log, `custom:<client_uuid>`
    of an own food (§10a). The own items sync first (PUT before any workout, routine or meal that names them): one
    the server doesn't know → 422 on that `exercise_id` / `food_id`. Phones that send neither behave as before.
+14. **Supersets (2026-12-28).** Each exercise of a workout (C1) and of a custom routine (§7) may carry
+   `superset`: an int 1–50, or null / missing (no superset). Exercises of one workout or routine with the same
+   number are one superset, done back to back with the rest after the round. The phone keeps 2–3 members next to
+   each other; the server only checks the range (0 or 51 → 422 on `exercises[i].superset`) and stores it as sent,
+   never refusing a workout over the grouping. It comes back on every read (`Workout`, `CustomRoutine`, the
+   restore reads and the export), null when none. Phones that don't send it behave as before; C2 keeps each
+   exercise's superset as C1 stored it.
 
 Nothing else changes: same paths (under the `/api` base URL), same Idempotency-Key values, same payloads, same
 status semantics.
@@ -449,7 +457,7 @@ cron; until there is enough data it returns the curated order.
 | GET | `/v1/programs` | P | `?category=&level=&access=` → 200 Pg `[ProgramCard]` | premium programs listed with `access: premium` |
 | GET | `/v1/programs/{program_id}` | P / U★ | → 200 `Program` (routines, schedule) | while `plans.limits_enabled` is on, a premium program body needs U★ (spec §26 "limited plans"): no token → 401 `unauthenticated`, free plan → 403 `premium_required`. Off (default, D-24): public, like a free one. A premium body is always sent `Cache-Control: private`, so that no shared cache still serves it after the limits go on |
 | GET | `/v1/me/routines` | U | → 200 `[CustomRoutine]` | custom routines (export `routines`), newest first by `created_at`, which keeps the offset the phone sent (like `Workout.started_at`) |
-| PUT | `/v1/me/routines/{client_id}` | U | `RoutineUpload {name, focus, estimated_minutes, days: [mon…sun], source_routine_id?, created_at?, exercises: [{exercise_id, sets, reps, rest_s, notes?, kg?}]}` → **201** `CustomRoutine` when new, **200** when replaced | create-or-replace by the phone's id (same pattern as C1; `client_id` printable ASCII, ≤ 64, no `/`). Unknown exercise → 422 on `exercises[i].exercise_id`. **Free plan: 3 custom routines** (D-19) while `plans.limits_enabled` is on: a 4th → 403 `premium_required`. Off (default, D-24): up to 200 for anyone, then 422 on `routines` `too_large {max}`. Replacing one always works |
+| PUT | `/v1/me/routines/{client_id}` | U | `RoutineUpload {name, focus, estimated_minutes, days: [mon…sun], source_routine_id?, created_at?, exercises: [{exercise_id, sets, reps, rest_s, notes?, kg?, superset? (1–50)}]}` → **201** `CustomRoutine` when new, **200** when replaced | create-or-replace by the phone's id (same pattern as C1; `client_id` printable ASCII, ≤ 64, no `/`). Unknown exercise → 422 on `exercises[i].exercise_id`. **Free plan: 3 custom routines** (D-19) while `plans.limits_enabled` is on: a 4th → 403 `premium_required`. Off (default, D-24): up to 200 for anyone, then 422 on `routines` `too_large {max}`. Replacing one always works |
 | DELETE | `/v1/me/routines/{client_id}` | U | → 204 (also when gone) | |
 | GET | `/v1/me/favorites` | U | → 200 `[exercise_id]` | catalogue keys and `custom:<uuid>` of own exercises, most recently added first |
 | PUT | `/v1/me/favorites/{exercise_id}` | U | → 204 | idempotent. A catalogue key or `custom:<uuid>` (§7a). An id not in the catalogue, or an own exercise the person doesn't have (or deleted) → 422 on `exercise_id` (a sync route never 404s) |
@@ -848,7 +856,7 @@ profile                        {email, plan, full_name, units, height_cm, date_o
 onboarding_answers             {goal, experience, activity_level, days_per_week, workout_minutes, equipment_preset, equipment_ids, diet_type, diet_modifiers}   (null before onboarding)
 workouts[]                     {id, client_uuid, routine_id, name, started_at, duration_s, notes, heart_rate, merged_import_id, sample_data, exercises}   (started_at in the offset the phone sent)
 workouts[].heart_rate          {average_bpm, max_bpm, device}   (null without one)
-workouts[].exercises[]         {exercise_id, sets}
+workouts[].exercises[]         {exercise_id, sets, superset}
 workouts[].exercises[].sets[]  {client_uuid, kg, reps, done, method, confidence, corrected, auto_reps}
 imported_workouts[]            {id, source_platform, type, started_at, duration_s, recorded_by, note, duplicate_choice, overlaps_workout_id, sample_data, heart_rate}
 imported_workouts[].heart_rate {average_bpm, max_bpm, device}
@@ -860,7 +868,7 @@ own_foods[]                    {id, client_uuid, name, per_100g, serving, own, d
 own_foods[].per_100g           {kcal, protein_g, carbs_g, fat_g}
 own_foods[].serving            {label, grams}   (null without one)
 routines[]                     {id, name, focus, estimated_minutes, days, source_routine_id, created_at, exercises}
-routines[].exercises[]         {exercise_id, sets, reps, kg, rest_s, notes}
+routines[].exercises[]         {exercise_id, sets, reps, kg, rest_s, notes, superset}
 favourites[]                   exercise keys
 saved_muscles[]                muscle keys
 meal_plans                     the person's changes and own meals: plan id → meal id → `PlanMeal` (§5)
@@ -1343,7 +1351,7 @@ OwnFood       {id, client_uuid, name, per_100g: {kcal, protein_g, carbs_g, fat_g
                deleted, updated_at}   (id = `custom:<client_uuid>`; own: always true; §10a)
 ConfigUpdate  {value}   (PATCH /v1/admin/config/{key} body: the key's whole value)
 Workout       {id (server uuid), client_uuid, local_id, routine_id, name, started_at, duration_s, notes,
-               exercises: [{exercise_id, sets: [Set]}], heart_rate: HeartRateSummary|null, received_at}
+               exercises: [{exercise_id, sets: [Set], superset|null}], heart_rate: HeartRateSummary|null, received_at}
                (started_at keeps the offset the phone sent; +00:00 comes back as Z. heart_rate is the C6 summary
                of kind `workout` with this client_uuid, null when there is none)
 SyncedSets    {workout_id, sets: [{client_uuid|null, id}]}   (C2 answer, in workout order: exercise, then set —
@@ -1416,7 +1424,7 @@ CustomRoutine {id (the phone's client_id), name, focus, estimated_minutes, days:
                created_at, updated_at, exercises: [CustomRoutineExercise]}   (created_at in the offset the phone sent;
                updated_at here and in Meal, WaterDay and BodyMeasurement: the server's UTC time of the last write,
                new on every write that stores something, also one that changes no value)
-CustomRoutineExercise {exercise_id, sets, reps (text such as 8-12), rest_s, notes|null, kg|null}
+CustomRoutineExercise {exercise_id, sets, reps (text such as 8-12), rest_s, notes|null, kg|null, superset|null}
 Meal          {client_id, eaten_on, meal, food_id, portion_id, quantity, grams, kcal, protein_g, carbs_g, fat_g,
                logged_at|null, updated_at}   (schema `LoggedMeal`; amounts to 0.01, estimates)
 MealList      {items: [Meal], day_totals: [DayTotals], estimate}

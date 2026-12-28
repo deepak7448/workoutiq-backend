@@ -24,7 +24,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.own_refs import own_ref
 from app.db.base import Base, Timestamps, UuidPk, max_length, one_of
 from app.models.catalogue import Exercise, WorkoutCategory
-from app.models.workouts import ONE_EXERCISE, UserExercise, own_exercise_fk
+from app.models.workouts import ONE_EXERCISE, SUPERSET_RANGE, UserExercise, own_exercise_fk
 
 WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 
@@ -134,6 +134,7 @@ class WorkoutPlanExercise(UuidPk, Timestamps, Base):
         max_length("reps", 40),
         max_length("notes", 200),
         CheckConstraint(ONE_EXERCISE, name="one_exercise"),
+        CheckConstraint(SUPERSET_RANGE, name="superset_range"),
     )
 
     routine_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workout_plan_routines.id", ondelete="CASCADE"))
@@ -150,6 +151,8 @@ class WorkoutPlanExercise(UuidPk, Timestamps, Base):
     rest_s: Mapped[int] = mapped_column(SmallInteger)
     notes: Mapped[str | None] = mapped_column(Text)
     target_kg: Mapped[Decimal | None] = mapped_column(Numeric(6, 2))
+    # Custom routines only: rows with the same number are one superset.
+    superset: Mapped[int | None] = mapped_column(SmallInteger)
 
     exercise: Mapped[Exercise | None] = relationship(lazy="joined")
     user_exercise: Mapped[UserExercise | None] = relationship(lazy="joined")

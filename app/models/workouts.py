@@ -32,6 +32,7 @@ SET_METHODS = ("manual", "camera", "imu", "watch", "fused")
 RECORD_TYPES = ("heaviest_set", "best_e1rm", "most_reps_bodyweight")
 # A block, a routine row or a record names a catalogue exercise or one of the person's own, never both.
 ONE_EXERCISE = "num_nonnulls(exercise_id, user_exercise_id) = 1"
+SUPERSET_RANGE = "superset BETWEEN 1 AND 50"
 
 
 def own_exercise_fk() -> ForeignKey:
@@ -124,6 +125,7 @@ class WorkoutExercise(UuidPk, Timestamps, Base):
     __table_args__ = (
         UniqueConstraint("user_workout_id", "position"),
         CheckConstraint(ONE_EXERCISE, name="one_exercise"),
+        CheckConstraint(SUPERSET_RANGE, name="superset_range"),
     )
 
     user_workout_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("user_workouts.id", ondelete="CASCADE"))
@@ -133,6 +135,8 @@ class WorkoutExercise(UuidPk, Timestamps, Base):
     )
     user_exercise_id: Mapped[uuid.UUID | None] = mapped_column(own_exercise_fk(), index=True)
     position: Mapped[int] = mapped_column(SmallInteger)  # 0-based, the payload's order
+    # Exercises with the same number are one superset. Stored as sent: the phone owns the grouping.
+    superset: Mapped[int | None] = mapped_column(SmallInteger)
 
 
 class WorkoutSet(UuidPk, Timestamps, Base):

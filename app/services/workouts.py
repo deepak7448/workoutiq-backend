@@ -112,7 +112,9 @@ class WorkoutsService:
             "notes": upload.notes,
         }
         workout_id, received_at, created = await workouts.upsert_workout(self.session, user_id, values)
-        blocks = [Block(refs[x.exercise_id], [set_values(s) for s in x.sets]) for x in upload.exercises]
+        blocks = [
+            Block(refs[x.exercise_id], [set_values(s) for s in x.sets], x.superset) for x in upload.exercises
+        ]
         await workouts.replace_content(self.session, workout_id, blocks)
         summary = await self.heart_rate_of(user_id, client_uuid)
         await self.session.commit()
@@ -127,7 +129,11 @@ class WorkoutsService:
             duration_s=upload.duration_s,
             notes=upload.notes,
             exercises=[
-                WorkoutExercise(exercise_id=x.exercise_id, sets=[Set(**set_values(s)) for s in x.sets])
+                WorkoutExercise(
+                    exercise_id=x.exercise_id,
+                    sets=[Set(**set_values(s)) for s in x.sets],
+                    superset=x.superset,
+                )
                 for x in upload.exercises
             ],
             heart_rate=summary,
@@ -151,7 +157,7 @@ class WorkoutsService:
         refs = await self.exercise_refs(
             user_id, [(f"[{i}].exercise_id", done.exercise_id) for i, done in enumerate(sets)]
         )
-        blocks = [Block(exercise, []) for exercise in await workouts.blocks_of(self.session, workout.id)]
+        blocks = await workouts.blocks_of(self.session, workout.id)
         first_block: dict[ExerciseRef, Block] = {}
         for block in blocks:
             first_block.setdefault(block.exercise, block)
@@ -224,7 +230,7 @@ class WorkoutsService:
             blocks = exercises[row.workout_id]
             if (row.workout_id, row.exercise_position) != block:
                 block = (row.workout_id, row.exercise_position)
-                blocks.append(WorkoutExercise(exercise_id=row.exercise_key, sets=[]))
+                blocks.append(WorkoutExercise(exercise_id=row.exercise_key, sets=[], superset=row.superset))
             if row.set_id is not None:
                 blocks[-1].sets.append(Set(**{name: getattr(row, name) for name in SET_FIELDS}))
         refs = [workout_ref(row.client_uuid) for row in rows]

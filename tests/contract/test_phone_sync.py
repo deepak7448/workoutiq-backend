@@ -25,7 +25,7 @@ from tests.contract.phone_sync import (
 )
 from tests.contract.test_error_bodies import assert_error
 from tests.contract.test_phone_models import problems
-from tests.helpers import plan_limits_on, signed_in
+from tests.helpers import plan_limits_on, read_back, signed_in
 
 pytestmark = pytest.mark.contract
 
@@ -132,7 +132,8 @@ async def test_workouts_come_back_as_they_were_sent(catalog_api: Api) -> None:
     assert found.keys() == sent.keys()
     for client_uuid, row in found.items():
         phone_row = row | {"id": row["local_id"]}
-        assert {key: phone_row[key] for key in sent[client_uuid]} == sent[client_uuid]
+        body = sent[client_uuid]
+        assert {key: phone_row[key] for key in body} == body | {"exercises": read_back(body["exercises"])}
         assert problems("person.dart", "LoggedWorkout", phone_row) == set()
         for exercise in row["exercises"]:
             assert problems("person.dart", "LoggedExercise", exercise) == set()
@@ -149,14 +150,22 @@ async def test_routines_favourites_and_goals_come_back(catalog_api: Api) -> None
     headers = await signed_in(catalog_api)
     await save_all(catalog_api.client, headers)
 
-    (routine,) = rows(await read(catalog_api.client, headers, "routines"))
+    found = {row["id"]: row for row in rows(await read(catalog_api.client, headers, "routines"))}
     favourites = rows(await read(catalog_api.client, headers, "favourites"))
     (goal,) = rows(await read(catalog_api.client, headers, "goals"))
 
-    assert {key: routine[key] for key in BODIES[ROUTINE]} == BODIES[ROUTINE]
-    assert routine["id"] == "r_1"
-    assert problems("program.dart", "Routine", routine) == set()
-    assert problems("program.dart", "RoutineExercise", routine["exercises"][0]) == set()
+    sent = {
+        route.split("/")[-1]: body
+        for route, body in BODIES.items()
+        if route.startswith("PUT /v1/me/routines/")
+    }
+    assert found.keys() == sent.keys()  # r_1, and r_pair with a superset
+    for routine_id, routine in found.items():
+        body = sent[routine_id]
+        assert {key: routine[key] for key in body} == body | {"exercises": read_back(body["exercises"])}
+        assert problems("program.dart", "Routine", routine) == set()
+        for exercise in routine["exercises"]:
+            assert problems("program.dart", "RoutineExercise", exercise) == set()
     assert favourites == ["flat_bench_press"]
     assert {key: goal[key] for key in ("metric", "period", "target", "active")} == {
         **BODIES["POST /v1/activity/goals"],
@@ -353,8 +362,12 @@ async def test_the_phone_removes_everything_and_a_repeat_changes_nothing(catalog
         assert {answer.status_code for answer in answers} == {204 if body is None else 200}, route
 
     left = await account(catalog_api, headers)
-    empty = ("routines", "favourites", "food", "imports", "activity_sessions")
+    empty = ("favourites", "food", "imports", "activity_sessions")
     assert {kind: rows(left[kind]) for kind in empty} == {kind: [] for kind in empty}
+    # The phone's file saves r_pair but doesn't remove it (yet); whatever it removes is gone.
+    saved = {route.split("/")[-1] for route in BODIES if route.startswith("PUT /v1/me/routines/")}
+    removed = {route.split("/")[-1] for route, _ in REMOVALS if route.startswith("DELETE /v1/me/routines/")}
+    assert {row["id"] for row in rows(left["routines"])} == saved - removed
     (workout,) = rows(left["workouts"])
     assert (workout["client_uuid"], workout["heart_rate"]) == (WORKOUT, None)
     (body_row,) = rows(left["body"])  # the weight is gone, the tape of that day stays

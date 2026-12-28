@@ -193,6 +193,7 @@ async def log_everything(api: Api, headers: dict[str, str], name: str) -> None:
     await save_heart_rate_to_account(api.client, headers)
     for fixture in ("manual", "camera_corrected"):
         body = workout_body(fixture, name=f"{name} {fixture}")
+        body["exercises"][0]["superset"] = 1
         assert (await put_workout(api.client, headers, body)).status_code in (200, 201)
         assert (await put_sets(api.client, headers, body)).status_code == 200
     await put_heart_rate(api.client, headers, "workout", workout_body("manual")["client_uuid"])
@@ -261,6 +262,8 @@ async def test_the_export_holds_exactly_the_whitelisted_fields_and_nothing_of_an
     assert document["workouts"][0]["heart_rate"]["average_bpm"] == 128
     assert document["workouts"][0]["started_at"] == "2026-11-08T18:30:00+05:30"  # the local time sent
     assert document["imported_workouts"][0]["heart_rate"]["max_bpm"] == 161
+    assert document["workouts"][0]["exercises"][0]["superset"] == 1
+    assert document["routines"][0]["exercises"][0]["superset"] is None  # put_routine sends none
     assert "count_corrections" not in document  # the counts themselves stay with each set (auto_reps)
     assert any(
         done["auto_reps"] for exercise in document["workouts"][1]["exercises"] for done in exercise["sets"]

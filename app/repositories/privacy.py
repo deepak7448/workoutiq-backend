@@ -120,6 +120,7 @@ async def sets(session: AsyncSession, user_id: uuid.UUID) -> Rows:
     query = select(
         UserWorkout.client_uuid.label("workout"),
         WorkoutExercise.position.label("block"),
+        WorkoutExercise.superset,
         EXERCISE_REF.label("exercise_id"),
         WorkoutSet.client_uuid,
         WorkoutSet.kg,

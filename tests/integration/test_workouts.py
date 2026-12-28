@@ -28,6 +28,7 @@ from tests.helpers import (
     put_import,
     put_sets,
     put_workout,
+    read_back,
     save_config,
     save_heart_rate_to_account,
     signed_in,
@@ -162,7 +163,7 @@ async def test_skipped_sets_without_client_uuid_are_kept_once(catalog_api: Api) 
         assert response.status_code == 200
 
     stored = (await catalog_api.client.get(f"/api/v1/workouts/{body['client_uuid']}", headers=headers)).json()
-    assert stored["exercises"] == body["exercises"]
+    assert stored["exercises"] == read_back(body["exercises"])
     assert await count(catalog_api, WorkoutSet) == 3
 
 
@@ -295,6 +296,50 @@ async def test_workout_bounds(catalog_api: Api, changes: dict[str, Any], path: s
 
     assert response.status_code == 422
     assert path in response.json()["error"]["fields"]
+
+
+def supersets(response: Any) -> list[int | None]:
+    return [exercise["superset"] for exercise in response.json()["exercises"]]
+
+
+async def test_a_superset_survives_upload_c2_and_read_back(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    body = workout_body()
+    for exercise in body["exercises"]:
+        exercise["superset"] = 3
+    path = f"/api/v1/workouts/{body['client_uuid']}"
+
+    uploaded = await put_workout(catalog_api.client, headers, body)
+    sets = await put_sets(catalog_api.client, headers, body)  # C2 keeps the exercises as C1 sent them
+    read = await catalog_api.client.get(path, headers=headers)
+
+    assert (uploaded.status_code, sets.status_code) == (201, 200)
+    assert supersets(uploaded) == supersets(read) == [3, 3]
+
+
+async def test_an_upload_without_superset_reads_back_none(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    body = workout_body()
+    body["exercises"][0]["superset"] = 1
+    await put_workout(catalog_api.client, headers, body)
+    del body["exercises"][0]["superset"]  # an older phone replaces it
+
+    replaced = await put_workout(catalog_api.client, headers, body)
+    read = await catalog_api.client.get(f"/api/v1/workouts/{body['client_uuid']}", headers=headers)
+
+    assert supersets(replaced) == supersets(read) == [None, None]
+
+
+@pytest.mark.parametrize("superset", [0, 51])
+async def test_a_superset_out_of_range_is_refused(catalog_api: Api, superset: int) -> None:
+    headers = await signed_in(catalog_api)
+    body = workout_body()
+    body["exercises"][0]["superset"] = superset
+
+    response = await put_workout(catalog_api.client, headers, body)
+
+    assert response.status_code == 422
+    assert "exercises[0].superset" in response.json()["error"]["fields"]
 
 
 async def test_started_at_up_to_a_day_ahead_is_accepted(catalog_api: Api) -> None:
@@ -637,7 +682,7 @@ async def test_get_returns_what_the_phone_sent(catalog_api: Api) -> None:
     assert stored["started_at"] == "2026-11-09T07:05:00+05:30"
     assert stored["local_id"] == body["id"]
     assert stored["routine_id"] == body["routine_id"]
-    assert stored["exercises"] == body["exercises"]
+    assert stored["exercises"] == read_back(body["exercises"])
     assert stored["heart_rate"] is None
 
 
@@ -707,7 +752,7 @@ async def test_include_sets_pages_whole_workouts_in_history_order(catalog_api: A
     for row in full:
         one = await catalog_api.client.get(f"/api/v1/workouts/{row['client_uuid']}", headers=headers)
         assert row == one.json()
-    assert full[0]["exercises"][-1] == {"exercise_id": "preacher_curl", "sets": []}
+    assert full[0]["exercises"][-1] == {"exercise_id": "preacher_curl", "sets": [], "superset": None}
     assert [row["heart_rate"] is not None for row in full] == [True, False, False, False, False]
 
 
@@ -743,7 +788,7 @@ async def test_include_sets_never_holds_another_persons_workout(catalog_api: Api
     ashas = await all_pages(catalog_api, asha, 50, include="sets")
     ravis = await all_pages(catalog_api, ravi, 50, include="sets")
 
-    assert [row["exercises"] for row in ashas] == [body["exercises"]]
+    assert [row["exercises"] for row in ashas] == [read_back(body["exercises"])]
     assert [(row["exercises"], row["heart_rate"]) for row in ravis] == [([], None)]
     assert await all_pages(catalog_api, nobody, 50, include="sets") == []
 

@@ -123,7 +123,10 @@ def workouts_with_sets(
     for (workout, _block), block_rows in groupby(sets, key=itemgetter("workout", "block")):
         rows = list(block_rows)
         done = [{name: row[name] for name in SET_FIELDS} for row in rows if row["kg"] is not None]
-        exercises[workout].append({"exercise_id": rows[0]["exercise_id"], "sets": done})
+        first = rows[0]
+        exercises[workout].append(
+            {"exercise_id": first["exercise_id"], "sets": done, "superset": first["superset"]}
+        )
     return [
         {
             **workout,

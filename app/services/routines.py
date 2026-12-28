@@ -40,6 +40,7 @@ def routine_of(plan: WorkoutPlan) -> CustomRoutine:
                 rest_s=row.rest_s,
                 notes=row.notes,
                 kg=float(row.target_kg) if row.target_kg is not None else None,
+                superset=row.superset,
             )
             for row in routine.exercises
         ],
@@ -83,6 +84,7 @@ class RoutinesService:
                     "rest_s": exercise.rest_s,
                     "notes": exercise.notes,
                     "target_kg": exercise.kg,
+                    "superset": exercise.superset,
                 }
                 for exercise in upload.exercises
             ],

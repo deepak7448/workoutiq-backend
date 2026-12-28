@@ -21,7 +21,7 @@ from app.services import rate_limit
 from tests.conftest import Api
 from tests.contract.test_error_bodies import assert_error
 from tests.contract.test_phone_models import dart_fields, problems
-from tests.helpers import flat_sets, put_sets, put_workout, signed_in, sync_fixtures
+from tests.helpers import flat_sets, put_sets, put_workout, read_back, signed_in, sync_fixtures
 from tests.integration.test_auth import suspend
 
 pytestmark = pytest.mark.contract
@@ -54,7 +54,7 @@ async def test_every_phone_payload_syncs(catalog_api: Api, name: str) -> None:
     ]
     # What comes back is what was sent, in the phone's own field names.
     workout = stored.json()
-    assert workout["exercises"] == body["exercises"]
+    assert workout["exercises"] == read_back(body["exercises"])
     assert {key: workout[key] for key in ("client_uuid", "routine_id", "name", "duration_s", "notes")} == {
         key: body[key] for key in ("client_uuid", "routine_id", "name", "duration_s", "notes")
     }
@@ -118,9 +118,13 @@ def logged_workout(**changes: Any) -> dict[str, Any]:
         "name": "Upper A",
         "started_at": "2026-11-08T18:30:00+05:30",  # isoLocal(): seconds and the device's offset
         "duration_s": 3840,
-        "exercises": [
-            {"exercise_id": "flat_bench_press", "sets": [logged_set(60.0, 8), logged_set(62.5, 6)]},
-            {"exercise_id": "push_up", "sets": [logged_set(0.0, 12), logged_set(0.0)]},
+        "exercises": [  # a superset of two
+            {
+                "exercise_id": "flat_bench_press",
+                "sets": [logged_set(60.0, 8), logged_set(62.5, 6)],
+                "superset": 1,
+            },
+            {"exercise_id": "push_up", "sets": [logged_set(0.0, 12), logged_set(0.0)], "superset": 1},
         ],
         "notes": None,
         "pending_sync": False,
@@ -132,12 +136,13 @@ def logged_workout(**changes: Any) -> dict[str, Any]:
 
 def payload(workout: dict[str, Any]) -> dict[str, Any]:
     """`SyncService.payload()`: the whitelisted workout keys (not heart_rate, sync_status or exercises), then
-    each exercise's id and its sets' whitelisted keys."""
+    each exercise's id, its superset when it is in one, and its sets' whitelisted keys."""
     skipped = {"heart_rate", "sync_status", "exercises"}
     out = {key: workout[key] for key in WHITELIST["workout"] if key in workout and key not in skipped}
     out["exercises"] = [
         {
             "exercise_id": x["exercise_id"],
+            **({"superset": x["superset"]} if x.get("superset") is not None else {}),
             "sets": [{key: done[key] for key in WHITELIST["set"] if key in done} for done in x["sets"]],
         }
         for x in workout["exercises"]
@@ -195,7 +200,7 @@ async def test_create_edit_delete_as_the_engine_sends_them(catalog_api: Api, off
     stored = (await catalog_api.client.get(path, headers=headers)).json()
     assert (edited.status_code, resynced.status_code) == (200, 200), edited.text
     assert edited.json()["id"] == resynced.json()["workout_id"] == server_id
-    assert stored["exercises"] == payload(workout)["exercises"]
+    assert stored["exercises"] == read_back(payload(workout)["exercises"])
     assert stored["notes"] == "Felt strong"
     assert stored["started_at"].endswith("Z" if offset == "+00:00" else offset)
 

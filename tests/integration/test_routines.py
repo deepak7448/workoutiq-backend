@@ -54,6 +54,7 @@ async def test_create_replace_list_and_delete(catalog_api: Api) -> None:
         "rest_s": 60,
         "notes": None,
         "kg": 25.0,
+        "superset": None,  # missing in the upload (an older phone)
     }
     assert replaced.status_code == 200
     assert replaced.json()["days"] == ["mon", "sat"]  # week order
@@ -61,6 +62,31 @@ async def test_create_replace_list_and_delete(catalog_api: Api) -> None:
     assert listed.json()[0]["created_at"] == "2026-11-28T10:15:00+05:30"  # as the phone sent it
     assert (deleted.status_code, deleted_again.status_code) == (204, 204)
     assert (await catalog_api.client.get("/api/v1/me/routines", headers=headers)).json() == []
+
+
+async def test_a_superset_is_stored_and_read_back(catalog_api: Api) -> None:
+    headers = await signed_in(catalog_api)
+    exercises = routine()["exercises"]
+    paired = [exercise | {"superset": 1} for exercise in exercises]
+
+    saved = await put_routine(catalog_api, headers, "custom_pair", exercises=paired)
+    listed = await catalog_api.client.get("/api/v1/me/routines", headers=headers)
+
+    assert saved.status_code == 201
+    assert [x["superset"] for x in saved.json()["exercises"]] == [1, 1]
+    assert [x["superset"] for x in listed.json()[0]["exercises"]] == [1, 1]
+
+
+@pytest.mark.parametrize("superset", [0, 51])
+async def test_a_superset_out_of_range_is_refused(catalog_api: Api, superset: int) -> None:
+    headers = await signed_in(catalog_api)
+    exercises = routine()["exercises"]
+    exercises[0]["superset"] = superset
+
+    response = await put_routine(catalog_api, headers, "custom_bad", exercises=exercises)
+
+    assert response.status_code == 422
+    assert "exercises[0].superset" in response.json()["error"]["fields"]
 
 
 async def test_the_free_plan_keeps_three_routines(catalog_api: Api, monkeypatch: pytest.MonkeyPatch) -> None:

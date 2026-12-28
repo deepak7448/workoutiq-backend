@@ -329,6 +329,7 @@ CHECKs: `kind='program'` ⇒ `owner_user_id IS NULL AND key IS NOT NULL` and `ca
 | rest_s | int2 | CHECK 0–900 |
 | notes | text(200) NULL | |
 | target_kg | num(6,2) NULL | custom routines carry a kg |
+| superset | int2 NULL | custom routines: rows with the same number are one superset; CHECK `superset_range` 1–50 (`0009_supersets`) |
 Index (exercise_id) for usage checks.
 
 ### `workout_plan_schedule` (+) — the week
@@ -384,6 +385,7 @@ Merged-import link: kept on the import row (`imported_workouts.overlaps_workout_
 | exercise_id | uuid NULL FK exercises RESTRICT | resolved from the payload's `exercise_id` key; unknown key → 422 |
 | user_exercise_id | uuid NULL FK user_exercises | for `custom:<uuid>` (`0002`); CHECK `one_exercise`: exactly one of the two. Index |
 | position | int2 | order in the payload, 0-based; UNIQUE (user_workout_id, position). Index (exercise_id) for the RESTRICT check |
+| superset | int2 NULL | rows of one workout with the same number are one superset, stored as sent; CHECK `superset_range` 1–50 (`0009_supersets`) |
 
 ### `workout_sets` §22 — the per-set record (PLAN.md milestone 1, gym guide §8)
 | Column | Type | Notes |

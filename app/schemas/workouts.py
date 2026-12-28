@@ -30,6 +30,9 @@ LocalText = Annotated[str, Field(max_length=64, pattern=NO_NUL)]
 Reps = Annotated[int, Field(ge=0, le=MAX_REPS)]
 # Rounded to the columns' precision here, so the response matches what is stored.
 Kg = Annotated[float, Field(ge=0, le=MAX_KG), AfterValidator(lambda kg: round(kg, 2))]
+# Exercises of one routine or workout with the same number are one superset. Only the range is checked: the
+# phone owns the grouping, and a sync route never refuses a workout over it.
+Superset = Annotated[int, Field(ge=1, le=50)]
 Confidence = Annotated[float, Field(ge=0, le=1), AfterValidator(lambda value: round(value, 3))]
 
 
@@ -73,6 +76,7 @@ class FlatSetUpload(SetUpload):
 class ExerciseUpload(BaseModel):
     exercise_id: Ref  # a catalogue key or `custom:<uuid>`
     sets: list[SetUpload] = Field(default_factory=list, max_length=MAX_SETS_PER_EXERCISE)
+    superset: Superset | None = None
 
 
 def check_not_far_future(started_at: datetime) -> datetime:
@@ -109,6 +113,7 @@ class Set(BaseModel):
 class WorkoutExercise(BaseModel):
     exercise_id: str
     sets: list[Set]
+    superset: int | None
 
 
 class HeartRateSummary(BaseModel):

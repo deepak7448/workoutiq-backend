@@ -53,6 +53,7 @@ class AdminMediaSlot(BaseModel):
     status: MediaStatus
     current: MediaFileVersion | None
     history: list[MediaFileVersion]  # newest first
+    preview_url: str | None = None
 
 
 class AdminExerciseMedia(BaseModel):

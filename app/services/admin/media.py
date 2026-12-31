@@ -87,7 +87,7 @@ def file_view(file: MediaFile) -> io.MediaFileVersion:
     )
 
 
-def slot_view(slot: ExerciseMedia | None) -> io.AdminMediaSlot:
+def slot_view(slot: ExerciseMedia | None, preview_url: str | None = None) -> io.AdminMediaSlot:
     if slot is None:  # an exercise made in the admin, nothing uploaded yet
         return io.AdminMediaSlot(status="pending", current=None, history=[])
     current = next((file for file in slot.files if file.id == slot.current_file_id), None)
@@ -95,6 +95,7 @@ def slot_view(slot: ExerciseMedia | None) -> io.AdminMediaSlot:
         status=slot.status,
         current=file_view(current) if current else None,
         history=[file_view(file) for file in slot.files if file is not current],
+        preview_url=preview_url,
     )
 
 
@@ -129,7 +130,24 @@ class AdminMediaService:
         row = await media.media_row(self.session, key)
         if row is None:
             raise AppError(ErrorCode.NOT_FOUND)
-        return media_row(row)
+        slots = {slot.kind: slot for slot in row.media}
+
+        async def signed_slot(kind: io.MediaKind) -> io.AdminMediaSlot:
+            slot = slots.get(kind)
+            current = next((f for f in slot.files if f.id == slot.current_file_id), None) if slot else None
+            url = (
+                await self.uploads.storage.presign_get(current.object_key, current.content_type, 3600)
+                if current
+                else None
+            )
+            return slot_view(slot, preview_url=url)
+
+        return io.MediaRow(
+            exercise_id=row.key,
+            name=row.name,
+            exercise_status=row.status,
+            media=io.AdminExerciseMedia(image=await signed_slot("image"), video=await signed_slot("video")),
+        )
 
     async def put_image(self, caller: Caller, key: str, body: AsyncIterable[bytes]) -> io.MediaRow:
         with image_slot(caller.user.id):

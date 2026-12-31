@@ -671,7 +671,10 @@ everything above, unchanged).
 - **Public** objects (published exercise images/videos): served via CDN with long cache headers (spec §28 "CDN
   delivery", "asset caching"). Phase 9 keeps the admin's kept files in the private bucket
   (`exercises/{exercise uuid}/{kind}/{uuid}.webp|mp4`, sha256 in `media_files`); the public bucket or CDN origin
-  and the links in the catalogue come in phase 11. The 3D body is not served (D-22).
+  and the links in the catalogue come in phase 11. Until then an exercise's current **video** is served without
+  sign-in through `GET /v1/exercises/{exercise_id}/video` (published exercises only; 2026-12-29): a 302 to a
+  15-minute presigned GET (`video/mp4`), the redirect cached 5 min; the snapshot's `media` names it with the
+  file's version (API.md §6). The 3D body is not served (D-22).
 - **Private** objects (progress photos, profile photos, exports): the private bucket, never public; read through
   **short presigned GET URLs** (5 min) issued only to the owner (spec §18 "private progress photos"); another
   person gets 404. Keys are `users/{user_id}/photos/{client_uuid}.webp` (the phone's id, accepted only as a UUID; never a user-supplied name).

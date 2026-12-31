@@ -39,6 +39,7 @@ PUBLIC = {
     "/api/v1/exercises",
     "/api/v1/exercises/search",
     "/api/v1/exercises/{exercise_id}",
+    "/api/v1/exercises/{exercise_id}/video",
     "/api/v1/equipment",
     "/api/v1/workout-categories",
     "/api/v1/programs",

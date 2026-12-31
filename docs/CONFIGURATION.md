@@ -129,8 +129,10 @@ user set the `image_sizes`, `new_photos` and `max_photos_total` ranges); see "As
 | `VERIFY_PER_IP` | `app/services/auth.py` | code | security: code-check rate limit |
 | `VERIFY_PER_EMAIL` | `app/services/auth.py` | code | security: code-check rate limit |
 | `VERIFY_PER_EMAIL_PER_DAY` | `app/services/auth.py` | code | security: code-check rate limit |
-| `BODY_FORMAT` | `app/services/catalogue.py` | code | protocol: part of the catalogue ETags, raised when an answer gains or loses a field |
+| `BODY_FORMAT` | `app/services/catalogue.py` | code | protocol: part of the catalogue ETags, raised when an answer gains or loses a field (4 since the snapshot's `media` names videos, 2026-12-29) |
 | `CACHE_TTL_S` | `app/services/catalogue.py` | code | infrastructure: response cache lifetime |
+| `VIDEO_LINK_TTL_S` | `app/services/catalogue.py` | code | security: presigned GET lifetime behind `GET /v1/exercises/{exercise_id}/video` (15 min, so a player still fetching the clip isn't cut off) |
+| `VIDEO_REDIRECT_MAX_AGE_S` | `app/services/catalogue.py` | code | protocol: HTTP cache header on that redirect, shorter than the link it names |
 | `SNIFF_BYTES` | `app/services/file_checks.py` | code | upload pipeline: how much the type sniffer reads |
 | `MAX_PIXELS` | `app/services/file_checks.py` | code | security: decompression-bomb limit |
 | `WHOLE_MAX_PIXELS` | `app/services/file_checks.py` | code | security: the limit for a PNG or WebP, which is decoded whole (memory) |

@@ -18,6 +18,7 @@ from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.clients.storage import Storage
 from app.core.errors import AppError
 from app.core.messages import ErrorCode
 from app.core.pagination import CataloguePage, CatalogueParams
@@ -29,6 +30,7 @@ from app.schemas import catalogue as out
 from app.services.auth import Caller
 from app.services.meta import MetaService
 from app.services.users import require_premium
+from app.services.video import STORED_TYPE as VIDEO_TYPE
 
 log = structlog.get_logger()
 
@@ -36,7 +38,11 @@ log = structlog.get_logger()
 CACHE_TTL_S = 3600
 # Raise it when an answer gains or loses a field: the same catalogue version then gets new ETags and cache
 # entries, so no phone or cache keeps the old shape.
-BODY_FORMAT = 3
+BODY_FORMAT = 4
+# Security bound: how long the presigned link behind an exercise video stays valid. The redirect to it is
+# cached for less, so a cached redirect never points at an expired link.
+VIDEO_LINK_TTL_S = 900
+VIDEO_REDIRECT_MAX_AGE_S = 300
 Body = BaseModel | list[Any]
 # An exercise's texts (the rest are ids, enums and numbers).
 EXERCISE_TEXTS = (
@@ -53,9 +59,10 @@ EXERCISE_TEXTS = (
 
 
 class CatalogueService:
-    def __init__(self, session: AsyncSession, redis: Redis, meta: MetaService) -> None:
+    def __init__(self, session: AsyncSession, redis: Redis, meta: MetaService, storage: Storage) -> None:
         self.session = session
         self.redis = redis
+        self.storage = storage
         self.meta_service = meta  # the plan check (`meta` is the catalogue's own method)
         self.version: tuple[int, datetime | None] | None = None
 
@@ -169,6 +176,13 @@ class CatalogueService:
             media=out.ExerciseMedia(image=slots.get("image", pending), video=slots.get("video", pending)),
             similar=list(await repo.similar_exercises(self.session, row)),
         )
+
+    async def video_link(self, key: str) -> str:
+        """A short-lived link to a published exercise's current video (404 when it has none)."""
+        object_key = await repo.current_video_key(self.session, key)
+        if object_key is None:
+            raise AppError(ErrorCode.NOT_FOUND)
+        return await self.storage.presign_get(object_key, VIDEO_TYPE, VIDEO_LINK_TTL_S)
 
     async def equipment(self) -> list[out.Equipment]:
         return [
@@ -368,10 +382,19 @@ def catalog_exercise(row: Exercise) -> out.CatalogExercise:
         equipment_match=row.equipment_match,
         recommended_sets=row.recommended_sets,
         thumbnail=None,
-        media=None,
+        media=video_path(row),
         media_status=media_status(row),
         **values_of(row, "name", *EXERCISE_TEXTS),
     )
+
+
+def video_path(row: Exercise) -> str | None:
+    """The stable link to the exercise's current video, or None. `v` is the file's version, so a new upload
+    is a new URL that no phone or cache has stored."""
+    for slot in row.media:
+        if slot.kind == "video" and slot.status == "ready" and slot.current_file is not None:
+            return f"/api/v1/exercises/{row.key}/video?v={slot.current_file.version}"
+    return None
 
 
 def program_card(row: WorkoutPlan) -> dict[str, Any]:

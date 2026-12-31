@@ -7,6 +7,7 @@ this test does."""
 from typing import Any
 
 import pytest
+from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
 from pydantic import TypeAdapter
 
@@ -32,14 +33,16 @@ CATALOGUE_READS = [
     )
     for module in CATALOGUE_ROUTERS
     for route in module.router.routes
-    if isinstance(route, APIRoute)
+    # The video redirect (a 302 to a short-lived link) is not a cached body.
+    if isinstance(route, APIRoute) and route.response_class is not RedirectResponse
 ]
 
 
 def test_every_cached_route_is_checked(openapi: dict[str, Any]) -> None:
     """A new catalogue router must be added to CATALOGUE_ROUTERS."""
     operations = [op for ops in openapi["paths"].values() for op in ops.values()]
-    cached = [op for op in operations if CACHED_TAGS & set(op.get("tags", []))]
+    reads = [op for op in operations if "302" not in op["responses"]]
+    cached = [op for op in reads if CACHED_TAGS & set(op.get("tags", []))]
 
     assert len(cached) == len(CATALOGUE_READS)
 

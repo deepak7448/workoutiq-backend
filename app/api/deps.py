@@ -127,8 +127,10 @@ def get_users_service(db: Db, storage: StorageDep, meta: MetaServiceDep) -> User
     return UsersService(db, storage, meta)
 
 
-def get_catalogue_service(db: Db, request: Request, meta: MetaServiceDep) -> CatalogueService:
-    return CatalogueService(db, request.app.state.cache, meta)
+def get_catalogue_service(
+    db: Db, request: Request, meta: MetaServiceDep, storage: StorageDep
+) -> CatalogueService:
+    return CatalogueService(db, request.app.state.cache, meta, storage)
 
 
 def get_workouts_service(db: Db, request: Request, meta: MetaServiceDep) -> WorkoutsService:

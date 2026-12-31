@@ -256,6 +256,9 @@ class ExerciseMedia(UuidPk, Timestamps, Base):
     files: Mapped[list["MediaFile"]] = relationship(
         foreign_keys="MediaFile.exercise_media_id", order_by="MediaFile.version.desc()", lazy="raise"
     )
+    current_file: Mapped["MediaFile | None"] = relationship(
+        foreign_keys=[current_file_id], lazy="raise", viewonly=True
+    )
 
 
 class MediaFile(UuidPk, Timestamps, Base):

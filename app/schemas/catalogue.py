@@ -261,8 +261,9 @@ class CatalogExercise(BaseModel):
     recommended_sets: str
     recommended_reps: str
     recommended_rest: str
-    # No invented media: null until the CDN serves real files (phase 11).
+    # No invented media: the phone shows its own pictures, so no thumbnail.
     thumbnail: str | None
+    # `/api/v1/exercises/{id}/video?v={version}` when the video slot is ready, else null.
     media: str | None
     media_status: MediaStatus
 

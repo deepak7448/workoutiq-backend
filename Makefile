@@ -1,4 +1,4 @@
-.PHONY: up down dev local worker minio bucket migrate migrate-local seed seed-sync revision lint fmt type test check messages email-previews openapi
+.PHONY: up down dev local worker minio bucket migrate migrate-local seed seed-sync revision lint fmt type test check messages email-previews openapi upload-videos store-videos
 
 # Postgres and Redis run natively on this machine for now (user decision 2026-12-10);
 # docker/docker-compose.yml is kept for later.
@@ -65,6 +65,16 @@ messages:
 
 email-previews:
 	uv run python -m scripts.email_previews
+
+# Uploads <exercise_id>.mp4 files through the admin media API; asks for a staff email and password.
+# `make upload-videos server=http://localhost:8010 folder=path/to/videos`
+upload-videos:
+	uv run python -m scripts.upload_exercise_videos $(server) $(folder)
+
+# For a server with no video encoder: checks our own videos here and stores them straight into the database and
+# storage of the env file given (`make store-videos envfile=.env.prod email=you@example.com folder=...`).
+store-videos:
+	set -a; . ./$(envfile); set +a; uv run python -m scripts.store_exercise_videos --email $(email) $(folder)
 
 openapi:
 	uv run python -c "import json; from app.main import create_app; print(json.dumps(create_app().openapi(), indent=2))" > docs/openapi.json

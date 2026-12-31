@@ -6315,6 +6315,44 @@
         }
       }
     },
+    "/api/v1/exercises/{exercise_id}/video": {
+      "get": {
+        "tags": [
+          "catalogue"
+        ],
+        "summary": "Video",
+        "description": "On to a short-lived link to the exercise's current video (the snapshot's `media`; its `v` only makes\neach upload a new URL).",
+        "operationId": "video_api_v1_exercises__exercise_id__video_get",
+        "parameters": [
+          {
+            "name": "exercise_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z0-9_]+$",
+              "title": "Exercise Id"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      }
+    },
     "/api/v1/equipment": {
       "get": {
         "tags": [

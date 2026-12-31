@@ -17,7 +17,9 @@ from app.models.catalogue import (
     AnatomicalMuscle,
     Equipment,
     Exercise,
+    ExerciseMedia,
     ExerciseMuscle,
+    MediaFile,
     MuscleGroup,
     WorkoutCategory,
     exercise_equipment,
@@ -208,8 +210,30 @@ async def muscle_exercises(
 
 
 async def all_published_exercises(session: AsyncSession) -> Sequence[Exercise]:
-    query = published_exercises().order_by(Exercise.position, Exercise.key)
+    """With each media slot's current file (the snapshot names the video's version)."""
+    query = (
+        published_exercises()
+        .options(selectinload(Exercise.media).selectinload(ExerciseMedia.current_file))
+        .order_by(Exercise.position, Exercise.key)
+    )
     return (await session.scalars(query)).all()
+
+
+async def current_video_key(session: AsyncSession, key: str) -> str | None:
+    """The storage key of a published exercise's current ready video."""
+    query = (
+        select(MediaFile.object_key)
+        .join(ExerciseMedia, ExerciseMedia.current_file_id == MediaFile.id)
+        .join(Exercise, Exercise.id == ExerciseMedia.exercise_id)
+        .where(
+            Exercise.key == key,
+            Exercise.status == "published",
+            Exercise.archived_at.is_(None),
+            ExerciseMedia.kind == "video",
+            ExerciseMedia.status == "ready",
+        )
+    )
+    return await session.scalar(query)
 
 
 async def exercise(session: AsyncSession, key: str) -> Exercise | None:

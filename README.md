@@ -156,6 +156,32 @@ Uploaded files are checked by the shared pipeline (ARCHITECTURE §11a). It reads
 refuses hidden content, decodes safely, and re-encodes to WebP with no metadata. There is no antivirus engine
 (D-14).
 
+### Upload exercise videos in bulk
+
+A folder of `<exercise_id>.mp4` (or `.webm`) files goes through the admin media API, one file at a time, so
+each exercise's video slot turns ready once the server's check passes:
+
+```bash
+make upload-videos server=http://localhost:8010 folder=path/to/videos
+```
+
+It asks for a staff email and password (a role with `media.create`; it is never an argument, stored or
+printed). Signing in ends that account's other session (one device at a time), so use a staff account you are
+not signed in with in the admin. Exercises that already have a ready video, and names that aren't an
+exercise id, are skipped and listed. A re-run carries on where the last one stopped. It waits out 429s and
+ends with `N ok, N skipped, N failed`. Plain `http://` is accepted only for `localhost`.
+
+The live server has no video encoder, so it turns video uploads away (`video_uploads_off`). For our own videos
+(made by `fitzone-design/tools/exercise_pictures`), check and store them from this computer instead:
+
+```bash
+make store-videos envfile=.env.prod email=you@example.com folder=../fitzone-design/exercise_videos
+```
+
+It runs the same check as the worker here (real MP4, codecs, size, length, re-encoded) and keeps each file like
+an admin upload, as that staff account (it must be allowed to upload media). It needs the env file's database
+and storage settings, so it is only for whoever holds them. A re-run skips the videos that are already ready.
+
 ## Deploy to the live server (FastAPI Cloud)
 
 Do these in this order. The server goes first, so that the apps never call an endpoint that isn't live yet.

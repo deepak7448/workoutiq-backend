@@ -424,6 +424,7 @@ the cron job; phase 3 or later).
 | GET | `/v1/exercises` | `?q=&muscle=&group=&equipment=&difficulty=&category=&type=&popular=` → 200 Pg `[ExerciseCard]` | spec §23, §10 filters |
 | GET | `/v1/exercises/search` | `?q=` → 200 Pg `[ExerciseCard]` | spec §23 (same engine as `?q=`) |
 | GET | `/v1/exercises/{exercise_id}` | → 200 `Exercise` (instructions, muscles by role, equipment, media slots, similar ids) | spec §11 |
+| GET | `/v1/exercises/{exercise_id}/video` | → **302** to a presigned GET of the exercise's current video (`video/mp4`, valid 15 min), `Cache-Control: public, max-age=300`; 404 `not_found` when the exercise isn't published or has no ready video | the snapshot's `media` (built 2026-12-29); its `v` query value is ignored (it only makes each upload a new URL) |
 | GET | `/v1/equipment` | → 200 `[Equipment]` | |
 | GET | `/v1/workout-categories` | → 200 `[WorkoutCategory]` | spec §12 |
 | GET | `/v1/catalog` | → 200 `CatalogSnapshot` | the whole published catalogue, shaped like the phone's bundled seed files (below); built 2026-12-12 |
@@ -440,8 +441,11 @@ muscles and mapping rows, are not. **Order:** every list is in its file's order 
 by the seed; muscle groups by `order`), so the contract test compares the lists as they are. Exercises made in
 the admin come after the seeded ones; a mapping saved in the admin keeps the order it was sent (primary, then
 secondary) and moves to the end of the mapping list. Intended differences from the files:
-- **Media.** `thumbnail` and `media` stay null until the CDN serves real files (phase 11); `media_status`
-  follows the admin's media slots (`ready`, `failed` or `pending`).
+- **Media.** `media` is the exercise's video as a link relative to the API's origin,
+  `/api/v1/exercises/{exercise_id}/video?v={version}` (`version` = the video file's version, so a new upload is
+  a new URL), when its video slot is `ready`; else null. Removing or uploading a video bumps the catalogue
+  version, so the snapshot's ETag changes. `thumbnail` stays null (the phone shows its own pictures);
+  `media_status` follows the admin's media slots (`ready`, `failed` or `pending`).
 - **Wrapper.** The lists sit in one object with `catalog_version` (the same number as `/v1/meta/catalog`) and
   `lang` (always `en`; the phone checks it).
 
@@ -1241,8 +1245,8 @@ versions; the 3D model versions were removed on 2026-12-12, DECISIONS D-22: the 
   `file_name` in `MediaFileVersion` is made by the server (`flat_bench_press_image_v2.webp`). Each route serves
   its own uploads only (the uploader's, of that screen). The worker writes the audit row (`media.upload`) when it
   keeps a file; refused files change no content. Media files stay in the private bucket; the public links
-  (`Exercise.media.*.url`, `thumbnail_url`, the snapshot's `thumbnail` / `media`) stay null until the CDN
-  (phase 11), while `media_status` already follows the slots (`ready` once a slot has a file, `failed` when an
+  (`Exercise.media.*.url`, `thumbnail_url`, the snapshot's `thumbnail`) stay null until the CDN
+  (phase 11); the snapshot's `media` names the video through `GET /v1/exercises/{exercise_id}/video` (§6), while `media_status` already follows the slots (`ready` once a slot has a file, `failed` when an
   upload was refused and none has, else `pending`). Videos are checked by their own worker, one at a time, so a
   video upload may wait behind another; a check that runs out of time (a little under the worker's job
   timeout) ends `rejected` with `upload_failed`; one cut short by a worker restart stays `pending` and is run
@@ -1407,7 +1411,8 @@ CatalogExercise {id, name, slug, category, description, difficulty: beginner|int
                exercise_type: compound|isolation|stretching|cardio, equipment_ids, equipment_match: all|any, unlisted_equipment|null,
                starting_position, movement_steps, breathing, common_mistakes, safety, recommended_sets,
                recommended_reps, recommended_rest, thumbnail|null, media|null, media_status: pending|ready|failed}
-               (one row of exercises.json; thumbnail and media null until the CDN in phase 11)
+               (one row of exercises.json; thumbnail null; media = "/api/v1/exercises/{id}/video?v={version}"
+               when the video slot is ready, else null)
 CatalogMapping {exercise_id, muscle_id, role: primary|secondary}   (one row of exercise_muscles.json)
 ProgramCard   {id, name, category_id, level, weeks|null, days_per_week, access: free|premium, description}
                (catalogue programs always have category_id, level, days_per_week and description)
